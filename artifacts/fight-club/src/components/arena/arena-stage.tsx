@@ -1,6 +1,6 @@
 import type { Animal, Beat } from "@workspace/api-client-react";
-import { AnimalFigure, bodyTypeFor } from "./animal-figure";
-import { actionLine, cubeRootScale, TERRAINS, type Env, type Mode, type Side } from "@/lib/arena";
+import { AnimalFigure, bodyTypeFor, FIGURE_REFERENCE, figureSize } from "./animal-figure";
+import { actionLine, cubeRootScale, fitFigureScales, TERRAINS, type Env, type Mode, type Side } from "@/lib/arena";
 
 type Pose = { x: number; y: number; r: number; o: number };
 const REST: Pose = { x: 0, y: 0, r: 0, o: 1 };
@@ -69,9 +69,11 @@ export function ArenaStage({ red, blue, environment, mode, beat, reducedMotion, 
 }) {
   const floor = TERRAINS[environment].floor;
   const [rs, bs] = cubeRootScale(red.mass_kg, blue.mass_kg);
+  // `scale` stays the cube-root mass scale (data-scale); `fit` sizes the box so the drawn animal keeps that ratio.
+  const [rf, bf] = fitFigureScales([rs, bs], [figureSize(red), figureSize(blue)], FIGURE_REFERENCE);
   const actorSide: Side | null = beat?.animal == null ? null
     : beat.animal === red.name ? "red" : beat.animal === blue.name ? "blue" : null;
-  const fighters: [Side, Animal, number][] = [["red", red, rs], ["blue", blue, bs]];
+  const fighters: [Side, Animal, number, number][] = [["red", red, rs, rf], ["blue", blue, bs, bf]];
 
   return (
     <div className={`stage${reducedMotion ? " reduced-motion" : ""}${paused ? " paused" : ""}`} data-testid="arena-stage" data-floor={floor}
@@ -110,7 +112,7 @@ export function ArenaStage({ red, blue, environment, mode, beat, reducedMotion, 
         ? <div className="banner banner-hold pop" data-testid="text-verdict-hold" role="status">The verdict is in</div>
         : beat && <div key={actionLine(beat) + beat.text} className="banner pop" data-testid="text-action-banner">{actionLine(beat)}</div>}
 
-      {fighters.map(([side, animal, scale]) => {
+      {fighters.map(([side, animal, scale, fit]) => {
         const pose = phasePose(beat, side, actorSide, mode, phase);
         const spec = bodyTypeFor(animal);
         const croc = spec.type === "reptile" && spec.variant !== "komodo";
@@ -119,7 +121,7 @@ export function ArenaStage({ red, blue, environment, mode, beat, reducedMotion, 
           <div key={side} className={`fighter fighter-${side}${submerged ? " submerged" : ""}`} data-testid={`figure-${side}`}
             data-scale={scale.toFixed(3)} data-motion={reducedMotion ? "reduced" : "full"} data-submerged={submerged ? "true" : "false"}
             style={{
-              bottom: footFor(floor, submerged), zIndex: 2, width: `${36 * scale}%`,
+              bottom: footFor(floor, submerged), zIndex: 2, width: `${36 * fit}%`,
               transform: reducedMotion ? undefined : transformFor(pose, side),
               opacity: reducedMotion ? undefined : pose.o,
             }}>

@@ -231,7 +231,7 @@ a:hover { color: var(--bronze-hi); }
 
 /* Versus stage. Desktop values mirror the former inline styles; narrow screens keep the fighters side by side. */
 .vs-wrap { align-items: center; gap: 36px; padding-top: 32px; }
-.vs-row { width: 100%; display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: center; gap: 24px; }
+.vs-row { width: 100%; display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: center; gap: 24px; }
 .vs-fighter { flex: 1 1 360px; display: flex; flex-direction: column; align-items: center; gap: 14px; }
 .vs-figbox { width: 100%; height: clamp(170px, 30vw, 270px); display: flex; align-items: flex-end; justify-content: center; }
 .vs-figure { min-width: 70px; }

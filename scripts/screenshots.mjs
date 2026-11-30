@@ -10,7 +10,7 @@
 // browser-context level before any navigation (fail closed), and service workers are blocked.
 // The VS screen renders without the fight response. A page.on("request") guard counts every
 // such write request; any not matched by an abort (reached = writes - blocked) fails the run.
-// The script also never clicks "Ring the bell" (button-ring).
+// It clicks "Ring the bell" (button-ring) only to capture the bout stage; that sends no request.
 import "./load-env.mjs";
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
@@ -162,6 +162,12 @@ try {
         await page.getByTestId("button-start").click(); // its POST /api/fight is aborted
         await page.getByTestId("stage-vs").waitFor({ timeout: 20_000 });
         await shoot(page, "vs", vp);
+
+        // "Ring the bell" only switches the UI to the bout stage (no request); the fight response is
+        // blocked, so the stage shows its error panel with both fighters standing on the floor.
+        await page.getByTestId("button-ring").click();
+        await page.getByTestId("arena-stage").waitFor({ timeout: 20_000 });
+        await shoot(page, "bout", vp);
 
         await page.goto(base + "/how-it-works", { waitUntil: "domcontentloaded" });
         await page.getByTestId("text-how-title").waitFor({ timeout: 20_000 });
