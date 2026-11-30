@@ -198,7 +198,8 @@ Steps:
 3. Use `PUBLIC_BASE_URL=https://${{RAILWAY_PUBLIC_DOMAIN}}` (a Railway reference variable) or
    your own domain. It is read at **build** time, so changing it needs a redeploy.
 4. Generate the token with `openssl rand -hex 32` (at least 32 characters; shorter disables
-   the eval bypass and logs a warning). Put the same value in your local `.env`.
+   the eval bypass and logs a warning). Your local `.env` `EVAL_TOKEN` must match the
+   environment you run `pnpm eval` against (normally staging).
 5. Deploy, then check `https://<host>/api/health`: `commit` is the deployed commit. On Railway
    `build_id` is the commit SHA alone, because `RAILWAY_DEPLOYMENT_ID` is not available at build
    time. A redeploy of the same commit keeps the narration cache; a new commit gets a new one.
@@ -226,8 +227,9 @@ DATABASE_URL="$PROD_POOLED" DATABASE_URL_UNPOOLED="$PROD_DIRECT" pnpm db:migrate
 unset PROD_POOLED PROD_DIRECT
 ```
 
-`db:migrate` prints the target host before pushing. Check it is the production host before letting
-it run.
+`db:migrate` prints the target host first and then pushes immediately, without pausing. Watch
+that first line and press Ctrl+C at once if it isn't the production host. If drizzle-kit asks to
+delete, truncate or rename anything, answer no and investigate.
 
 ### Custom domain
 
