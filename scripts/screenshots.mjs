@@ -13,7 +13,7 @@
 // It clicks "Ring the bell" (button-ring) only to capture the bout stage; that sends no request.
 import "./load-env.mjs";
 import { mkdirSync } from "node:fs";
-import { resolve } from "node:path";
+import { isAbsolute, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 
@@ -49,9 +49,13 @@ const PAIR = pairRaw.split(",").map((s) => s.trim());
 if (PAIR.length !== 2 || PAIR.some((s) => !s)) die(`--pair needs exactly two animal names separated by a comma: "${pairRaw}"`);
 // `--out <dir>` (or SCREENSHOT_OUT) overrides the output directory (default: screenshots/).
 const outRaw = flagValue("out") || process.env.SCREENSHOT_OUT;
-const OUT_DIR = outRaw
-  ? resolve(outRaw).replace(/\/*$/, "/")
-  : fileURLToPath(new URL("../screenshots/", import.meta.url));
+const REPO_ROOT = fileURLToPath(new URL("../", import.meta.url));
+const outAbs = outRaw ? resolve(REPO_ROOT, outRaw) : resolve(REPO_ROOT, "screenshots");
+const outRel = relative(REPO_ROOT, outAbs);
+if (outRel === ".." || outRel.startsWith("../") || isAbsolute(outRel)) {
+  die(`--out must stay inside the repo (${REPO_ROOT}); "${outRaw}" resolves to ${outAbs}.`);
+}
+const OUT_DIR = outAbs.replace(/\/*$/, "/");
 
 function die(msg) {
   console.error(msg);
@@ -153,6 +157,13 @@ try {
           null,
           { timeout: 20_000 },
         );
+        const valid = await page.$$eval("[data-testid=select-animal-a] option", (opts) =>
+          opts.map((o) => o.value).filter(Boolean),
+        );
+        const unknown = PAIR.filter((n) => !valid.includes(n));
+        if (unknown.length) {
+          die(`Unknown animal name(s) in --pair: ${unknown.map((n) => `"${n}"`).join(", ")}. Valid names: ${valid.join(", ")}`);
+        }
         await shoot(page, "picker", vp);
 
         await page.getByTestId("select-animal-a").selectOption(PAIR[0]);
