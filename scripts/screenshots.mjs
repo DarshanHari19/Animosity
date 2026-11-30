@@ -13,6 +13,7 @@
 // The script also never clicks "Ring the bell" (button-ring).
 import "./load-env.mjs";
 import { mkdirSync } from "node:fs";
+import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 
@@ -22,7 +23,35 @@ const VIEWPORTS = [
   [768, 1024],
   [1280, 800],
 ];
-const OUT_DIR = fileURLToPath(new URL("../screenshots/", import.meta.url));
+
+// Optional flag/env helpers: `--name value` or `--name=value`.
+function flagValue(name) {
+  const args = process.argv.slice(2);
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === `--${name}`) {
+      const v = args[i + 1];
+      if (v === undefined || v === "" || v.startsWith("--")) die(`--${name} needs a value.`);
+      return v;
+    }
+    if (args[i].startsWith(`--${name}=`)) {
+      const v = args[i].slice(name.length + 3);
+      if (v === "" || v.startsWith("--")) die(`--${name} needs a value.`);
+      return v;
+    }
+  }
+  return undefined;
+}
+
+// `--pair "Animal A,Animal B"` (or SCREENSHOT_PAIR) picks the VS-screen matchup; names must match
+// the picker options exactly. Default: Hippopotamus vs Lion.
+const pairRaw = flagValue("pair") || process.env.SCREENSHOT_PAIR || "Hippopotamus,Lion";
+const PAIR = pairRaw.split(",").map((s) => s.trim());
+if (PAIR.length !== 2 || PAIR.some((s) => !s)) die(`--pair needs exactly two animal names separated by a comma: "${pairRaw}"`);
+// `--out <dir>` (or SCREENSHOT_OUT) overrides the output directory (default: screenshots/).
+const outRaw = flagValue("out") || process.env.SCREENSHOT_OUT;
+const OUT_DIR = outRaw
+  ? resolve(outRaw).replace(/\/*$/, "/")
+  : fileURLToPath(new URL("../screenshots/", import.meta.url));
 
 function die(msg) {
   console.error(msg);
@@ -81,6 +110,7 @@ try {
     process.exitCode = 1;
   } else {
     console.log(`Target: ${base}`);
+    console.log(`Pair: ${PAIR[0]} vs ${PAIR[1]}`);
     console.log("screen             viewport    scrollH  viewH  fits");
 
     const isWrite = (req) => req.method() !== "GET" && req.method() !== "HEAD";
@@ -125,8 +155,8 @@ try {
         );
         await shoot(page, "picker", vp);
 
-        await page.getByTestId("select-animal-a").selectOption("Hippopotamus");
-        await page.getByTestId("select-animal-b").selectOption("Lion");
+        await page.getByTestId("select-animal-a").selectOption(PAIR[0]);
+        await page.getByTestId("select-animal-b").selectOption(PAIR[1]);
         await page.getByTestId("button-terrain-land").click();
         await page.getByTestId("mode-forced-fight").click(); // "Arena"
         await page.getByTestId("button-start").click(); // its POST /api/fight is aborted

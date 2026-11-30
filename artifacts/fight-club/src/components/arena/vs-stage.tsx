@@ -1,16 +1,17 @@
 import type { Animal } from "@workspace/api-client-react";
 import { ArcadeBand } from "./arcade-band";
-import { AnimalFigure } from "./animal-figure";
-import { cubeRootScale, formatMass, LEVELS, MODE_COPY, STYLE_LABEL, TERRAINS, type Selection } from "@/lib/arena";
+import { AnimalFigure, FIGURE_REFERENCE, figureSize } from "./animal-figure";
+import { cubeRootScale, fitFigureScales, formatMass, LEVELS, MODE_COPY, STYLE_LABEL, TERRAINS, type Selection } from "@/lib/arena";
 
-function Fighter({ animal, side, scale, sel }: { animal: Animal; side: "red" | "blue"; scale: number; sel: Selection }) {
+/** `scale` is the cube-root mass scale (shown as data-scale); `fit` is the box fraction that makes the drawn animal, not its margin, that size. */
+function Fighter({ animal, side, scale, fit, sel }: { animal: Animal; side: "red" | "blue"; scale: number; fit: number; sel: Selection }) {
   const level = LEVELS[animal.environments[sel.environment]];
   const Heading = side === "red" ? "h1" : "h2";
   return (
     <div className={`vs-fighter ${side === "red" ? "from-left" : "from-right"}`}>
       <div className="vs-figbox">
         <div className="vs-figure" data-testid={`vs-figure-${side}`} data-scale={scale.toFixed(3)}
-          style={{ width: `${Math.round(100 * scale)}%`, maxWidth: Math.round(430 * scale) }}>
+          style={{ width: `${Math.round(100 * fit)}%`, maxWidth: Math.round(430 * fit) }}>
           <AnimalFigure animal={animal} facing={side === "red" ? "right" : "left"} />
         </div>
       </div>
@@ -31,6 +32,7 @@ export function VsStage({ sel, red, blue, onRing, onChange }: {
   sel: Selection; red: Animal; blue: Animal; onRing: () => void; onChange: () => void;
 }) {
   const [rs, bs] = cubeRootScale(red.mass_kg, blue.mass_kg);
+  const [rf, bf] = fitFigureScales([rs, bs], [figureSize(red), figureSize(blue)], FIGURE_REFERENCE);
   return (
     <div className="page" data-testid="stage-vs">
       <div className="vs-band"><ArcadeBand height={150} viewH={200} /></div>
@@ -42,13 +44,13 @@ export function VsStage({ sel, red, blue, onRing, onChange }: {
           </div>
         </div>
         <div className="vs-row">
-          <Fighter animal={red} side="red" scale={rs} sel={sel} />
+          <Fighter animal={red} side="red" scale={rs} fit={rf} sel={sel} />
           <div aria-hidden="true" className="vs-divider">
             <div className="vs-rule" />
             <div className="display slam vs-text" style={{ animationDelay: ".35s" }}>VS</div>
             <div className="vs-rule" />
           </div>
-          <Fighter animal={blue} side="blue" scale={bs} sel={sel} />
+          <Fighter animal={blue} side="blue" scale={bs} fit={bf} sel={sel} />
         </div>
         <div className="dim" style={{ fontSize: 14, textAlign: "center" }}>Silhouettes drawn to scale by body mass.</div>
         <div className="enter enter-4 vs-actions">

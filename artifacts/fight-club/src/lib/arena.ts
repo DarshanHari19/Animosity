@@ -65,6 +65,19 @@ export function cubeRootScale(massA: number, massB: number): [number, number] {
   return [Math.cbrt(massA / max), Math.cbrt(massB / max)];
 }
 
+/**
+ * Turns cube-root scales into width fractions (0..1] of the figure box for drawings whose painted
+ * sizes differ. `sizes` are the drawings' own linear sizes (see `figureSize`). Each scale is
+ * multiplied by (reference size / this drawing's size), so scale x drawn size, the visible size,
+ * keeps the cube-root mass ratio; then the pair is divided by its largest value so the bigger
+ * figure never exceeds the box. That last step keeps the ratio between the two figures.
+ */
+export function fitFigureScales(scales: [number, number], sizes: [number, number], reference: number): [number, number] {
+  const raw = scales.map((s, i) => s * reference / sizes[i]!) as [number, number];
+  const top = Math.max(1, raw[0], raw[1]);
+  return [raw[0] / top, raw[1] / top];
+}
+
 export function outcomeTitle(outcome: MatchupResult["outcome"]): string {
   switch (outcome.kind) {
     case "favored": return `${outcome.animal} favored`;
