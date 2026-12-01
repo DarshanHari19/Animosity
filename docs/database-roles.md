@@ -27,8 +27,9 @@ ending in `_owner`, such as `neondb_owner`). Locally that warning is expected fo
    database: same host once `-pooler` is removed from the first host label (either may be pooled or
    direct; use direct), same database name (exact, as pg decodes it), same port (none means 5432).
    The user normally differs. Otherwise, or if `DATABASE_URL` is unset, or either URL sets `host`
-   or `port` as a query parameter, or looks malformed (an `@` but no parsed user or password,
-   usually an unencoded `/`, `?` or `#` in the password), the push stops with an error. It is
+   or `port` as a query parameter, or looks malformed (more than one `@`, or an `@` but no parsed
+   user or password: usually an unencoded `@`, `/`, `?` or `#` in the password; percent-encode
+   it), the push stops with an error. It is
    never silently swapped for another URL. It wins over `DATABASE_URL_UNPOOLED`.
 2. Otherwise the old rule: `DATABASE_URL_UNPOOLED` when it is the `-pooler`-less twin of
    `DATABASE_URL` (same database, port **and user**), else `DATABASE_URL`. CI and Docker set only
@@ -49,7 +50,9 @@ Commands below use zsh, the macOS default. `read -rs "VAR?Prompt: "` is zsh synt
 The SQL and checks need `psql` 16 or later (for `\getenv` and `PGSSLROOTCERT=system`); check with
 `psql --version`. It isn't on stock macOS; installing it (for example Homebrew `libpq`) is the
 owner's call. Connect with `PG*` environment variables, never a URL on the command line, which
-other processes can read from `ps`:
+other processes can read from `ps`. Run the `psql` steps in a separate terminal and close it
+afterwards: exported `PG*` variables (for example `PGSSLMODE` or `PGPASSWORD`) also affect node
+`pg`, `pnpm` scripts and other tools started from that shell.
 
 ```sh
 # Owner connection to one branch. The host is the DIRECT host (no -pooler) from the Neon console.
@@ -240,8 +243,9 @@ Keep it in your password manager. Never paste a connection string into chat or a
    production branch, then deploy.
 3. Check `https://animosity.app/api/health`, the startup warning, and the repeated-fight cache
    check, as for staging.
-4. Reset the `neondb_owner` password on the `production` branch in the Neon console (same reason).
-   Nothing local holds the production owner URL.
+4. Confirm no Replit deployment still uses this URL first (Replit changes need the owner's
+   sign-off). Then reset the `neondb_owner` password on the `production` branch in the Neon console
+   (same reason). Nothing local holds the production owner URL.
 
 ### Local development
 

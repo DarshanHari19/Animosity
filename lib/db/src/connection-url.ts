@@ -65,13 +65,23 @@ function safeName(value: string | null): string | null {
   return value === null ? null : SAFE_NAME.test(value) ? value : HIDDEN;
 }
 
+const SAFE_PORT = /^\d{1,5}$/;
+
+function safePort(url: URL): string {
+  const port = url.port || "5432";
+  return SAFE_PORT.test(port) ? port : HIDDEN;
+}
+
 /**
- * A URL whose credentials did not parse: the string contains "@" but the URL has no user or
- * password. Usually an unencoded "/", "?" or "#" in the password, which pushes the rest of the
- * password into the host, port or path. Nothing from such a URL is printed.
+ * A URL whose credentials may not have parsed as intended. Nothing from such a URL is printed.
+ * - More than one "@" anywhere (in particular in the authority): an unencoded "@" in the
+ *   password, which can push part of it into the host, port or path
+ *   (`user:p@ss1234/rest@host/db` parses with host "ss1234"). Percent-encode it as %40.
+ * - An "@" but no parsed user or password: usually an unencoded "/", "?" or "#" in the password.
  */
 function looksMalformed(raw: string, url: URL): boolean {
-  return raw.includes("@") && !url.username && !url.password;
+  const ats = raw.split("@").length - 1;
+  return ats > 1 || (ats === 1 && !url.username && !url.password);
 }
 
 /**
@@ -113,7 +123,7 @@ function describeDatabase(url: URL): string {
   const host = url.hostname ? (SAFE_HOST.test(url.hostname) ? url.hostname : HIDDEN) : "(none)";
   const database = databaseOf(url);
   const db = database === null ? "(none)" : database === undefined ? HIDDEN : safeName(database);
-  return `host ${host}, database ${db}, port ${url.port || "5432"}`;
+  return `host ${host}, database ${db}, port ${safePort(url)}`;
 }
 
 const POSTGRES_PROTOCOLS = new Set(["postgres:", "postgresql:"]);
@@ -143,7 +153,7 @@ function assertSameDatabase(appRaw: string, migrationRaw: string): void {
     }
     if (looksMalformed(raw, url)) {
       throw new MigrationTargetError(
-        `${name} looks malformed (is there an unencoded "/", "?" or "#" in the password? Percent-encode it), ${unchecked}`,
+        `${name} looks malformed (is there an unencoded "@", "/", "?" or "#" in the password? Percent-encode it), ${unchecked}`,
       );
     }
     // pg lets query parameters override the host and port, which would defeat this check.
