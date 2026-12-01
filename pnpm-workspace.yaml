@@ -23,7 +23,7 @@ catalog:
   tailwind-merge: ^3.3.1
   tailwindcss: ^4.1.14
   tsx: 4.23.13
-  vite: ^7.3.2
+  vite: ^7.3.8
   wouter: ^3.3.5
   zod: 3.25.76
 
@@ -110,3 +110,12 @@ overrides:
   rollup>@rollup/rollup-win32-ia32-msvc: '-'
   rollup>@rollup/rollup-win32-x64-gnu: '-'
   rollup>@rollup/rollup-win32-x64-msvc: '-'
+  # Security: patched transitive versions (build/dev tooling only). Keys
+  # target only the vulnerable range and stay inside the current major.
+  'brace-expansion@>=4.0.0 <5.0.12': ^5.0.12
+  'cross-spawn@>=7.0.0 <7.1.0': ^7.1.0
+  'fast-uri@>=3.0.0 <3.1.9': ^3.1.9
+  'markdown-it@<14.3.3': ^14.3.3
+  'postcss-selector-parser@<6.1.5': ^6.1.5
+  'source-map-js@>=1.0.0 <1.2.2': ^1.2.2
+  'typedoc>minimatch': ^11.0.8
