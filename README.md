@@ -127,6 +127,8 @@ port and user). Docker is the fallback: restore the Docker `DATABASE_URL` and cl
 Set `ANTHROPIC_API_KEY` in `.env` for narration (and `OPENROUTER_API_KEY` for Jev).
 Without a model key, fights return verdicts with narration unavailable, and the
 server logs one startup warning per missing key.
+Run `pnpm env:check` to see which variables `.env` sets (names and set/blank/missing,
+never values). How secrets are stored, rotated and handled is in [docs/SECURITY.md](docs/SECURITY.md).
 
 ```sh
 pnpm run typecheck

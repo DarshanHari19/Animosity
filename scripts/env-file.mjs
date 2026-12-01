@@ -7,13 +7,24 @@ import { parseEnv } from "node:util";
 
 const FOLDED_LINE = /^(export\s+)?[A-Za-z_][A-Za-z0-9_]*=/;
 
+// Parses .env content with Node's parser. Returns one entry per variable, in
+// Node's order (not file order); `folded` marks a value that absorbed the next
+// line (the loader ignores those).
+export function parseDotEnv(content) {
+  return Object.entries(parseEnv(content)).map(([name, value]) => ({
+    name,
+    value,
+    folded: FOLDED_LINE.test(value),
+  }));
+}
+
 export function loadDotEnv(file, env = process.env, warn = console.warn) {
   let content;
   try { content = readFileSync(file, "utf8"); }
   catch (error) { if (error?.code === "ENOENT") return; throw error; }
-  for (const [name, value] of Object.entries(parseEnv(content))) {
+  for (const { name, value, folded } of parseDotEnv(content)) {
     if (name in env) continue;
-    if (FOLDED_LINE.test(value)) {
+    if (folded) {
       warn(`.env: ${name} looks like it absorbed the next line (trailing whitespace on its line?). Ignoring ${name}; remove the trailing whitespace in .env.`);
       continue;
     }
