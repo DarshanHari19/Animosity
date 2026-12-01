@@ -148,7 +148,22 @@ uses the development database and deletes its own test row (skipped when no
 Frontend regression tests use test-only HTTP responses with the real API hooks
 and fake timers for playback. They run without workflows, `PORT`, or `BASE_PATH`.
 
-## Deploy (Railway staging)
+## Deploy (Railway)
+
+Railway project `carefree-bravery` has two environments of one service, both deploying from `main`:
+
+| Environment | URL | Neon branch | `PUBLIC_BASE_URL` |
+|---|---|---|---|
+| `production` | `https://animosity.app` (custom domain) and `animosity-production-49511c67.up.railway.app` | `production` (pooled) | `https://animosity.app` |
+| `staging` | `https://animosity-staging.up.railway.app` | `staging` (pooled) | staging's own Railway domain |
+
+History: the staging site originally lived in Railway's default `production` environment. That
+environment became real production, and a new `staging` environment was created by duplicating
+it. That is why the production Railway hostname starts with `animosity-production-`.
+
+Each environment has its own `EVAL_TOKEN`. Both have `TRUST_PROXY_HOPS=2`, `NARRATION_DAILY_CAP`,
+`ANTHROPIC_API_KEY` and `OPENROUTER_API_KEY`, and the build, start command and dashboard settings
+below apply to both.
 
 One long-running service: Express serves `/api` and the built frontend (including
 `share/*.html`). Railpack reads `railpack.json` from the repo: the build step runs
@@ -163,7 +178,7 @@ deprecated and unavailable to new services), so set these in the dashboard:
 
 | Setting | Value |
 |---|---|
-| Environment | named `staging` |
+| Environments | `production` and `staging`, same settings in both |
 | Region | US East |
 | Replicas | 1 (the rate limiter and daily cap are in memory, so replicas would split them) |
 | Health check path | `/api/health` |
@@ -173,31 +188,72 @@ deprecated and unavailable to new services), so set these in the dashboard:
 
 Steps:
 
-1. Create a Railway project with a `staging` environment and a service from this GitHub repo.
-2. Set these service variables (names only): `DATABASE_URL` (Neon staging, pooled),
+1. Create a Railway project with a service from this GitHub repo, then give it a `production` and a
+   `staging` environment (duplicate one to make the other), both deploying from `main`.
+2. Set these service variables (names only): `DATABASE_URL` (the Neon branch for that environment, pooled),
    `ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY`, `NARRATION_DAILY_CAP`, `EVAL_TOKEN`,
    `PUBLIC_BASE_URL`, and `TRUST_PROXY_HOPS=2`. `TRUST_PROXY_HOPS=2` is required on Railway,
-   not optional: it was verified on staging (see the proxy check below). Optional: `BUILD_ID`.
+   not optional: it was verified on Railway (see the proxy check below). Optional: `BUILD_ID`.
    Railway provides `PORT` and `RAILWAY_GIT_COMMIT_SHA`; do not set them.
 3. Use `PUBLIC_BASE_URL=https://${{RAILWAY_PUBLIC_DOMAIN}}` (a Railway reference variable) or
    your own domain. It is read at **build** time, so changing it needs a redeploy.
 4. Generate the token with `openssl rand -hex 32` (at least 32 characters; shorter disables
-   the eval bypass and logs a warning). Put the same value in your local `.env`.
+   the eval bypass and logs a warning). Your local `.env` `EVAL_TOKEN` must match the
+   environment you run `pnpm eval` against (normally staging).
 5. Deploy, then check `https://<host>/api/health`: `commit` is the deployed commit. On Railway
    `build_id` is the commit SHA alone, because `RAILWAY_DEPLOYMENT_ID` is not available at build
    time. A redeploy of the same commit keeps the narration cache; a new commit gets a new one.
    (Hosts that provide a deployment ID at build add it as `<commit>.<deployment prefix>`.)
    A deploy not triggered from GitHub (for example `railway up`) has no commit variable:
    `commit` is omitted and `build_id` falls back to a build timestamp.
-6. Staging eval (paid, ask first): `EVAL_BASE_URL=https://<host> pnpm eval`. A remote target must
+6. Eval (paid, ask first; use the target environment's `EVAL_TOKEN`): `EVAL_BASE_URL=https://<host> pnpm eval`. A remote target must
    be https; redirects are refused so the token is never sent elsewhere. It takes the expected
    build ID from `/api/health` at the start and stops if it changes mid-run (a redeploy).
 
-### Verify the proxy setting on staging
+### Production database
+
+Neon project `withered-tooth-68013369` has two branches: `production` (default, used by Railway
+production) and `staging` (child of production; used by local dev and Railway staging). Neon child
+branches copy the parent's role passwords, so reset the password on a branch right after creating
+it. The production connection string never goes in `.env`.
+
+Push the schema to production from the shell, typing the strings in so they stay out of `.env` and
+shell history (zsh `read` syntax):
+
+```sh
+read -rs "PROD_POOLED?Pooled URL: "; echo
+read -rs "PROD_DIRECT?Direct URL: "; echo
+DATABASE_URL="$PROD_POOLED" DATABASE_URL_UNPOOLED="$PROD_DIRECT" pnpm db:migrate
+unset PROD_POOLED PROD_DIRECT
+```
+
+`db:migrate` prints the target host first and then pushes immediately, without pausing. Watch
+that first line and press Ctrl+C at once if it isn't the production host. If drizzle-kit asks to
+delete, truncate or rename anything, answer no and investigate.
+
+### Custom domain
+
+`animosity.app` is registered at Porkbun (WHOIS privacy and auto-renew on) and uses Porkbun
+nameservers.
+
+- DNS: an `ALIAS` record with an empty host pointing to Railway's CNAME target (the root domain
+  can't take a plain CNAME), plus a `TXT` record `_railway-verify` holding Railway's verification
+  value. Porkbun's default parking records were deleted.
+- TLS: Railway issues and renews a Let's Encrypt certificate automatically. Don't use Porkbun's SSL
+  product.
+- `.app` is on the HSTS preload list, so the site only loads over HTTPS. `http://` redirects (301)
+  to `https://`.
+- Uptime: an UptimeRobot free monitor checks every 5 minutes with email alerts. It currently checks
+  the homepage; `https://animosity.app/api/health` is the recommended target.
+- Verified at go-live: `/api/health` returns the deployed commit, refreshing a client route
+  (`/how-it-works`) returns 200, the share pages' `og:url`, `canonical` and `og:image` use
+  `https://animosity.app`, and a share link shows the preview card in iMessage.
+
+### Verify the proxy setting on Railway
 
 Per-IP rate limiting depends on `trust proxy` (default 1 hop; `TRUST_PROXY_HOPS` overrides;
 Railway needs 2).
-Railway's docs do not state the `X-Forwarded-For` hop count, so check once on staging. The
+Railway's docs do not state the `X-Forwarded-For` hop count, so check once per environment. The
 probe is free: `POST /api/fight` with `{}` returns 400 and makes no provider call, and the
 limiter (10 requests per minute per IP) runs first.
 
@@ -210,7 +266,7 @@ for i in $(seq 1 11); do
 done; echo
 ```
 
-- Expected on Railway with `TRUST_PROXY_HOPS=2` (verified on staging): ten `400`s, then `429`.
+- Expected on Railway with `TRUST_PROXY_HOPS=2` (verified): ten `400`s, then `429`.
   Spoofed `X-Forwarded-For` (single or two entries) and `X-Real-IP` were still limited. Spoofing
   does not help an attacker.
 - If all eleven are `400`, the limiter is not keying on the client. On Railway this happened at

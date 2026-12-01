@@ -100,6 +100,8 @@ Goal: run Animosity as my own product. Local development in VS Code with Claude 
 
 ## Phase 5: Deploy to a staging host
 
+**Status:** done 2026-11-20
+
 **Goal:** the app runs on my host, verified before any users see it.
 
 1. **YOU:** pick the host. Recommendation: **Railway or Render**, one service where Express serves the built frontend. Both run a normal long-running Node server, which fits the in-memory rate limit and cache logic. Avoid Vercel for now: its serverless model would split the in-memory limits across instances and add cold starts. Avoid any free tier that sleeps; a 30-second cold start ruins a demo. Check current pricing; expect a small monthly cost.
@@ -116,6 +118,8 @@ Goal: run Animosity as my own product. Local development in VS Code with Claude 
 ---
 
 ## Phase 6: Domain and production
+
+**Status:** done 2026-11-30. The domain is `animosity.app`.
 
 **Goal:** production on my own domain.
 
