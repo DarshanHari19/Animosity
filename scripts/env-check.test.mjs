@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -200,4 +200,144 @@ test("a detail that would repeat part of a password is hidden", () => {
   const { output } = run({ env: "DATABASE_URL=postgresql://user:secretdb@host.example.com/secretdb\n" });
   assert.match(line(output, "DATABASE_URL"), /details hidden/);
   assert.equal(output.includes("secretdb"), false);
+});
+
+// Review follow-up: leak paths found in review. Each asserts that no run of 4 or more
+// characters from a planted fake secret appears in stdout+stderr (case-insensitive).
+function assertNoRun(output, secret) {
+  const text = output.toLowerCase();
+  const s = secret.toLowerCase();
+  for (let i = 0; i + 4 <= s.length; i++) {
+    assert.equal(text.includes(s.slice(i, i + 4)), false, `output repeats part of fake secret #${i}`);
+  }
+}
+
+function runAt(setup) {
+  const root = mkdtempSync(join(tmpdir(), "env-check-test-"));
+  try {
+    const target = setup(root) ?? root;
+    const result = spawnSync(process.execPath, [SCRIPT, "--root", target], { encoding: "utf8" });
+    return { status: result.status, output: `${result.stdout}${result.stderr}`, root };
+  } finally { rmSync(root, { recursive: true, force: true }); }
+}
+
+test("text after a closing quote hides URL details", () => {
+  const { status, output } = run({
+    env: [
+      'DATABASE_URL="postgresql://owner:4321"xyzHunter@db.example.com/app"',
+      'ANTHROPIC_BASE_URL="https://hunter2secret.example"@proxy.example.com"',
+      "",
+    ].join("\n"),
+  });
+  assert.equal(status, 0);
+  assertNoRun(output, '4321"xyzHunter');
+  assertNoRun(output, "hunter2secret");
+  assert.match(line(output, "DATABASE_URL"), /set\s+details hidden/);
+  assert.match(line(output, "ANTHROPIC_BASE_URL"), /set\s+details hidden/);
+});
+
+test("a bare URL line absorbed by a folded line shows no details, with or without '#'", () => {
+  const { status, output } = run({
+    env: [
+      "NARRATION_MODEL= ",
+      "postgresql://fqzuser:Fq7Qx9Pw@db.example.com/app",
+      "LOG_LEVEL= ",
+      "postgresql://u:Hx5#Kd2Lm@db.example.com/app",
+      "",
+    ].join("\n"),
+  });
+  assert.equal(status, 0);
+  assertNoRun(output, "Fq7Qx9Pw");
+  assertNoRun(output, "Hx5#Kd2Lm");
+  assert.doesNotMatch(output, /db\.example\.com/);
+});
+
+test("userinfo without a password, or with an empty one, never prints as the user", () => {
+  const { status, output } = run({
+    env: [
+      "DATABASE_URL=postgresql://neondb_owner@npgSECRETa1@ep-x.neon.tech/neondb",
+      "DATABASE_URL_UNPOOLED=postgresql://npgSECRETb2@host.example.com/db",
+      "MIGRATION_DATABASE_URL=postgresql://npgSECRETc3:@host.example.com/db",
+      "OTHER_PG_URL=postgresql://u:pw12345@h.example.com/db;password=SECRETd4",
+      "",
+    ].join("\n"),
+  });
+  assert.equal(status, 0);
+  for (const secret of ["npgSECRETa1", "npgSECRETb2", "npgSECRETc3", "SECRETd4", "pw12345"]) assertNoRun(output, secret);
+  assert.match(line(output, "DATABASE_URL_UNPOOLED"), /set\s+\(hidden\)@host\.example\.com:5432\/db$/);
+  assert.match(line(output, "MIGRATION_DATABASE_URL"), /set\s+\(hidden\)@host\.example\.com:5432\/db/);
+  assert.match(line(output, "OTHER_PG_URL"), /set\s+u@h\.example\.com:5432\/\(hidden\)/);
+});
+
+test("hosts of other *_URL values print only when every label looks normal", () => {
+  const { output } = run({
+    env: [
+      "ANTHROPIC_BASE_URL=https://Hk8_Zp3Wq.example.com",
+      "EVAL_BASE_URL=http://localhost:8080",
+      "PUBLIC_BASE_URL=https://[::1]:3000",
+      "",
+    ].join("\n"),
+  });
+  assertNoRun(output, "Hk8_Zp3Wq");
+  assert.match(line(output, "ANTHROPIC_BASE_URL"), /set\s+\(hidden\)$/);
+  assert.match(line(output, "EVAL_BASE_URL"), /set\s+localhost:8080/);
+  assert.match(line(output, "PUBLIC_BASE_URL"), /set\s+\(hidden\)/);
+});
+
+test("an all-caps token pasted as a name is counted, not printed", () => {
+  const { output } = run({ env: "AKIASECRETG7XYZ0123=x\nGHQZWXVBNMLKJHGFDSAPOIUYTR=y\nNEON_BRANCH_ID=z\n" });
+  assertNoRun(output, "AKIASECRETG7XYZ0123");
+  assertNoRun(output, "GHQZWXVBNMLKJHGFDSAPOIUYTR");
+  assert.match(output, /2 unrecognized names hidden/);
+  assert.match(line(output, "NEON_BRANCH_ID"), /set\s+not in \.env\.example/);
+});
+
+test("in a worktree without .env it points at the main checkout, not cp", () => {
+  const { status, output } = runAt((root) => {
+    const worktree = join(root, ".claude", "worktrees", "agent-z");
+    mkdirSync(worktree, { recursive: true });
+    writeFileSync(join(worktree, ".env.example"), "A=\n");
+    return worktree;
+  });
+  assert.equal(status, 0);
+  assert.match(output, /node scripts\/env-check\.mjs --root \.\.\/\.\.\/\.\./);
+  assert.doesNotMatch(output, /cp \.env\.example/);
+});
+
+test("reports symlinked and nested env files by path only", () => {
+  const { output, root } = runAt((root) => {
+    writeFileSync(join(root, ".env.example"), "A=\n");
+    writeFileSync(join(root, "real-env"), "A=Lk4Vb8Nq2\n");
+    chmodSync(join(root, "real-env"), 0o600);
+    symlinkSync(join(root, "real-env"), join(root, ".env"));
+    mkdirSync(join(root, "artifacts", "api"), { recursive: true });
+    writeFileSync(join(root, "artifacts", "api", ".env"), "B=Rt6Yh3Jc9\n");
+    writeFileSync(join(root, "artifacts", "api", ".env.example"), "B=\n");
+    mkdirSync(join(root, "node_modules", "pkg"), { recursive: true });
+    writeFileSync(join(root, "node_modules", "pkg", ".env"), "C=1\n");
+    const worktree = join(root, ".claude", "worktrees", "agent-s");
+    mkdirSync(join(worktree, "lib"), { recursive: true });
+    symlinkSync(join(root, "real-env"), join(worktree, ".env"));
+    writeFileSync(join(worktree, "lib", ".env.local"), "D=1\n");
+  });
+  assertNoRun(output, "Lk4Vb8Nq2");
+  assertNoRun(output, "Rt6Yh3Jc9");
+  assert.match(output, /\.env is a symlink/);
+  assert.ok(output.includes(join(root, "artifacts", "api", ".env")));
+  assert.equal(output.includes(join(root, "artifacts", "api", ".env.example")), false);
+  assert.equal(output.includes(join(root, "node_modules")), false);
+  assert.ok(output.includes(`${join(root, ".claude", "worktrees", "agent-s", ".env")} (symlink)`));
+  assert.ok(output.includes(join(root, ".claude", "worktrees", "agent-s", "lib", ".env.local")));
+});
+
+test("warns when DATABASE_URL_UNPOOLED points at a different database, without printing passwords", () => {
+  const app = "DATABASE_URL=postgresql://app:Qm3Tz8Wd1@ep-a-1-pooler.us-east-2.aws.neon.tech/neondb\n";
+  const twin = run({ env: `${app}DATABASE_URL_UNPOOLED=postgresql://app:Qm3Tz8Wd1@ep-a-1.us-east-2.aws.neon.tech/neondb\n` });
+  assert.doesNotMatch(twin.output, /point at different databases/);
+  const other = run({ env: `${app}DATABASE_URL_UNPOOLED=postgresql://app:Vc7Ns2Kp5@ep-b-2.us-east-2.aws.neon.tech/neondb\n` });
+  assert.match(other.output, /DATABASE_URL and DATABASE_URL_UNPOOLED point at different databases/);
+  for (const { output } of [twin, other]) {
+    assertNoRun(output, "Qm3Tz8Wd1");
+    assertNoRun(output, "Vc7Ns2Kp5");
+  }
 });

@@ -21,9 +21,9 @@ node_modules/
 # Neon CLI local context
 .neon
 
-# Claude Code: agent worktrees and personal settings stay local (.claude/settings.json is shared)
-/.claude/worktrees/
-/.claude/settings.local.json
+# Claude Code: only the shared settings file is tracked (worktrees and local settings stay local)
+/.claude/*
+!/.claude/settings.json
 
 # User-provided reference attachments stay local
 /attached_assets/
