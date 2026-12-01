@@ -522,6 +522,10 @@ These deterministic English checks are conservative, not semantic fact proof.
   `NARRATION_CLIENT_CAP_REACHED` until midnight UTC rather than evicting existing
   counters. Each successful Anthropic call logs one `narration_provider_usage` line
   (model, token counts, stop reason; no prompt or output text).
+  Grouping by /64 stops address-hopping within one IPv6 network, but a client with a
+  larger allocation (/56, /48) or many IPv4 addresses still gets several budgets, so
+  the global daily cap remains the real spend ceiling. A reservation refused by the
+  global cap before any provider call is refunded to the client.
 - The per-minute and daily limits remain **in memory, per server process**, separate from the persistent narration cache. The daily
   budget resets at midnight **UTC**; restarting the server resets both limits.
   Multiple server replicas have separate budgets, so this is not a persistent

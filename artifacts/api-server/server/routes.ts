@@ -18,7 +18,7 @@ type RouterOptions = {
   /** Test injection for EVAL_TOKEN; defaults to the process environment, read per request. */
   evalToken?: string | undefined;
   /** Test injection for the per-client fresh-narration budget; defaults to one per router. */
-  clientBudget?: (key: string) => void;
+  clientBudget?: (key: string) => () => void;
 };
 
 const narrationErrors = new Set([
@@ -71,6 +71,7 @@ export function createFightRouter(
       let narration_status = narrated ? "available" : "not_required";
       let narration_reason: string | null = null;
       let providerAttempts = 0;
+      let releaseClientSlot: (() => void) | undefined;
       let narration_source: "cache" | "model" = "model";
       const buildId = options.buildId ?? BUILD_ID;
       const bypass = evalBypassGranted({
@@ -96,7 +97,7 @@ export function createFightRouter(
           } else {
             // Synchronous with the narrate call, so concurrent misses cannot overspend.
             // Eval-bypass requests are exempt here but still count toward the global cap.
-            if (!bypass) clientBudget(clientKey(req.ip ?? req.socket.remoteAddress ?? "unknown"));
+            if (!bypass) releaseClientSlot = clientBudget(clientKey(req.ip ?? req.socket.remoteAddress ?? "unknown"));
             beats = beatsSchemaFor(a, b).parse(await narrate(result, a, b, {
               environment, mode, onProviderAttempt: () => { providerAttempts++; },
               ...(bypass ? { onDiagnostic: (record: DiagnosticAttempt) => { evalDiagnostics.push(record); } } : {}),
@@ -112,6 +113,11 @@ export function createFightRouter(
             throw new FightError("INVALID_NARRATION", "Narration does not match the engine outcome.", 502);
           }
         } catch (error) {
+          // A global-cap refusal before any provider attempt made no model call: refund the client slot.
+          if (releaseClientSlot && providerAttempts === 0 && error instanceof FightError &&
+            (error.code === "NARRATION_DAILY_CAP_REACHED" || error.code === "NARRATION_CAP_CONFIGURATION")) {
+            releaseClientSlot();
+          }
           beats = [];
           narration_status = "unavailable";
           narration_source = "model";

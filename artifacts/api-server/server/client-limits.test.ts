@@ -7,6 +7,8 @@ import {
   clientKey, createClientNarrationBudget, createFightRateLimiter, parseNarrationClientCap,
 } from "./limits";
 import { createFightRouter } from "./routes";
+import { narrateMatchup } from "./narrator";
+import { createNarrationDailyCap } from "./limits";
 import { createAnthropicProvider, type NarrationMessage } from "./anthropic-provider";
 import { narrationTool } from "./narration-tool";
 import { FightError } from "./errors";
@@ -70,7 +72,7 @@ async function server(t: TestContext, options: Parameters<typeof createFightRout
 type Body = { narration_status: string; narration_reason: string | null; narration_source: string; beats: unknown[] };
 
 test("per-minute limiter groups IPv6 /64 and IPv4-mapped addresses with their plain forms", async (t) => {
-  const api = await server(t, { clientBudget: () => {} });
+  const api = await server(t, { clientBudget: () => () => {} });
   for (let n = 0; n < 10; n++) assert.equal((await api.post(`2001:db8:9:9::${n + 1}`)).status, 200);
   assert.equal((await api.post("2001:db8:9:9:ffff::1")).status, 429);
   assert.equal((await api.post("2001:db8:9:a::1")).status, 200);
@@ -233,4 +235,88 @@ test("provider usage log is skipped on provider failure and tolerates a missing 
   assert.deepEqual(logs, [{
     event: "narration_provider_usage", model: "claude-haiku-5-5", input_tokens: null, output_tokens: null, stop_reason: null,
   }]);
+});
+
+// Real narrator behind the router, with an injected transport and global cap.
+async function narratingServer(t: TestContext, reserveProviderCall: () => void, reply: () => Response,
+  clientBudget: (key: string) => () => void) {
+  let calls = 0;
+  const app = express();
+  app.set("trust proxy", 1);
+  app.use("/api", createFightRouter(() => favored, (output, first, second, opts) => narrateMatchup(output, first, second, {
+    ...opts, apiKey: "test-only-dummy", reserveProviderCall,
+    fetch: (async () => { calls++; return reply(); }) as typeof fetch,
+  }), animals, createFightRateLimiter(() => 0), { clientBudget }));
+  const listener = app.listen(0, "127.0.0.1");
+  await once(listener, "listening");
+  t.after(async () => { listener.closeAllConnections(); await new Promise<void>((r) => listener.close(() => r())); });
+  const url = `http://127.0.0.1:${(listener.address() as AddressInfo).port}/api/fight`;
+  return {
+    get calls() { return calls; },
+    reason: async (ip: string) => (await (await fetch(url, {
+      method: "POST", headers: { "Content-Type": "application/json", "X-Forwarded-For": ip },
+      body: JSON.stringify(input),
+    })).json() as Body).narration_reason,
+  };
+}
+
+test("budget release refunds the slot, drops zero-count keys, is idempotent, and ignores a rolled-over day", () => {
+  let now = Date.UTC(2026, 9, 21, 12);
+  const reserve = createClientNarrationBudget(2, () => now, 1);
+  const release = reserve("a");
+  release(); release();
+  // The refunded key no longer occupies the single map slot, and its count is back to zero.
+  reserve("b")();
+  reserve("a"); reserve("a");
+  assert.throws(() => reserve("a"), hasCode("NARRATION_CLIENT_CAP_REACHED"));
+  const stale = createClientNarrationBudget(1, () => now);
+  const releaseStale = stale("c");
+  now = Date.UTC(2026, 9, 22);
+  releaseStale();
+  stale("c");
+  assert.throws(() => stale("c"), hasCode("NARRATION_CLIENT_CAP_REACHED"));
+});
+
+test("route: global cap refusal before any provider call refunds the client slot and never grows the map", async (t) => {
+  const api = await narratingServer(t, createNarrationDailyCap(0), () => assert.fail("no provider call"),
+    createClientNarrationBudget(1, Date.now, 1));
+  for (const ip of ["198.51.100.1", "198.51.100.1", "198.51.100.2", "198.51.100.3"]) {
+    assert.equal(await api.reason(ip), "NARRATION_DAILY_CAP_REACHED");
+  }
+  assert.equal(api.calls, 0);
+});
+
+test("route: configuration failure before any provider call also refunds", async (t) => {
+  const failing = () => { throw new FightError("NARRATION_CAP_CONFIGURATION", "bad", 503); };
+  const api = await narratingServer(t, failing, () => assert.fail("no provider call"), createClientNarrationBudget(1));
+  for (let n = 0; n < 3; n++) assert.equal(await api.reason("198.51.100.1"), "NARRATION_CAP_CONFIGURATION");
+});
+
+test("route: a validation failure after real provider attempts still spends the client slot", async (t) => {
+  const api = await narratingServer(t, createNarrationDailyCap(10),
+    () => Response.json({ choices: [{ message: { content: "not JSON" } }] }), createClientNarrationBudget(1));
+  assert.equal(await api.reason("198.51.100.1"), "INVALID_NARRATION");
+  assert.equal(api.calls, 2);
+  assert.equal(await api.reason("198.51.100.1"), "NARRATION_CLIENT_CAP_REACHED");
+  assert.equal(api.calls, 2);
+});
+
+test("provider usage log drops non-numeric tokens, clamps long strings, and survives a throwing logger", async () => {
+  const tool = narrationTool(a, b, [{ id: "E1", text: "Test-only evidence.", kind: "scored" }], favored);
+  const reply = () => Response.json({
+    model: "m".repeat(500), stop_reason: "s".repeat(500), usage: { input_tokens: "12", output_tokens: { x: 1 } },
+    content: [{ type: "tool_use", name: tool.name, input: { beats: [] } }],
+  });
+  const logs: Array<Record<string, unknown>> = [];
+  const make = (logUsage: (entry: Record<string, unknown>) => void) => createAnthropicProvider({
+    apiKey: "sk-test-only-dummy", baseURL: "https://anthropic.test.invalid", model: "claude-haiku-5-5", tool,
+    logUsage, fetch: async () => reply(),
+  });
+  await make((entry) => logs.push(entry))([{ role: "user", content: "x" }]);
+  assert.deepEqual(logs[0], {
+    event: "narration_provider_usage", model: "m".repeat(100), input_tokens: null, output_tokens: null,
+    stop_reason: "s".repeat(100),
+  });
+  const response = await make(() => { throw new Error("log sink down"); })([{ role: "user", content: "x" }]);
+  assert.equal(response.ok, true);
 });

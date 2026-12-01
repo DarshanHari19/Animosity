@@ -118,7 +118,7 @@ export function parseNarrationClientCap(raw: string | undefined): number {
  */
 export function createClientNarrationBudget(
   limit?: number, now: () => number = Date.now, maxKeys: number = CLIENT_BUDGET_MAX_KEYS,
-): (key: string) => void {
+): (key: string) => () => void {
   let day = "";
   const used = new Map<string, number>();
   return (key) => {
@@ -131,5 +131,15 @@ export function createClientNarrationBudget(
         "Per-client daily narration limit reached. Try again after midnight UTC.", 429);
     }
     used.set(key, (count ?? 0) + 1);
+    const reservedDay = day;
+    // Refund for a reservation that never reached a model call. Idempotent; a no-op
+    // after the UTC day rolled over. Keys that drop to zero leave the map.
+    let released = false;
+    return () => {
+      if (released || reservedDay !== day) return;
+      released = true;
+      const current = used.get(key) ?? 0;
+      if (current <= 1) used.delete(key); else used.set(key, current - 1);
+    };
   };
 }

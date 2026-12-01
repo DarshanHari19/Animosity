@@ -17,6 +17,8 @@ const invalidResponse = () => new FightError(
   502,
 );
 
+const clamp = (value: string) => value.slice(0, 100);
+
 /** Token accounting only: never prompt or output text, headers or keys. */
 function usageEntry(message: unknown, requestedModel: string): Record<string, unknown> {
   const record = (value: unknown): Record<string, unknown> =>
@@ -25,10 +27,10 @@ function usageEntry(message: unknown, requestedModel: string): Record<string, un
   const usage = record(body.usage);
   const entry: Record<string, unknown> = {
     event: "narration_provider_usage",
-    model: typeof body.model === "string" ? body.model : requestedModel,
-    input_tokens: usage.input_tokens ?? null,
-    output_tokens: usage.output_tokens ?? null,
-    stop_reason: typeof body.stop_reason === "string" ? body.stop_reason : null,
+    model: clamp(typeof body.model === "string" ? body.model : requestedModel),
+    input_tokens: typeof usage.input_tokens === "number" ? usage.input_tokens : null,
+    output_tokens: typeof usage.output_tokens === "number" ? usage.output_tokens : null,
+    stop_reason: typeof body.stop_reason === "string" ? clamp(body.stop_reason) : null,
   };
   for (const field of ["cache_creation_input_tokens", "cache_read_input_tokens"]) {
     if (typeof usage[field] === "number") entry[field] = usage[field];
@@ -76,7 +78,8 @@ export function createAnthropicProvider(config: {
         ? `Narration provider returned HTTP ${status}.`
         : "Narration provider request failed or timed out.", 502);
     }
-    logUsage(usageEntry(message, config.model));
+    // Logging is observational: it can never affect narration.
+    try { logUsage(usageEntry(message, config.model)); } catch { /* no effect */ }
     const parsed = MessageSchema.safeParse(message);
     if (!parsed.success) {
       // A malformed provider envelope may still contain usable raw text for
