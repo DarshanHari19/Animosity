@@ -25,6 +25,41 @@ const FALLBACK: Record<BodyType, Palette> = {
 };
 const EYE = "#16110D";
 
+/** Key of one distinct drawing: the explicit variant, else the base body type (heavy splits into rhino and hippo). */
+export type FigureKey = Exclude<FigureVariant, null> | Exclude<BodyType, "heavy"> | "rhino" | "hippo";
+
+/**
+ * Painted size [width, height] of each drawing in viewBox units (0 0 240 140), strokes included,
+ * measured in Chrome by scripts/measure-figures.mjs. Every figure shares that viewBox, so the empty
+ * margin around a drawing differs (a crocodile fills 40% of the height, an elephant 86%). The VS
+ * screen divides its cube-root scale by `figureSize` so the visible silhouettes, not the boxes, keep
+ * the mass ratio. Re-measure when a drawing changes.
+ */
+export const FIGURE_EXTENT: Record<FigureKey, readonly [number, number]> = {
+  cat: [215, 113], tiger: [215, 113], bear: [213.5, 108], polar_bear: [213.5, 108],
+  ape: [151.25, 126], rhino: [232.75, 114], hippo: [232.75, 109], reptile: [230, 56.5],
+  shark: [234, 118], elephant: [227, 120], orca: [234, 113.75], komodo: [188.75, 44.25],
+};
+
+export function figureKey(animal: Pick<Animal, "name" | "primary_weapon">): FigureKey {
+  const t = bodyTypeFor(animal);
+  if (t.variant) return t.variant;
+  return t.type === "heavy" ? (t.horn ? "rhino" : "hippo") : t.type;
+}
+
+/**
+ * One linear size per drawing: the geometric mean of its painted width and height. Matching width
+ * alone would shrink tall figures (gorilla, elephant) and matching height alone would blow up long,
+ * low ones (crocodile, shark, komodo); the geometric mean treats both shapes evenly.
+ */
+export function figureSize(animal: Pick<Animal, "name" | "primary_weapon">): number {
+  const [w, h] = FIGURE_EXTENT[figureKey(animal)];
+  return Math.sqrt(w * h);
+}
+
+/** Largest drawing size, so every figure's correction (reference / size) is at least 1. */
+export const FIGURE_REFERENCE = Math.max(...Object.values(FIGURE_EXTENT).map(([w, h]) => Math.sqrt(w * h)));
+
 type FigureSpec = { type: BodyType; horn: boolean; mane: boolean; palette: Palette; variant: FigureVariant };
 
 export function bodyTypeFor(animal: Pick<Animal, "name" | "primary_weapon">): FigureSpec {

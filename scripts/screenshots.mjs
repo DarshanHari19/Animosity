@@ -10,9 +10,10 @@
 // browser-context level before any navigation (fail closed), and service workers are blocked.
 // The VS screen renders without the fight response. A page.on("request") guard counts every
 // such write request; any not matched by an abort (reached = writes - blocked) fails the run.
-// The script also never clicks "Ring the bell" (button-ring).
+// It clicks "Ring the bell" (button-ring) only to capture the bout stage; that sends no request.
 import "./load-env.mjs";
 import { mkdirSync } from "node:fs";
+import { isAbsolute, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 
@@ -22,7 +23,39 @@ const VIEWPORTS = [
   [768, 1024],
   [1280, 800],
 ];
-const OUT_DIR = fileURLToPath(new URL("../screenshots/", import.meta.url));
+
+// Optional flag/env helpers: `--name value` or `--name=value`.
+function flagValue(name) {
+  const args = process.argv.slice(2);
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === `--${name}`) {
+      const v = args[i + 1];
+      if (v === undefined || v === "" || v.startsWith("--")) die(`--${name} needs a value.`);
+      return v;
+    }
+    if (args[i].startsWith(`--${name}=`)) {
+      const v = args[i].slice(name.length + 3);
+      if (v === "" || v.startsWith("--")) die(`--${name} needs a value.`);
+      return v;
+    }
+  }
+  return undefined;
+}
+
+// `--pair "Animal A,Animal B"` (or SCREENSHOT_PAIR) picks the VS-screen matchup; names must match
+// the picker options exactly. Default: Hippopotamus vs Lion.
+const pairRaw = flagValue("pair") || process.env.SCREENSHOT_PAIR || "Hippopotamus,Lion";
+const PAIR = pairRaw.split(",").map((s) => s.trim());
+if (PAIR.length !== 2 || PAIR.some((s) => !s)) die(`--pair needs exactly two animal names separated by a comma: "${pairRaw}"`);
+// `--out <dir>` (or SCREENSHOT_OUT) overrides the output directory (default: screenshots/).
+const outRaw = flagValue("out") || process.env.SCREENSHOT_OUT;
+const REPO_ROOT = fileURLToPath(new URL("../", import.meta.url));
+const outAbs = outRaw ? resolve(REPO_ROOT, outRaw) : resolve(REPO_ROOT, "screenshots");
+const outRel = relative(REPO_ROOT, outAbs);
+if (outRel === ".." || outRel.startsWith("../") || isAbsolute(outRel)) {
+  die(`--out must stay inside the repo (${REPO_ROOT}); "${outRaw}" resolves to ${outAbs}.`);
+}
+const OUT_DIR = outAbs.replace(/\/*$/, "/");
 
 function die(msg) {
   console.error(msg);
@@ -81,6 +114,7 @@ try {
     process.exitCode = 1;
   } else {
     console.log(`Target: ${base}`);
+    console.log(`Pair: ${PAIR[0]} vs ${PAIR[1]}`);
     console.log("screen             viewport    scrollH  viewH  fits");
 
     const isWrite = (req) => req.method() !== "GET" && req.method() !== "HEAD";
@@ -123,15 +157,28 @@ try {
           null,
           { timeout: 20_000 },
         );
+        const valid = await page.$$eval("[data-testid=select-animal-a] option", (opts) =>
+          opts.map((o) => o.value).filter(Boolean),
+        );
+        const unknown = PAIR.filter((n) => !valid.includes(n));
+        if (unknown.length) {
+          die(`Unknown animal name(s) in --pair: ${unknown.map((n) => `"${n}"`).join(", ")}. Valid names: ${valid.join(", ")}`);
+        }
         await shoot(page, "picker", vp);
 
-        await page.getByTestId("select-animal-a").selectOption("Hippopotamus");
-        await page.getByTestId("select-animal-b").selectOption("Lion");
+        await page.getByTestId("select-animal-a").selectOption(PAIR[0]);
+        await page.getByTestId("select-animal-b").selectOption(PAIR[1]);
         await page.getByTestId("button-terrain-land").click();
         await page.getByTestId("mode-forced-fight").click(); // "Arena"
         await page.getByTestId("button-start").click(); // its POST /api/fight is aborted
         await page.getByTestId("stage-vs").waitFor({ timeout: 20_000 });
         await shoot(page, "vs", vp);
+
+        // "Ring the bell" only switches the UI to the bout stage (no request); the fight response is
+        // blocked, so the stage shows its error panel with both fighters standing on the floor.
+        await page.getByTestId("button-ring").click();
+        await page.getByTestId("arena-stage").waitFor({ timeout: 20_000 });
+        await shoot(page, "bout", vp);
 
         await page.goto(base + "/how-it-works", { waitUntil: "domcontentloaded" });
         await page.getByTestId("text-how-title").waitFor({ timeout: 20_000 });

@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Animal, FightInputEnvironment, FightInputMode, FightResponse } from "@workspace/api-client-react";
 import Home from "./home";
+import { figureSize } from "@/components/arena/animal-figure";
 import { animals, deferred, jsonResponse, responseFixture } from "../test/fixtures";
 
 // Exercise the real generated hooks and JSON transport, but forbid live requests.
@@ -357,7 +358,7 @@ describe("Bout playback", () => {
     expect(figure("blue").dataset.motion).toBe("full");
   });
 
-  it("preserves cube-root figure widths across the elephant/Komodo mass range", async () => {
+  it("preserves cube-root visible figure sizes across the elephant/Komodo mass range", async () => {
     animalReply = async () => jsonResponse([
       { ...animals[0]!, name: "African bush elephant", mass_kg: 6000 },
       { ...animals[1]!, name: "Komodo dragon", mass_kg: 66 },
@@ -370,7 +371,10 @@ describe("Bout playback", () => {
     fireEvent.click(screen.getByRole("button", { name: "Ring the bell" }));
     await advance();
     const red = figure("red"), blue = figure("blue");
-    expect(parseFloat(red.style.width) / parseFloat(blue.style.width)).toBeCloseTo(Math.cbrt(6000 / 66), 8);
+    const drawn = (name: string) => figureSize({ name, primary_weapon: "bite" });
+    const visible = (parseFloat(red.style.width) * drawn("African bush elephant"))
+      / (parseFloat(blue.style.width) * drawn("Komodo dragon"));
+    expect(visible).toBeCloseTo(Math.cbrt(6000 / 66), 8);
     expect(blue.style.minWidth).toBe("");
     expect(red.style.maxWidth).toBe("");
   });
