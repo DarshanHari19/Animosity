@@ -341,3 +341,58 @@ test("warns when DATABASE_URL_UNPOOLED points at a different database, without p
     assertNoRun(output, "Vc7Ns2Kp5");
   }
 });
+
+test("another variable's host that repeats DATABASE_URL's password is hidden", () => {
+  const { output } = run({
+    env: [
+      "DATABASE_URL=postgresql://app:npgcrossm13@ep-a-1-pooler.us-east-2.aws.neon.tech/neondb",
+      "X_URL=https://npgcrossm13.example.com",
+      "",
+    ].join("\n"),
+  });
+  assertNoRun(output, "npgcrossm13");
+  assert.match(line(output, "X_URL"), /set\s+details hidden/);
+  assert.match(line(output, "DATABASE_URL"), /set\s+app@ep-a-1-pooler\.us-east-2\.aws\.neon\.tech:5432\/neondb$/);
+});
+
+test("another variable's database name that equals DATABASE_URL's password is hidden", () => {
+  const { output } = run({
+    env: [
+      "DATABASE_URL=postgresql://app:Wy6Gd4Mr8@ep-a-1-pooler.us-east-2.aws.neon.tech/neondb",
+      "DATABASE_URL_UNPOOLED=postgresql://app:Pz2Hc9Lv5@ep-a-1.us-east-2.aws.neon.tech/Wy6Gd4Mr8",
+      "",
+    ].join("\n"),
+  });
+  assertNoRun(output, "Wy6Gd4Mr8");
+  assertNoRun(output, "Pz2Hc9Lv5");
+  assert.match(line(output, "DATABASE_URL_UNPOOLED"), /set\s+details hidden/);
+});
+
+test("a normal pooler host still prints when another variable's password contains \"pool\"", () => {
+  const { output } = run({
+    env: [
+      "DATABASE_URL=postgresql://app:Kq3Rz5Nx7@ep-a-1-pooler.us-east-2.aws.neon.tech/neondb",
+      "DATABASE_URL_UNPOOLED=postgresql://app:Unpooled-Fake-Pw@ep-a-1.us-east-2.aws.neon.tech/neondb",
+      "",
+    ].join("\n"),
+  });
+  assert.match(line(output, "DATABASE_URL"), /set\s+app@ep-a-1-pooler\.us-east-2\.aws\.neon\.tech:5432\/neondb$/);
+  assert.match(line(output, "DATABASE_URL_UNPOOLED"), /set\s+app@ep-a-1\.us-east-2\.aws\.neon\.tech:5432\/neondb$/);
+  assert.equal(output.includes("Kq3Rz5Nx7"), false);
+  assert.equal(output.includes("Unpooled-Fake-Pw"), false);
+});
+
+test("from a worktree, each env file is listed once", () => {
+  const { output, root } = runAt((root) => {
+    const worktree = join(root, ".claude", "worktrees", "agent-d");
+    mkdirSync(join(worktree, "lib"), { recursive: true });
+    writeFileSync(join(worktree, ".env.example"), "A=\n");
+    writeFileSync(join(worktree, ".env"), "A=1\n");
+    writeFileSync(join(worktree, "lib", ".env.local"), "B=1\n");
+    return worktree;
+  });
+  const warnings = output.slice(output.indexOf("Warning:"));
+  for (const file of [join(root, ".claude", "worktrees", "agent-d", "lib", ".env.local"), join(root, ".claude", "worktrees", "agent-d", ".env")]) {
+    assert.equal(warnings.split(`${file}\n`).length - 1, 1, "each path is listed exactly once");
+  }
+});

@@ -135,14 +135,25 @@ Known false positives (blocked even though they don't print values):
 - A commit message or PR body that mentions `.env` as a word, including heredoc forms such
   as `git commit -m "$(cat <<'EOF' ... .env ... EOF)"`. Workaround: write the message to a
   file and use `git commit -F <file>` or `gh pr create --body-file <file>`.
+- A Bash heredoc that writes a script containing `".env"`, such as `join(root, ".env")` in
+  a test fixture. Workaround: write the script with the Write tool, and have the script
+  create its fixture `.env` files itself.
 - `ls -la .env`, `chmod 600 .env`, `test -f .env`, `rm` of a worktree copy,
   `git check-ignore .env`, `docker compose --env-file .env`. Use `pnpm env:check` for
   existence and permissions; the owner runs `chmod` and deletions.
 
-Not covered: a quoted path such as `cat "./.env"` (the Read rules still stop `cat`), and any
-program that opens the file itself (a Node or Python script, `grep -r` over a directory, a
-binary called by another path or through `sh -c`). The `loadDotEnv` one-liner above is
-deliberately allowed.
+Not covered:
+
+- Wildcard and obfuscated names: `cat .env*`, `grep X .env*`, `cat .en?` and `cat .en""v`
+  match no deny rule, and the rtk hook rewrites their output.
+- A quoted path such as `cat "./.env"` (the Read rules still stop `cat`).
+- Any program that opens the file itself (a Node or Python script, `grep -r` over a
+  directory, a binary called by another path or through `sh -c`). The `loadDotEnv`
+  one-liner above is deliberately allowed.
+
+Proposed follow-up, pending the owner's decision: a repo PreToolUse hook that refuses any
+Bash command naming `.env` in any form (except `.env.example`) would close the wildcard and
+obfuscation gap. It is not implemented.
 
 Deny rules are a guardrail, not a security boundary. They match command text, so the
 rules above still apply.

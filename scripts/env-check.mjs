@@ -106,14 +106,24 @@ function secretOf(text) {
   return secret.length >= RUN ? secret : null;
 }
 
-// Final safeguard: true when the detail shares any run of RUN or more characters
-// (case-insensitive) with the password candidate of the variable's raw line.
-function sharesRun(detail, secret) {
+// True when the detail contains any run of `run` characters (case-insensitive) of the
+// secret, or all of it when the secret is shorter than `run`.
+function sharesRun(detail, secret, run) {
   if (!secret) return false;
   const d = detail.toLowerCase();
   const s = secret.toLowerCase();
-  for (let i = 0; i + RUN <= s.length; i++) if (d.includes(s.slice(i, i + RUN))) return true;
+  const n = Math.min(run, s.length);
+  for (let i = 0; i + n <= s.length; i++) if (d.includes(s.slice(i, i + n))) return true;
   return false;
+}
+
+// Final safeguard: a detail is hidden when it shares a RUN-character run with its own
+// line's password candidate, or a CROSS_RUN-character run (or the whole password, if
+// shorter) with the password candidate of any line in .env. The longer cross-line run
+// keeps ordinary overlaps (such as "pool" in a -pooler host) from hiding details.
+const CROSS_RUN = 8;
+function repeatsPassword(detail, ownLine, allSecrets) {
+  return sharesRun(detail, secretOf(ownLine), RUN) || allSecrets.some((secret) => sharesRun(detail, secret, CROSS_RUN));
 }
 
 // Splits scheme://authority from the rest the way the URL parser does. An unencoded
@@ -222,6 +232,8 @@ function main() {
   const envEntries = envContent == null ? [] : entriesOf(envContent, envFile);
   const example = exampleNames(exampleContent, exampleFile);
   const raw = envContent == null ? new Map() : rawLines(envContent);
+  // Password candidates from every raw line (including folded and multi-line text).
+  const allSecrets = envContent == null ? [] : envContent.split(/\r?\n/).map(secretOf).filter(Boolean);
 
   const out = [];
   const warnings = [];
@@ -269,7 +281,7 @@ function main() {
         const detail = describe(name, entry.value);
         if (detail && state === "mismatch") {
           notes.push("details hidden (the value doesn't match its line: check quotes, line breaks and duplicates)");
-        } else if (detail?.derived && sharesRun(detail.summary, secretOf(raw.get(name)[0]))) {
+        } else if (detail?.derived && repeatsPassword(detail.summary, raw.get(name)[0], allSecrets)) {
           notes.push("details hidden (they would repeat part of the password)");
         } else if (detail?.summary) {
           notes.push(detail.summary);
@@ -311,7 +323,8 @@ function main() {
   if (nested.length) {
     warnings.push(`Other env files in this checkout (delete or move them; see docs/SECURITY.md):\n${nested.sort().map((file) => `    ${file}`).join("\n")}`);
   }
-  const copies = worktreeEnvCopies(root);
+  // From inside a worktree, its own files are already listed above.
+  const copies = worktreeEnvCopies(root).filter((file) => !nested.includes(file));
   if (copies.length) {
     warnings.push(`.env copies found in agent worktrees (delete them; see docs/SECURITY.md):\n${copies.map((file) => `    ${file}`).join("\n")}`);
   }
