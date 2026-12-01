@@ -35,8 +35,10 @@ function parseUrl(connectionString: string): URL | null {
 
 export type MigrationSource = "MIGRATION_DATABASE_URL" | "DATABASE_URL_UNPOOLED" | "DATABASE_URL";
 
+/** Printable description of the chosen target. Names that fail a safe pattern read "(hidden)". */
 export type MigrationTarget = {
   url: string;
+  /** Null when the URL is unparseable. */
   hostname: string | null;
   /** Role the push connects as (role names are not secrets). Null when the URL has none. */
   username: string | null;
@@ -44,6 +46,8 @@ export type MigrationTarget = {
   database: string | null;
   source: MigrationSource;
   usedUnpooled: boolean;
+  /** DATABASE_URL_UNPOOLED was set and otherwise a twin of DATABASE_URL, but its user differs. */
+  skippedUnpooledUser: boolean;
 };
 
 /** Thrown when MIGRATION_DATABASE_URL cannot be confirmed to reach DATABASE_URL's database. */
@@ -51,21 +55,52 @@ export class MigrationTargetError extends Error {
   override name = "MigrationTargetError";
 }
 
-function safeDecode(value: string): string {
+// Only names matching these conservative patterns are ever printed; anything else (which could
+// be a fragment of a mistyped password) prints as "(hidden)".
+const SAFE_NAME = /^[A-Za-z0-9_.-]{1,63}$/;
+const SAFE_HOST = /^[A-Za-z0-9_.-]{1,253}$/;
+const HIDDEN = "(hidden)";
+
+function safeName(value: string | null): string | null {
+  return value === null ? null : SAFE_NAME.test(value) ? value : HIDDEN;
+}
+
+/**
+ * A URL whose credentials did not parse: the string contains "@" but the URL has no user or
+ * password. Usually an unencoded "/", "?" or "#" in the password, which pushes the rest of the
+ * password into the host, port or path. Nothing from such a URL is printed.
+ */
+function looksMalformed(raw: string, url: URL): boolean {
+  return raw.includes("@") && !url.username && !url.password;
+}
+
+/**
+ * Role pg connects as (pg-connection-string 2.14): the LAST `user` query parameter, if non-empty,
+ * wins over the URL's username, which is decoded with decodeURIComponent.
+ */
+function roleOf(url: URL): string | null {
+  const query = url.searchParams.getAll("user").at(-1);
+  if (query) return query;
   try {
-    return decodeURIComponent(value);
+    return decodeURIComponent(url.username) || null;
   } catch {
-    return value;
+    return url.username || null;
   }
 }
 
-/** Role pg connects as: a `user` query parameter wins over the URL's username, as in pg. */
-function roleOf(url: URL): string | null {
-  return url.searchParams.get("user") || safeDecode(url.username) || null;
-}
-
-function databaseOf(url: URL): string | null {
-  return safeDecode(url.pathname.slice(1)) || null;
+/**
+ * Database name as pg-connection-string 2.14 reads it: the path after "/", decoded with
+ * decodeURI (so "%2F" stays encoded). Null when the path is empty (pg then defaults the database
+ * to the user name). Undefined when the path cannot be decoded (pg would throw).
+ */
+function databaseOf(url: URL): string | null | undefined {
+  const path = url.pathname.slice(1);
+  if (!path) return null;
+  try {
+    return decodeURI(path);
+  } catch {
+    return undefined;
+  }
 }
 
 /** Neon's direct host: the host with "-pooler" removed from the first label. */
@@ -75,34 +110,56 @@ function directHost(hostname: string): string {
 }
 
 function describeDatabase(url: URL): string {
-  return `host ${url.hostname || "(none)"}, database ${databaseOf(url) ?? "(none)"}, port ${url.port || "5432"}`;
+  const host = url.hostname ? (SAFE_HOST.test(url.hostname) ? url.hostname : HIDDEN) : "(none)";
+  const database = databaseOf(url);
+  const db = database === null ? "(none)" : database === undefined ? HIDDEN : safeName(database);
+  return `host ${host}, database ${db}, port ${url.port || "5432"}`;
 }
 
+const POSTGRES_PROTOCOLS = new Set(["postgres:", "postgresql:"]);
+
 /**
- * MIGRATION_DATABASE_URL must reach the same database as DATABASE_URL: the same host once
- * "-pooler" is removed from the first label (either may be pooled or direct), the same
- * database name and the same port (a missing port counts as 5432). The role may differ.
- * Errors name only hosts, database names and ports, never credentials or full URLs.
+ * MIGRATION_DATABASE_URL must reach the same database as DATABASE_URL: both postgres:// or
+ * postgresql:// URLs with a host and a database name, the same host once "-pooler" is removed
+ * from the first label (either may be pooled or direct), the same database name (exact, as pg
+ * decodes it) and the same port (a missing port counts as 5432). The role may differ.
+ * Errors name only hosts, database names and ports that match a safe pattern, never
+ * credentials or full URLs.
  */
 function assertSameDatabase(appRaw: string, migrationRaw: string): void {
   const app = parseUrl(appRaw);
   const migration = parseUrl(migrationRaw);
+  const unchecked = "so MIGRATION_DATABASE_URL cannot be checked against DATABASE_URL. Nothing was pushed.";
   if (!app || !migration) {
     const bad = app ? "MIGRATION_DATABASE_URL" : "DATABASE_URL";
-    throw new MigrationTargetError(
-      `${bad} is not a valid connection URL, so MIGRATION_DATABASE_URL cannot be checked against DATABASE_URL. Nothing was pushed.`,
-    );
+    throw new MigrationTargetError(`${bad} is not a valid connection URL, ${unchecked}`);
   }
-  for (const [name, url] of [["DATABASE_URL", app], ["MIGRATION_DATABASE_URL", migration]] as const) {
+  for (const [name, raw, url] of [
+    ["DATABASE_URL", appRaw, app],
+    ["MIGRATION_DATABASE_URL", migrationRaw, migration],
+  ] as const) {
+    if (!POSTGRES_PROTOCOLS.has(url.protocol)) {
+      throw new MigrationTargetError(`${name} must use the postgres or postgresql scheme, ${unchecked}`);
+    }
+    if (looksMalformed(raw, url)) {
+      throw new MigrationTargetError(
+        `${name} looks malformed (is there an unencoded "/", "?" or "#" in the password? Percent-encode it), ${unchecked}`,
+      );
+    }
     // pg lets query parameters override the host and port, which would defeat this check.
     if (url.searchParams.has("host") || url.searchParams.has("port")) {
       throw new MigrationTargetError(
-        `${name} sets host or port as a query parameter; put them in the URL itself so MIGRATION_DATABASE_URL can be checked against DATABASE_URL. Nothing was pushed.`,
+        `${name} sets host or port as a query parameter; put them in the URL itself, ${unchecked}`,
       );
     }
     if (!url.hostname) {
+      throw new MigrationTargetError(`${name} has no host, ${unchecked}`);
+    }
+    const database = databaseOf(url);
+    if (database === null || database === undefined) {
       throw new MigrationTargetError(
-        `${name} has no host, so MIGRATION_DATABASE_URL cannot be checked against DATABASE_URL. Nothing was pushed.`,
+        `${name} has no readable database name (${describeDatabase(url)}); pg would pick a database ` +
+          `from the role name, which differs between the two URLs, ${unchecked}`,
       );
     }
   }
@@ -120,15 +177,20 @@ function assertSameDatabase(appRaw: string, migrationRaw: string): void {
   }
 }
 
-function targetFrom(url: string, source: MigrationSource): MigrationTarget {
+function targetFrom(url: string, source: MigrationSource, skippedUnpooledUser = false): MigrationTarget {
   const parsed = parseUrl(url);
+  const readable = parsed && !looksMalformed(url, parsed) ? parsed : null;
+  // A malformed URL (see looksMalformed) prints nothing but "(hidden)".
+  const database = readable ? databaseOf(readable) : parsed ? undefined : null;
   return {
     url,
-    hostname: parsed?.hostname ?? null,
-    username: parsed ? roleOf(parsed) : null,
-    database: parsed ? databaseOf(parsed) : null,
+    hostname: !parsed ? null : !readable ? HIDDEN : !readable.hostname ? "(none)"
+      : SAFE_HOST.test(readable.hostname) ? readable.hostname : HIDDEN,
+    username: readable ? safeName(roleOf(readable)) : parsed ? HIDDEN : null,
+    database: database === undefined ? HIDDEN : safeName(database),
     source,
     usedUnpooled: source === "DATABASE_URL_UNPOOLED",
+    skippedUnpooledUser,
   };
 }
 
@@ -164,23 +226,30 @@ export function pickMigrationUrl(env: {
     return targetFrom(migration, "MIGRATION_DATABASE_URL");
   }
   if (!pooled) return null;
+  let skippedUnpooledUser = false;
   if (direct) {
     const p = parseUrl(pooled);
     const d = parseUrl(direct);
     if (p && d) {
       const [first = "", ...rest] = p.hostname.split(".");
       const twin = [first.replace(/-pooler$/, ""), ...rest].join(".");
-      if (
-        twin === d.hostname &&
-        p.pathname === d.pathname &&
-        p.port === d.port &&
-        p.username === d.username
-      ) {
-        return targetFrom(direct, "DATABASE_URL_UNPOOLED");
+      if (twin === d.hostname && p.pathname === d.pathname && p.port === d.port) {
+        if (p.username === d.username) return targetFrom(direct, "DATABASE_URL_UNPOOLED");
+        skippedUnpooledUser = true;
       }
     }
   }
-  return targetFrom(pooled, "DATABASE_URL");
+  return targetFrom(pooled, "DATABASE_URL", skippedUnpooledUser);
+}
+
+/** Extra log lines for the chosen target (no secrets): today only the skipped-unpooled hint. */
+export function migrationTargetHints(target: MigrationTarget): string[] {
+  return target.skippedUnpooledUser
+    ? [
+        "[db] DATABASE_URL_UNPOOLED was skipped: its user differs from DATABASE_URL's. To push as the " +
+          "owner role, set MIGRATION_DATABASE_URL (see docs/database-roles.md).",
+      ]
+    : [];
 }
 
 /**

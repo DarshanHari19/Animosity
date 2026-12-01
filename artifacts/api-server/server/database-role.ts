@@ -4,8 +4,15 @@
 
 /** Neon names the owner of database X "X_owner" (neondb_owner for the default database). */
 const OWNER_ROLE = /_owner$/i;
+/** Only role names like this are printed; anything else could be part of a mistyped password. */
+const SAFE_NAME = /^[A-Za-z0-9_.-]{1,63}$/;
 
-/** Role pg would connect as: a `user` query parameter wins over the URL's username. */
+/**
+ * Role pg would connect as (pg-connection-string 2.14): the LAST non-empty `user` query
+ * parameter wins over the URL's username (decoded with decodeURIComponent). Null when the URL is
+ * unparseable, has no role, or its credentials did not parse (an "@" with no user or password,
+ * usually an unencoded "/", "?" or "#" in the password).
+ */
 export function databaseRole(databaseUrl: string | undefined): string | null {
   if (!databaseUrl) return null;
   let url: URL;
@@ -14,19 +21,20 @@ export function databaseRole(databaseUrl: string | undefined): string | null {
   } catch {
     return null;
   }
-  const user = url.searchParams.get("user") || url.username;
-  if (!user) return null;
+  if (databaseUrl.includes("@") && !url.username && !url.password) return null;
+  const query = url.searchParams.getAll("user").at(-1);
+  if (query) return query;
   try {
-    return decodeURIComponent(user);
+    return decodeURIComponent(url.username) || null;
   } catch {
-    return user;
+    return url.username || null;
   }
 }
 
 /** One-line, non-fatal warning when DATABASE_URL uses an owner role such as neondb_owner. */
 export function databaseRoleWarning(databaseUrl: string | undefined): string | null {
   const role = databaseRole(databaseUrl);
-  return role && OWNER_ROLE.test(role)
-    ? `DATABASE_URL connects as the database owner role "${role}". Use the least-privilege app role instead (see docs/database-roles.md).`
-    : null;
+  if (!role || !OWNER_ROLE.test(role)) return null;
+  const shown = SAFE_NAME.test(role) ? `"${role}"` : "(name hidden)";
+  return `DATABASE_URL connects as the database owner role ${shown}. Use the least-privilege app role instead (see docs/database-roles.md).`;
 }

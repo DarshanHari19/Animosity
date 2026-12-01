@@ -1,6 +1,6 @@
 import { defineConfig } from "drizzle-kit";
 import path from "path";
-import { describeMigrationTarget, normalizeDatabaseUrl, pickMigrationUrl } from "./src/connection-url";
+import { describeMigrationTarget, migrationTargetHints, normalizeDatabaseUrl, pickMigrationUrl } from "./src/connection-url";
 
 // Schema pushes run as the owner role from MIGRATION_DATABASE_URL when it is set (it must reach
 // the same database as DATABASE_URL, or this throws before anything is pushed). Without it, the
@@ -11,6 +11,7 @@ if (!target) {
   throw new Error("DATABASE_URL, ensure the database is provisioned");
 }
 console.log(describeMigrationTarget(target));
+for (const hint of migrationTargetHints(target)) console.log(hint);
 
 export default defineConfig({
   schema: path.join(__dirname, "./src/schema/index.ts"),

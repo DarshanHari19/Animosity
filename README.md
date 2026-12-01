@@ -119,9 +119,11 @@ pnpm dev               # API on PORT (default 8080), web on WEB_PORT (default 51
 
 The Vite dev server proxies `/api` to the API port, so open `http://localhost:5173`.
 Neon staging is the default database when `.env` points there: set `DATABASE_URL` to its
-pooled connection string (host contains `-pooler`, `sslmode=require`) for the least-privilege
-app role `animosity_app`, and `MIGRATION_DATABASE_URL` to the direct string for the owner role
-`neondb_owner`, then run `pnpm db:migrate`. Schema pushes use `MIGRATION_DATABASE_URL` when it is
+pooled connection string (host contains `-pooler`, `sslmode=require`) and optionally
+`DATABASE_URL_UNPOOLED` to the direct one, both for the owner role `neondb_owner`, then run
+`pnpm db:migrate`. Local dev stays on the owner role for now (the persistence test's cleanup needs
+`DELETE`); after the switch in [docs/database-roles.md](docs/database-roles.md), Railway uses the
+least-privilege `animosity_app` role. Schema pushes use the optional `MIGRATION_DATABASE_URL` when it is
 set and stop with an error unless it reaches the same database as `DATABASE_URL` (host apart from
 `-pooler`, database name and port; the user may differ). Without it they use
 `DATABASE_URL_UNPOOLED` only when it is the `-pooler`-less twin of `DATABASE_URL` (same database,
@@ -149,7 +151,8 @@ Tests use fictional fixtures and mocked LLM responses only. They do not call
 an LLM, require a key, or replace scoring in production. The persistence test
 uses the development database and deletes its own test row (skipped when no
 `DATABASE_URL` is configured). Before running it for the first time:
-`pnpm db:migrate`. Its cleanup needs `DELETE`, which the `animosity_app` role doesn't have (see
+`pnpm db:migrate`. Its cleanup needs `DELETE`, which the `animosity_app` role doesn't have, so
+local `.env` stays on the staging owner role for now (see
 [docs/database-roles.md](docs/database-roles.md)). `pnpm test` strips `MIGRATION_DATABASE_URL`.
 Frontend regression tests use test-only HTTP responses with the real API hooks
 and fake timers for playback. They run without workflows, `PORT`, or `BASE_PATH`.
@@ -196,9 +199,9 @@ Steps:
 
 1. Create a Railway project with a service from this GitHub repo, then give it a `production` and a
    `staging` environment (duplicate one to make the other), both deploying from `main`.
-2. Set these service variables (names only): `DATABASE_URL` (the Neon branch for that environment, pooled,
-   as the `animosity_app` role; see [docs/database-roles.md](docs/database-roles.md); never the
-   owner role, and never `MIGRATION_DATABASE_URL`),
+2. Set these service variables (names only): `DATABASE_URL` (the Neon branch for that environment, pooled;
+   the owner role today, the `animosity_app` role after the switch in
+   [docs/database-roles.md](docs/database-roles.md); never `MIGRATION_DATABASE_URL`),
    `ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY`, `NARRATION_DAILY_CAP`, `EVAL_TOKEN`,
    `PUBLIC_BASE_URL`, and `TRUST_PROXY_HOPS=2`. `TRUST_PROXY_HOPS=2` is required on Railway,
    not optional: it was verified on Railway (see the proxy check below). Optional: `BUILD_ID`.
@@ -223,12 +226,14 @@ Steps:
 Neon project `withered-tooth-68013369` has two branches: `production` (default, used by Railway
 production) and `staging` (child of production; used by local dev and Railway staging). Neon child
 branches copy the parent's role passwords, so reset the password on a branch right after creating
-it. The production connection string never goes in `.env`. Railway should connect as `animosity_app`;
-the owner role `neondb_owner` is only for schema pushes ([docs/database-roles.md](docs/database-roles.md)).
+it. The production connection string never goes in `.env`. After the switch in
+[docs/database-roles.md](docs/database-roles.md), Railway connects as `animosity_app` and the
+owner role `neondb_owner` is only for schema pushes (and local dev on staging, for now).
 
 Push the schema to production from the shell as the owner, typing the direct string in so it stays
-out of `.env` and shell history (zsh `read` syntax). Both variables are set so nothing comes from
-`.env` (staging):
+out of `.env` and shell history. `read -rs "VAR?prompt"` is zsh syntax; in bash use
+`read -rsp "Production owner direct URL: " PROD_OWNER`. Both variables are set so nothing comes
+from `.env` (staging):
 
 ```sh
 read -rs "PROD_OWNER?Production owner direct URL: "; echo
