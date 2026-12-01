@@ -119,10 +119,15 @@ pnpm dev               # API on PORT (default 8080), web on WEB_PORT (default 51
 
 The Vite dev server proxies `/api` to the API port, so open `http://localhost:5173`.
 Neon staging is the default database when `.env` points there: set `DATABASE_URL` to its
-pooled connection string (host contains `-pooler`, `sslmode=require`) and optionally
-`DATABASE_URL_UNPOOLED` to the direct one, then run `pnpm db:migrate`. Schema pushes use
-the unpooled URL only when it is the `-pooler`-less twin of `DATABASE_URL` (same database,
-port and user). Docker is the fallback: restore the Docker `DATABASE_URL` and clear
+pooled connection string (host contains `-pooler`, `sslmode=require`) for the least-privilege
+app role `animosity_app`, and `MIGRATION_DATABASE_URL` to the direct string for the owner role
+`neondb_owner`, then run `pnpm db:migrate`. Schema pushes use `MIGRATION_DATABASE_URL` when it is
+set and stop with an error unless it reaches the same database as `DATABASE_URL` (host apart from
+`-pooler`, database name and port; the user may differ). Without it they use
+`DATABASE_URL_UNPOOLED` only when it is the `-pooler`-less twin of `DATABASE_URL` (same database,
+port and user), else `DATABASE_URL`. The first line printed names the host, database, role and
+variable. Roles, grants and the switch-over: [docs/database-roles.md](docs/database-roles.md).
+Docker is the fallback: restore the Docker `DATABASE_URL` and clear `MIGRATION_DATABASE_URL` and
 `DATABASE_URL_UNPOOLED`.
 Set `ANTHROPIC_API_KEY` in `.env` for narration (and `OPENROUTER_API_KEY` for Jev).
 Without a model key, fights return verdicts with narration unavailable, and the
@@ -144,7 +149,8 @@ Tests use fictional fixtures and mocked LLM responses only. They do not call
 an LLM, require a key, or replace scoring in production. The persistence test
 uses the development database and deletes its own test row (skipped when no
 `DATABASE_URL` is configured). Before running it for the first time:
-`pnpm db:migrate`.
+`pnpm db:migrate`. Its cleanup needs `DELETE`, which the `animosity_app` role doesn't have (see
+[docs/database-roles.md](docs/database-roles.md)). `pnpm test` strips `MIGRATION_DATABASE_URL`.
 Frontend regression tests use test-only HTTP responses with the real API hooks
 and fake timers for playback. They run without workflows, `PORT`, or `BASE_PATH`.
 
@@ -190,7 +196,9 @@ Steps:
 
 1. Create a Railway project with a service from this GitHub repo, then give it a `production` and a
    `staging` environment (duplicate one to make the other), both deploying from `main`.
-2. Set these service variables (names only): `DATABASE_URL` (the Neon branch for that environment, pooled),
+2. Set these service variables (names only): `DATABASE_URL` (the Neon branch for that environment, pooled,
+   as the `animosity_app` role; see [docs/database-roles.md](docs/database-roles.md); never the
+   owner role, and never `MIGRATION_DATABASE_URL`),
    `ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY`, `NARRATION_DAILY_CAP`, `EVAL_TOKEN`,
    `PUBLIC_BASE_URL`, and `TRUST_PROXY_HOPS=2`. `TRUST_PROXY_HOPS=2` is required on Railway,
    not optional: it was verified on Railway (see the proxy check below). Optional: `BUILD_ID`.
@@ -215,20 +223,22 @@ Steps:
 Neon project `withered-tooth-68013369` has two branches: `production` (default, used by Railway
 production) and `staging` (child of production; used by local dev and Railway staging). Neon child
 branches copy the parent's role passwords, so reset the password on a branch right after creating
-it. The production connection string never goes in `.env`.
+it. The production connection string never goes in `.env`. Railway should connect as `animosity_app`;
+the owner role `neondb_owner` is only for schema pushes ([docs/database-roles.md](docs/database-roles.md)).
 
-Push the schema to production from the shell, typing the strings in so they stay out of `.env` and
-shell history (zsh `read` syntax):
+Push the schema to production from the shell as the owner, typing the direct string in so it stays
+out of `.env` and shell history (zsh `read` syntax). Both variables are set so nothing comes from
+`.env` (staging):
 
 ```sh
-read -rs "PROD_POOLED?Pooled URL: "; echo
-read -rs "PROD_DIRECT?Direct URL: "; echo
-DATABASE_URL="$PROD_POOLED" DATABASE_URL_UNPOOLED="$PROD_DIRECT" pnpm db:migrate
-unset PROD_POOLED PROD_DIRECT
+read -rs "PROD_OWNER?Production owner direct URL: "; echo
+DATABASE_URL="$PROD_OWNER" MIGRATION_DATABASE_URL="$PROD_OWNER" pnpm db:migrate
+unset PROD_OWNER
 ```
 
-`db:migrate` prints the target host first and then pushes immediately, without pausing. Watch
-that first line and press Ctrl+C at once if it isn't the production host. If drizzle-kit asks to
+`db:migrate` prints the target host, database, role and variable first and then pushes
+immediately, without pausing. Watch that first line and press Ctrl+C at once if it isn't the
+production host with `role: neondb_owner, via MIGRATION_DATABASE_URL`. If drizzle-kit asks to
 delete, truncate or rename anything, answer no and investigate.
 
 ### Custom domain
