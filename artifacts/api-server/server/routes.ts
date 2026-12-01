@@ -1,4 +1,4 @@
-import { Router, json, urlencoded, type IRouter } from "express";
+import { Router, json, type IRouter, type RequestHandler } from "express";
 import { GetAnimalsResponse } from "@workspace/api-zod";
 import { animals } from "./animals";
 import { scoreMatchup } from "./engine";
@@ -25,6 +25,16 @@ const narrationErrors = new Set([
 ]);
 
 // Injection enables focused boundary tests, never a production fallback.
+// JSON only: form-encoded and text/plain bodies are "simple" cross-site requests that skip CORS
+// preflight, so they must never reach the narration spend. JSON still reaches validation.
+const jsonOnly: RequestHandler = (req, res, next) => {
+  if (req.is("json") === false) {
+    res.status(415).json({ error: "Content-Type must be application/json.", code: "UNSUPPORTED_MEDIA_TYPE" });
+    return;
+  }
+  next();
+};
+
 export function createFightRouter(
   score: typeof scoreMatchup = scoreMatchup,
   narrate: typeof narrateMatchup = narrateMatchup,
@@ -40,7 +50,7 @@ export function createFightRouter(
         .map(([field, source]) => [field, { citation: source.citation, tier: source.tier }])),
     }))));
   });
-  router.post("/fight", rateLimit, json({ limit: "16kb" }), urlencoded({ extended: true }), async (req, res): Promise<void> => {
+  router.post("/fight", rateLimit, jsonOnly, json({ limit: "16kb" }), async (req, res): Promise<void> => {
     const parsed = FightInputSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({

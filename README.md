@@ -86,6 +86,17 @@ The fight limit is **10 requests per minute per IP**, including cache hits.
 Both counters are in memory, so restarts reset them and replicas have separate
 budgets; this is not a durable global spending limit.
 
+Every response (API, static files, SPA fallback, share pages, 404s) carries security headers
+from `artifacts/api-server/src/security-headers.ts`: HSTS (1 year, `includeSubDomains`, no
+preload), a Content-Security-Policy (`script-src 'self'`; styles and fonts also from Google
+Fonts; no inline scripts), `nosniff`, `Referrer-Policy`, `Permissions-Policy`,
+`Cross-Origin-Opener-Policy: same-origin` and `X-Frame-Options: DENY`. The generated
+`share/*.html` pages contain an inline redirect script and style, so the static server
+gives only those files a CSP that adds the SHA-256 of exactly those two blocks. There is no
+CORS (the frontend is same-origin), no `X-Powered-By`, and `POST /api/fight` accepts only
+`application/json` (anything else is a 415), so cross-site form posts cannot spend the
+narration cap. If you add a third-party script, image or API origin, update the policy.
+
 There is currently **no `JEV_MODE` environment-variable switch**. Jev is wired
 as an observation-only quality monitor for fresh validated narrations, including
 in production. Its scores never enforce acceptance or alter narration.
