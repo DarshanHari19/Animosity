@@ -113,6 +113,7 @@ export const NARRATION_REASON: Record<string, string> = {
   INVALID_NARRATION: "the narration failed its fact checks",
   LLM_PROVIDER_FAILURE: "the narrator could not be reached",
   NARRATION_DAILY_CAP_REACHED: "today's narration limit has been reached",
+  NARRATION_CLIENT_CAP_REACHED: "your daily narration limit has been reached",
   LLM_NOT_CONFIGURED: "no narrator is configured",
   LLM_CONFIGURATION: "the narrator is misconfigured",
   NARRATION_CAP_CONFIGURATION: "the narration limit is misconfigured",

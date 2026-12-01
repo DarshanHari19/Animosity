@@ -5,7 +5,7 @@ import { scoreMatchup } from "./engine";
 import { narrateMatchup } from "./narrator";
 import { FightInputSchema, resultSchemaFor, fightResponseSchemaFor, beatsSchemaFor, narrationMatchesOutcome, type Animal, type Beat } from "./schemas";
 import { FightError } from "./errors";
-import { createFightRateLimiter } from "./limits";
+import { clientKey, createClientNarrationBudget, createFightRateLimiter } from "./limits";
 import { environmentPhrase, humanWording } from "./wording";
 import { BUILD_ID } from "../src/build-id";
 import { EVAL_BYPASS_HEADER, narrationCacheKey, type NarrationCache } from "./narration-cache";
@@ -17,10 +17,13 @@ type RouterOptions = {
   cache?: NarrationCache; buildId?: string; development?: boolean;
   /** Test injection for EVAL_TOKEN; defaults to the process environment, read per request. */
   evalToken?: string | undefined;
+  /** Test injection for the per-client fresh-narration budget; defaults to one per router. */
+  clientBudget?: (key: string) => void;
 };
 
 const narrationErrors = new Set([
   "INVALID_NARRATION", "LLM_PROVIDER_FAILURE", "NARRATION_DAILY_CAP_REACHED",
+  "NARRATION_CLIENT_CAP_REACHED",
   "LLM_NOT_CONFIGURED", "LLM_CONFIGURATION", "NARRATION_CAP_CONFIGURATION",
 ]);
 
@@ -33,6 +36,7 @@ export function createFightRouter(
   options: RouterOptions = {},
 ): IRouter {
   const router = Router();
+  const clientBudget = options.clientBudget ?? createClientNarrationBudget();
   router.get("/animals", (_req, res) => {
     // Explicit allowlist boundary: review notes stay on the server even if generated schemas change.
     res.json(GetAnimalsResponse.parse(catalog.map(animal => ({
@@ -90,6 +94,9 @@ export function createFightRouter(
             beats = validated.data;
             narration_source = "cache";
           } else {
+            // Synchronous with the narrate call, so concurrent misses cannot overspend.
+            // Eval-bypass requests are exempt here but still count toward the global cap.
+            if (!bypass) clientBudget(clientKey(req.ip ?? req.socket.remoteAddress ?? "unknown"));
             beats = beatsSchemaFor(a, b).parse(await narrate(result, a, b, {
               environment, mode, onProviderAttempt: () => { providerAttempts++; },
               ...(bypass ? { onDiagnostic: (record: DiagnosticAttempt) => { evalDiagnostics.push(record); } } : {}),

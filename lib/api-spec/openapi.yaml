@@ -229,7 +229,7 @@ components:
           description: Cache hit or normal model path. Check narration_status to determine whether narration exists; model does not imply a provider call occurred.
         narration_reason:
           type: [string, "null"]
-          enum: [INVALID_NARRATION, LLM_PROVIDER_FAILURE, NARRATION_DAILY_CAP_REACHED, LLM_NOT_CONFIGURED, LLM_CONFIGURATION, NARRATION_CAP_CONFIGURATION, NARRATION_FAILED, null]
+          enum: [INVALID_NARRATION, LLM_PROVIDER_FAILURE, NARRATION_DAILY_CAP_REACHED, NARRATION_CLIENT_CAP_REACHED, LLM_NOT_CONFIGURED, LLM_CONFIGURATION, NARRATION_CAP_CONFIGURATION, NARRATION_FAILED, null]
     ApiFailure:
       type: object
       required: [error]

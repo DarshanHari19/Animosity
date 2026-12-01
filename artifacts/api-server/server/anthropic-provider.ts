@@ -17,12 +17,34 @@ const invalidResponse = () => new FightError(
   502,
 );
 
+/** Token accounting only: never prompt or output text, headers or keys. */
+function usageEntry(message: unknown, requestedModel: string): Record<string, unknown> {
+  const record = (value: unknown): Record<string, unknown> =>
+    typeof value === "object" && value !== null ? value as Record<string, unknown> : {};
+  const body = record(message);
+  const usage = record(body.usage);
+  const entry: Record<string, unknown> = {
+    event: "narration_provider_usage",
+    model: typeof body.model === "string" ? body.model : requestedModel,
+    input_tokens: usage.input_tokens ?? null,
+    output_tokens: usage.output_tokens ?? null,
+    stop_reason: typeof body.stop_reason === "string" ? body.stop_reason : null,
+  };
+  for (const field of ["cache_creation_input_tokens", "cache_read_input_tokens"]) {
+    if (typeof usage[field] === "number") entry[field] = usage[field];
+  }
+  return entry;
+}
+
 /** Only a single call to the forced tool is accepted; free text is not a fallback. */
 export function createAnthropicProvider(config: {
   apiKey: string; baseURL: string; model: string; fetch?: typeof fetch;
   tool: Anthropic.Tool;
   onInvalidResponse?: (checks: FailureCheck[], rawModelText: string | null) => void;
+  /** Receives one usage record per successful provider call; defaults to a JSON console.info line. */
+  logUsage?: (entry: Record<string, unknown>) => void;
 }) {
+  const logUsage = config.logUsage ?? ((entry) => console.info(JSON.stringify(entry)));
   const client = new Anthropic({
     apiKey: config.apiKey, baseURL: config.baseURL,
     timeout: 30_000,
@@ -54,6 +76,7 @@ export function createAnthropicProvider(config: {
         ? `Narration provider returned HTTP ${status}.`
         : "Narration provider request failed or timed out.", 502);
     }
+    logUsage(usageEntry(message, config.model));
     const parsed = MessageSchema.safeParse(message);
     if (!parsed.success) {
       // A malformed provider envelope may still contain usable raw text for

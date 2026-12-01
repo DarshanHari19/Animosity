@@ -82,8 +82,11 @@ Tests cover all of these cases.
 
 The configured default daily cap is **200 narration provider calls per UTC day**,
 including retries, per server process. `NARRATION_DAILY_CAP` can override it.
-The fight limit is **10 requests per minute per IP**, including cache hits.
-Both counters are in memory, so restarts reset them and replicas have separate
+The fight limit is **10 requests per minute per client**, including cache hits.
+Each client may also trigger at most **20 fresh model narrations per UTC day**
+(`NARRATION_PER_CLIENT_DAILY_CAP`; cache hits do not count). A client is the IPv4
+address, or for IPv6 its /64 prefix (IPv4-mapped IPv6 counts as the IPv4 address).
+All counters are in memory, so restarts reset them and replicas have separate
 budgets; this is not a durable global spending limit.
 
 There is currently **no `JEV_MODE` environment-variable switch**. Jev is wired
@@ -507,7 +510,19 @@ These deterministic English checks are conservative, not semantic fact proof.
    `NARRATION_DAILY_CAP_REACHED`, without a provider call or fallback narration.
    Zero disables provider calls; invalid values give narration reason
    `NARRATION_CAP_CONFIGURATION`, also with the verdict intact.
-- Both limits remain **in memory, per server process**, separate from the persistent narration cache. The daily
+- `NARRATION_PER_CLIENT_DAILY_CAP` (default **20**) limits fresh model narrations
+  (cache misses that reach the narrator) per client per UTC day, counted once per
+  narration, not per retry. A client key is the IPv4 address, or the /64 prefix for
+  IPv6 (IPv4-mapped IPv6 maps to its IPv4). Cache hits are never blocked. Over the
+  limit, the verdict returns with HTTP 200, `narration_status: "unavailable"` and
+  `NARRATION_CLIENT_CAP_REACHED`, with no provider call. `0` means no fresh
+  narrations for anyone; invalid values give `NARRATION_CAP_CONFIGURATION`. Requests
+  with a valid eval token are exempt (but still use the global cap). At most 50,000
+  client keys are tracked per day; when full, new clients get
+  `NARRATION_CLIENT_CAP_REACHED` until midnight UTC rather than evicting existing
+  counters. Each successful Anthropic call logs one `narration_provider_usage` line
+  (model, token counts, stop reason; no prompt or output text).
+- The per-minute and daily limits remain **in memory, per server process**, separate from the persistent narration cache. The daily
   budget resets at midnight **UTC**; restarting the server resets both limits.
   Multiple server replicas have separate budgets, so this is not a persistent
   account-wide billing limit. IP resolution trusts `TRUST_PROXY_HOPS` reverse-proxy
