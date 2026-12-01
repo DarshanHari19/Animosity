@@ -111,7 +111,9 @@ overrides:
   rollup>@rollup/rollup-win32-x64-gnu: '-'
   rollup>@rollup/rollup-win32-x64-msvc: '-'
   # Security: patched transitive versions (build/dev tooling only). Keys
-  # target only the vulnerable range and stay inside the current major.
+  # target only the vulnerable range and stay inside the current major, except
+  # typedoc>minimatch, which is a deliberate 10 -> 11 bump (dev-only, under
+  # orval's typedoc; minimatch 11 needs Node 20 || >=22).
   'brace-expansion@>=4.0.0 <5.0.12': ^5.0.12
   'cross-spawn@>=7.0.0 <7.1.0': ^7.1.0
   'fast-uri@>=3.0.0 <3.1.9': ^3.1.9
