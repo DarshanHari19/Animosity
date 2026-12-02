@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { readFileSync, existsSync } from "node:fs";
-import { decide, segmentRule, shellWords, isEnvFileName, isAllowlisted, VAR } from "./block-env-reads.mjs";
+import { decide, segmentRule, shellWords, isEnvFileName, isAllowlisted, relaxedGlobbing, VAR } from "./block-env-reads.mjs";
 
 const HOOK = fileURLToPath(new URL("./block-env-reads.mjs", import.meta.url));
 
@@ -320,13 +320,13 @@ for (const command of STILL_ALLOWED) {
 }
 
 test("ripgrep globs that match dotfiles are blocked for Grep", () => {
-  for (const glob of ["*", "**", "**/*", "*env*", "*.env*", "*local", "*.{env,local}", "{*,x}", ".env*", "src/**", "*.bak", "!.env"]) {
+  for (const glob of ["*", "**", "**/*", "*env*", "*.env*", "*local", "*.{env,local}", "{*,x}", ".env*", "src/**", "*.bak"]) {
     assert.equal(blocksGrep({ pattern: "x", glob }), true, glob);
   }
 });
 
 test("ordinary Grep globs are allowed", () => {
-  for (const glob of ["*.ts", "**/*.ts", "*.{ts,tsx}", "src/**/*.md", "*.example", "!*.ts", "*.test.mjs"]) {
+  for (const glob of ["*.ts", "**/*.ts", "*.{ts,tsx}", "src/**/*.md", "*.example", "!*.ts", "*.test.mjs", "!**/node_modules/**", "!.env"]) {
     assert.equal(blocksGrep({ pattern: "x", glob }), false, glob);
   }
 });
@@ -376,4 +376,69 @@ test(".claude/settings.json registers the hook", () => {
   assert.ok(existsSync(`${root}${script}`), `${script} exists`);
   // The deny rules are still there.
   assert.ok(settings.permissions.deny.includes("Read(//**/.env)"));
+});
+
+// Review round 3.
+
+const ROUND3_BLOCK = [
+  // Strict-mode triggers hidden by quoting, short flags, GLOBIGNORE and -c strings.
+  "setopt globdot''s; cat *t",
+  "setopt glob\\dots; cat *t",
+  'setopt "glob"dots; cat *t',
+  "shopt -s dot''glob; cat *t",
+  "shopt -s dot\\glob; cat *t",
+  "setopt -4; cat *t",
+  "set -4; cat *t",
+  "zsh -4 -c 'cat *t'",
+  "zsh -4fc 'cat *t'",
+  "GLOBIGNORE=x; cat *t",
+  "bash -c 'GLOBIGNORE=x; cat *t'",
+  "bash -c 'shopt -s dot\"\"glob; cat *t'",
+  "setopt $o; cat *t",
+  "set -$n; cat *t",
+  // zsh groups read as a single alternative, and nested or flagged ${}.
+  "cat .e(n)v",
+  "cat .e(nv)",
+  "cat .[e](n)v",
+  "shopt -s extglob; cat .e@(n)v",
+  'cat ${(f)"$(cat .env)"}',
+  "cat ${${X}:-.env}",
+  "cat ${X:-.env}",
+];
+
+for (const command of ROUND3_BLOCK) {
+  test(`blocks (round 3): ${JSON.stringify(command)}`, () => {
+    assert.equal(blocksBash(command), true);
+  });
+}
+
+const ROUND3_ALLOW = [
+  // ${process.env.X} is a bad substitution in bash and zsh, not a file read.
+  "echo ${process.env.X}",
+  "node -e 'console.log(`${process.env.DATABASE_URL}`)'",
+  "cat <<'EOF' > /tmp/out.ts\nconst url = `${process.env.DATABASE_URL}`;\nEOF",
+  'gh pr create --title x --body "Reads ${process.env.X} at startup"',
+  // Prose must not switch on strict mode.
+  'git commit -m "Squash (#12)" && git log HEAD^..HEAD',
+  "git commit -F - <<'EOF'\nFix the hook (#12)\n\n* bullet one\n* bullet two\nEOF",
+  "git commit -F - <<'EOF'\nAdd Docker fallback (Docker)\n\n* bullet one\nEOF",
+  'gh pr create --title x --body "$(cat <<\'EOF\'\nSee [README.md](README.md) and [METHODOLOGY.md](METHODOLOGY.md).\n\n* item\nEOF\n)"',
+  'gh pr create --title x --body "See [README.md](README.md), [METHODOLOGY.md](METHODOLOGY.md)."',
+  "set -e; git log -4 --oneline",
+  "ls *(.)",
+];
+
+for (const command of ROUND3_ALLOW) {
+  test(`allows (round 3): ${JSON.stringify(command)}`, () => {
+    assert.equal(blocksBash(command), false);
+  });
+}
+
+test("relaxedGlobbing ignores prose and sees dequoted option names", () => {
+  assert.equal(relaxedGlobbing("echo '(#12)' '(Docker)' '[a](README.md)'", []), false);
+  assert.equal(relaxedGlobbing("cat *(D)", []), true);
+  assert.equal(relaxedGlobbing("cat x(#i)y", []), true);
+  assert.equal(relaxedGlobbing("x", ["setopt", "glob''dots"]), true);
+  assert.equal(relaxedGlobbing("x", ["zsh", "-f4c"]), true);
+  assert.equal(relaxedGlobbing("x", ["git", "log", "-4"]), false);
 });

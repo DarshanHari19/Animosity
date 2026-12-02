@@ -412,15 +412,34 @@ const SHELL_MODE = { dotStar: false, extended: false };
 const RELAXED_MODE = { dotStar: true, extended: true };
 const RG_MODE = { dotStar: true, extended: false };
 
-// A command that turns on dotfile or extended globbing, or uses zsh glob flags or
-// qualifiers, gets RELAXED_MODE. zsh ignores case and underscores in option names.
-export function relaxedGlobbing(command) {
-  const flat = command.toLowerCase().replace(/_/g, "");
-  return (
-    /globdots|dotglob|extendedglob|extglob|kshglob/.test(flat) ||
-    command.includes("(#") ||
-    /\([^()\s]*D[^()\s]*\)/.test(command)
-  );
+// A command that may turn on dotfile or extended globbing gets RELAXED_MODE:
+// - an option name (zsh ignores case and underscores), in the raw text or in a
+//   dequoted word (`globdot''s`, `dot\glob`, `"glob"dots`, also inside `-c` strings);
+// - GLOBIGNORE, which turns on bash dotglob when set non-empty;
+// - a short-flag cluster with 4 or 6 passed to set, setopt or zsh (`-4` is GLOB_DOTS),
+//   or an unknown value there (`setopt $o`, `set -$n`);
+// - a zsh glob flag such as `(#i)`, or a qualifier with D right after a `*` or `?`
+//   (`*(D)`, `*.md(.D)`). Prose such as "(#12)" or "(Docker)" doesn't count.
+const OPTION_NAMES = /globdots|dotglob|extendedglob|extglob|kshglob|globignore/;
+const normOption = (s) => s.toLowerCase().replace(/["'\\_]/g, "");
+export function relaxedGlobbing(command, words = []) {
+  if (OPTION_NAMES.test(normOption(command))) return true;
+  if (words.some((w) => OPTION_NAMES.test(normOption(w)))) return true;
+  if (/\(#[a-zA-Z]/.test(command)) return true;
+  if (/[*?][^\s()]*\([^\s()]*D[^\s()]*\)/.test(command)) return true;
+  for (let i = 0; i < words.length; i++) {
+    const base = normOption(words[i]).split("/").pop();
+    if (base !== "set" && base !== "setopt" && base !== "zsh") continue;
+    // Flags (and, for setopt, the first argument) that hold an unknown value count too:
+    // `setopt $o`, `set -$n`.
+    for (let j = i + 1; j < words.length; j++) {
+      const flag = /^[-+]/.test(words[j]);
+      if (!flag && !(base === "setopt" && j === i + 1)) break;
+      if (words[j].includes(VAR)) return true;
+      if (flag && /^[-+][a-z0-9]*[46]/.test(normOption(words[j]))) return true;
+    }
+  }
+  return false;
 }
 
 // ---------------------------------------------------------------------------
@@ -530,7 +549,10 @@ function findParamClose(text, start, quoteAware) {
   return text.length;
 }
 
-const PARAM_NAME = /^[#!]?(?:[A-Za-z_][A-Za-z0-9_]*|[0-9]+|[@*#?$!-])(\[[^\]]*\])?/;
+// Optional zsh flags `(...)` and modifiers, then a name, a special parameter or a
+// nested `${...}` or `$(...)`, then an optional subscript.
+const PARAM_NAME =
+  /^(?:\([^()]*\))?[#!=~^+]*(?:\$\{[^{}]*\}|\$\([^()]*\)|[A-Za-z_][A-Za-z0-9_]*|[0-9]+|[@*#?$!-])(\[[^\]]*\])?/;
 const PARAM_OP = /^(?::?[-=+?]|##?|%%?|\/[/#%]?|\^\^?|,,?|@|:)/;
 
 function scanWords(text, out, skipComments) {
@@ -600,11 +622,17 @@ function scanWords(text, out, skipComments) {
         const j = findParamClose(text, i + 2, mode !== "single");
         const inner = text.slice(i + 2, j);
         const name = PARAM_NAME.exec(inner);
-        if (name) {
-          if (name[1]) scanWords(name[1].slice(1, -1), out, skipComments); // subscript
-          const body = inner.slice(name[0].length).replace(PARAM_OP, "");
+        const op = name && PARAM_OP.exec(inner.slice(name[0].length));
+        if (op) {
+          // ${X:-.env} and friends: the text after the operator can become the value.
+          const body = inner.slice(name[0].length + op[0].length);
           if (body) scanWords(body, out, skipComments);
-        } else scanWords(inner, out, skipComments);
+        }
+        // Substitutions inside run even in forms bash rejects (zsh accepts
+        // ${(f)"$(cat x)"}), so scan the whole text when it has any. Without them and
+        // without an operator the rest is no file name: ${process.env.X} is a "bad
+        // substitution" in both shells.
+        if (/[$`]/.test(inner)) scanWords(inner, out, skipComments);
         addVar();
         i = j;
         continue;
@@ -648,10 +676,25 @@ function scanWords(text, out, skipComments) {
         continue;
       }
       if (c === "(" && w !== "") {
-        // zsh alternation or glob qualifier, or a bash extglob, mid-word.
+        // A zsh group or glob qualifier, or a bash extglob, mid-word.
         const j = findCloseParen(text, i + 1);
+        const content = text.slice(i + 1, j);
         scanInner(i + 1, j);
-        addVar();
+        if (
+          content.includes("|") || // alternation: `.e(n|x)v`
+          content.startsWith("#") || // zsh glob flag: `(#i)`
+          "@!+*?".includes(w[w.length - 1]) || // extglob: `@(n)`
+          !/^[^\s;&|()<>'"`$\\]*$/.test(content) // anything harder to read
+        ) {
+          addVar();
+        } else {
+          // A single alternative (`.e(n)v` is `.env` in zsh) or a trailing qualifier
+          // (`*(D)`): check the word with the content inline and, at the end of the
+          // word, without it. So a markdown link (`[a](README.md).`) stays readable.
+          const atEnd = j + 1 >= text.length || BREAK.has(text[j + 1]);
+          if (atEnd) out.push(w);
+          w += content;
+        }
         i = j;
         continue;
       }
@@ -662,14 +705,19 @@ function scanWords(text, out, skipComments) {
   emit();
 }
 
-/** All candidate words of a command, from both passes. */
-export function shellWords(command) {
+// All candidate words of a command, from both passes, in order, with repeats.
+function collectWords(command) {
   const out = [];
   scanWords(command, out, true);
   if (command.includes("\n")) {
     for (const line of command.split("\n")) scanWords(line, out, false);
   }
-  return [...new Set(out)];
+  return out;
+}
+
+/** All candidate words of a command, from both passes. */
+export function shellWords(command) {
+  return [...new Set(collectWords(command))];
 }
 
 // ---------------------------------------------------------------------------
@@ -724,8 +772,9 @@ const REASONS = {
 function decideBash(command) {
   if (isAllowlisted(command)) return null;
   resetBudget(command.length);
-  const mode = relaxedGlobbing(command) ? RELAXED_MODE : SHELL_MODE;
-  for (const word of shellWords(command)) {
+  const words = collectWords(command);
+  const mode = relaxedGlobbing(command, words) ? RELAXED_MODE : SHELL_MODE;
+  for (const word of new Set(words)) {
     for (const seg of segments(word)) {
       const rule = segmentRule(seg, mode);
       if (rule) return `Blocked (${rule}): ${REASONS[rule]} ${SEE}`;
@@ -749,8 +798,9 @@ function decideGrep({ path, glob }) {
   }
   if (typeof glob === "string") {
     for (const g of glob.split(/\s+/)) {
-      if (g === "") continue;
-      const expanded = expandBraces(g.replace(/^!/, ""));
+      // A negated glob (`!**/node_modules/**`) only excludes files.
+      if (g === "" || g.startsWith("!")) continue;
+      const expanded = expandBraces(g);
       if (expanded === null) return block("glob", "env-glob");
       for (const e of expanded) {
         for (const p of splitOutside(e, ",", false)) {

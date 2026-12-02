@@ -157,9 +157,15 @@ the hook off" below).
   - splits words on whitespace and `; & | ( ) < >`, inside quotes too (text that
     `sh -c`, `bash -c` or `eval` re-parses is still seen);
   - turns every value it can't see into "anything": `$x`, `${...}`, `$(...)`, backticks,
-    a zsh `(...)` group in the middle of a word (`.e(n|x)v`), and `$` inside single
-    quotes. It also scans the text inside `$(...)`, backticks and `(...)`, and the
-    default or alternative part of `${X:-...}` (and the other `${}` operators);
+    a zsh alternation, glob flag or extglob group in the middle of a word (`.e(n|x)v`,
+    `.e(#i)NV`, `.e@(n)v`), and `$` inside single quotes. It also scans the text inside
+    `$(...)`, backticks and `(...)`, and the part after a `${}` operator
+    (`${X:-.env}`, `${X#...}`, `${X//a/b}` and the rest). Without an operator, a `${}`
+    is only an unknown value: `${process.env.X}` is a "bad substitution" in both shells,
+    so it passes;
+  - reads a simpler zsh group as its one alternative (`.e(n)v` is `.env`), and a group at
+    the end of a word also as a qualifier that adds nothing to the name (`*(D)`), so a
+    markdown link such as `[a](README.md).` passes;
   - also checks what follows an unknown value as a word of its own (`cat${IFS}.env`);
   - skips a `#` comment, then rescans every line with fresh quote state, so an apostrophe
     in a comment or heredoc body (`don't`, `it's`) can't hide the next line;
@@ -173,7 +179,8 @@ the hook off" below).
 - **Grep**: a `path` or `glob` that is, or could match, a real env file. Grep runs
   ripgrep, whose globs let a leading `*` match dotfiles and override `.gitignore`, so
   `glob: "*"`, `"**/*"`, `"*env*"` and `"*local"` are refused as well as `".env*"`. Without
-  a `glob`, ripgrep skips the gitignored `.env`. The search `pattern` is not checked.
+  a `glob`, ripgrep skips the gitignored `.env`. A negated glob (`!**/node_modules/**`)
+  only excludes files, so it is skipped. The search `pattern` is not checked.
 
 Glob rules:
 
@@ -182,10 +189,19 @@ Glob rules:
   as "any character"), and compare case-insensitively.
 - A leading `*` in a Bash command follows the shell default and never matches a leading
   dot, so `ls *`, `ls *.md` and `*env*` pass.
-- That stops being true under zsh `globdots`/`extendedglob`, bash `dotglob`/`extglob`, and
-  with zsh glob flags or qualifiers (`(#i)`, `(D)`). If the command mentions any of them,
-  the hook drops the exemption for the whole command, treats zsh's `^ # ~` as glob
-  operators, and refuses `cat *`.
+- That stops being true under zsh `globdots`/`extendedglob`, bash `dotglob`/`extglob`, a
+  non-empty `GLOBIGNORE`, and with zsh glob flags or qualifiers (`(#i)`, `*(D)`). The hook
+  switches to strict mode for the whole command when it sees:
+  - one of those names (any case, underscores ignored) in the command or in a dequoted
+    word, so `setopt globdot''s`, `shopt -s dot\glob` and `bash -c 'shopt -s dot""glob'`
+    count;
+  - a short-flag cluster containing `4` or `6`, or an unknown value, after `set`, `setopt`
+    or `zsh` (`set -4`, `zsh -4fc`, `setopt $o`; `-4` is zsh's GLOB_DOTS);
+  - `(#` followed by a letter, or a qualifier containing `D` right after a `*` or `?`
+    with no space in between. Prose such as "(#12)" or "(Docker)" doesn't count.
+
+  Strict mode drops the exemption, treats zsh's `^ # ~` as glob operators, and refuses
+  `cat *`.
 - Wherever a leading `*` (or a leading unknown value, as in `$X.local`) may match a dot,
   the pattern is checked against a list of common env names (`.env`, `.env.local`,
   `.env.production`, `.env.bak` and so on, in the script) instead of every possible
@@ -249,7 +265,8 @@ Blocked even though they don't print values:
     the shell wouldn't match against a dotfile (`?env`, `.[!e]nv`);
   - an unknown value next to a common env suffix (`cp $f.bak x`, `echo $X.local`);
   - `cat *` or `ls *` in a command that mentions `globdots`, `dotglob` or extended
-    globbing, a `(#` glob flag or a `(...D...)` qualifier, and any zsh `^` pattern there;
+    globbing or `GLOBIGNORE`, a `(#x` glob flag or a `*(...D...)` qualifier, and any zsh `^`
+    pattern there;
   - Grep globs that begin with `*` and match a common env name (`*`, `**/*`, `*.bak`,
     `*local`).
 
@@ -279,8 +296,9 @@ Blocked even though they don't print values:
   command arguments with shell rules so that `ls *` and `ls *.md` stay usable.
 - A leading `*` (in a Grep glob, or with dotfile globbing on) or a leading unknown value
   that matches only an uncommon env name: Grep `glob: "*.foo"` would return a `.env.foo`.
-- Dotfile globbing turned on outside the command, such as `setopt globdots` in a zsh
-  startup file: the hook only sees the command text.
+- Dotfile or extended globbing turned on in a way the command text doesn't show: in a zsh
+  startup file, through a command held in a variable (`$cmd`), an alias or function, by
+  `emulate`, or in a script the command runs. The hook only sees the command text.
 - Names such as `prod.env` (`*.env`): the Read rules cover them; the hook doesn't, because
   `process.env` has the same shape.
 - The Read tool for env names outside the Read rule list (such as `.env.foo`); the hook
