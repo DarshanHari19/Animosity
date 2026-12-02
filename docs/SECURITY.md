@@ -108,6 +108,8 @@ A leak is any value that lands in a transcript, log, commit, PR, issue, screensh
 
 - Never print a key, token, password or connection string: not in command output, test
   output, commit messages, PR bodies or docs. Tests use obviously fake values.
+- Never run `scripts/with-env.mjs` (or another script that loads `.env`) with an arbitrary
+  command such as `printenv`; use the package scripts (`pnpm test`, `pnpm db:migrate`).
 - Never put real values in `.env.example`; its values stay blank.
 - Stop and ask before anything that touches Railway, Neon, Anthropic or OpenRouter settings.
 
@@ -135,47 +137,88 @@ The Read rules alone don't stop the hook, so keep the Bash rules; don't trim the
 The deny rules match exact names, so `.claude/settings.json` also registers a PreToolUse
 hook, `scripts/claude-hooks/block-env-reads.mjs`, for the Bash and Grep tools (a Bash
 matcher also sees commands started with the Monitor tool). It adds to the deny rules; it
-doesn't replace them.
+doesn't replace them. When a command is ambiguous it blocks: these are agent commands, and
+each false positive below has a workaround.
 
-What it blocks:
+#### When this is active
 
-- **Bash**: it removes shell quoting (`''`, `""`, `$'...'` with its escapes decoded,
-  backslashes), splits the command into words on whitespace and `; & | ( ) < >`, `$(` and
-  backticks (inside quotes too), and splits each word on `/ = : @ ,`. It blocks when a piece
-  is a real env file name (`.env`, `.env.<anything>`, `.env~`, any case, except names ending
-  in `.example`), or is a glob or brace pattern (`* ? [ ] { }`) that could match one. So
-  `cat .env*`, `cat .en?`, `cat .en""v`, `cat '.e'nv`, `cat .[e]nv`, `cat .{env,x}`, `cat .*`,
-  `cat "./.env"`, `node --env-file=.env x.js` and `f=.env; cat $f` are all refused. A
-  variable (`$x`, `${x}`) counts as "anything", so `cat $X.env` is refused too.
-- **Grep**: a `path` or `glob` that is, or could match, a real env file (`glob: ".env*"`,
-  `path: ".env"`). The search `pattern` is not checked.
+Claude Code loads hooks and deny rules from the settings in the directory a session starts
+in, and `$CLAUDE_PROJECT_DIR` stays at that directory (the main checkout) even for agents
+working in `.claude/worktrees/`. So none of this protects anything until it is on the main
+checkout's branch (merged to `main`) and sessions are restarted. If the main checkout
+switches to a branch without the script while these settings are loaded, `onFailure:
+"block"` refuses every Bash and Grep call; recover with `disableAllHooks` (see "To turn
+the hook off" below).
 
-Glob rules: a leading `*` never matches a leading dot, as in bash and zsh, so `ls *`,
-`ls *.md` and `*env*` pass. `?` and `[...]` are treated more strictly than the shell and
-may match a dot, so `?env` and `[.]env` are refused.
+#### What it blocks
+
+- **Bash**: it reads the command as both bash and zsh would, as a superset:
+  - removes quoting (`''`, `""`, `$'...'` with its escapes decoded, backslashes);
+  - splits words on whitespace and `; & | ( ) < >`, inside quotes too (text that
+    `sh -c`, `bash -c` or `eval` re-parses is still seen);
+  - turns every value it can't see into "anything": `$x`, `${...}`, `$(...)`, backticks,
+    a zsh `(...)` group in the middle of a word (`.e(n|x)v`), and `$` inside single
+    quotes. It also scans the text inside `$(...)`, backticks and `(...)`, and the
+    default or alternative part of `${X:-...}` (and the other `${}` operators);
+  - also checks what follows an unknown value as a word of its own (`cat${IFS}.env`);
+  - skips a `#` comment, then rescans every line with fresh quote state, so an apostrophe
+    in a comment or heredoc body (`don't`, `it's`) can't hide the next line;
+  - splits each word on `/ = : @ ,`, except inside a bracket expression (`.[!=]nv`).
+
+  It blocks when a piece is a real env file name (`.env`, `.env.<anything>`, `.env~`, any
+  case, except names ending in `.example`), or a glob, brace pattern or unknown value that
+  could match one. So `cat .env*`, `cat .en?`, `cat .en""v`, `cat '.e'nv`, `cat .[e]nv`,
+  `cat .{env,x}`, `cat .*`, `cat "./.env"`, `cat ${X:-.env}`, `cat .e$()nv`,
+  `node --env-file=.env x.js` and `f=.env; cat $f` are all refused.
+- **Grep**: a `path` or `glob` that is, or could match, a real env file. Grep runs
+  ripgrep, whose globs let a leading `*` match dotfiles and override `.gitignore`, so
+  `glob: "*"`, `"**/*"`, `"*env*"` and `"*local"` are refused as well as `".env*"`. Without
+  a `glob`, ripgrep skips the gitignored `.env`. The search `pattern` is not checked.
+
+Glob rules:
+
+- `?` and `[...]` may match a leading dot (stricter than the shell, so `?env` is refused).
+  Bracket expressions understand `!`/`^`, ranges and `[:class:]`, `[=c=]`, `[.c.]` (taken
+  as "any character"), and compare case-insensitively.
+- A leading `*` in a Bash command follows the shell default and never matches a leading
+  dot, so `ls *`, `ls *.md` and `*env*` pass.
+- That stops being true under zsh `globdots`/`extendedglob`, bash `dotglob`/`extglob`, and
+  with zsh glob flags or qualifiers (`(#i)`, `(D)`). If the command mentions any of them,
+  the hook drops the exemption for the whole command, treats zsh's `^ # ~` as glob
+  operators, and refuses `cat *`.
+- Wherever a leading `*` (or a leading unknown value, as in `$X.local`) may match a dot,
+  the pattern is checked against a list of common env names (`.env`, `.env.local`,
+  `.env.production`, `.env.bak` and so on, in the script) instead of every possible
+  `.env.<anything>`, so Grep's `*.ts` and a command's `$f.txt` still pass.
 
 Allowlist (whole command only, so `pnpm env:check && cat .env*` is still refused), each
 with an optional `export PATH=<dir>:$PATH && ` prefix:
 
 - the `loadDotEnv` test one-liner above, in its relative form (`./scripts/env-file.mjs`
   with `../../../.env`) and its absolute form (`<root>/scripts/env-file.mjs` with
-  `<root>/.env`, the same root);
+  `<root>/.env`, the same root), optionally after `cd <dir> && ` and followed by
+  `2>&1 | tail -<n>`;
 - `pnpm env:check`;
 - `node scripts/env-check.mjs`, with an optional `--root <path>`.
 
-When it blocks, Claude sees a short reason naming the rule (`env-name`, `env-glob` or
-`hook-error`) and a pointer to `pnpm env:check` and this file. It never repeats the command.
-If its input isn't valid JSON or the script fails, it blocks only when the input mentions
-`env`, and lets everything else through, so a hook bug doesn't stop all work. The settings
-entry sets `onFailure: "block"` and a 5-second timeout: if the hook can't start or times
-out, the call is refused rather than passing unchecked. A run takes about 25 ms, almost all
-of it Node startup.
+When it blocks, Claude sees a short reason naming the rule (`env-name`, `env-glob`,
+`too-complex` or `hook-error`) and a pointer to `pnpm env:check` and this file. It never
+repeats the command. Every check spends from a work budget proportional to the command's
+size; a pathological command that exhausts it is refused (`too-complex`). If the input
+isn't valid JSON or the script fails, it blocks only when the input mentions `env`, and
+lets everything else through, so a hook bug doesn't stop all work. The settings entry sets
+`onFailure: "block"` and a 5-second timeout, so a hook that can't start or times out
+refuses the call. `onFailure` needs Claude Code 2.1.295 or later; on older versions a
+failing or timed-out hook silently allows the call. A run takes about 25 ms, almost all of
+it Node startup.
 
 With the rtk hook: when several PreToolUse hooks decide, deny wins (the documented
 precedence is deny > defer > ask > allow), and rtk returns only a rewrite with no decision,
 so a block here stops the call whatever rtk proposed. Matching hooks run in parallel, so this
 hook checks the command as Claude wrote it, not rtk's rewrite; that part is inferred from
 the docs, not tested in a live session.
+
+#### To turn the hook off
 
 The owner isn't affected: the hook only governs Claude's tool calls. To read a real env
 file deliberately, do it in your own terminal, outside Claude Code. To turn the hook off:
@@ -186,7 +229,9 @@ file deliberately, do it in your own terminal, outside Claude Code. To turn the 
   (same caveat);
 - for everyone: remove the `hooks` entry from `.claude/settings.json` in a reviewed change.
 
-Known false positives (blocked even though they don't print values):
+#### Known false positives
+
+Blocked even though they don't print values:
 
 - A commit message or PR body that mentions `.env` as a word, including heredoc forms such
   as `git commit -m "$(cat <<'EOF' ... .env ... EOF)"`. Workaround: write the message to a
@@ -197,24 +242,45 @@ Known false positives (blocked even though they don't print values):
 - `ls -la .env`, `chmod 600 .env`, `test -f .env`, `rm` of a worktree copy,
   `git check-ignore .env`, `docker compose --env-file .env`. Use `pnpm env:check` for
   existence and permissions; the owner runs `chmod` and deletions.
-- From the hook: any word that is a real env name or could match one, even when it isn't
-  a file argument (`grep -rn ".env" artifacts`, `echo .env`), a quoted glob that the shell
-  wouldn't expand (`cat ".env*"`), and `?` or `[...]` patterns the shell wouldn't match
-  against a dotfile (`?env`). Same workarounds; search for `process.env` or `env-file`
-  instead of `.env`.
+- From the hook:
+  - any word that is a real env name or could match one, even when it isn't a file
+    argument (`grep -rn ".env" artifacts`, `echo .env`, `perl -ne 'print if /\.env/'`);
+  - a quoted glob the shell wouldn't expand (`cat ".env*"`), and `?` or `[...]` patterns
+    the shell wouldn't match against a dotfile (`?env`, `.[!e]nv`);
+  - an unknown value next to a common env suffix (`cp $f.bak x`, `echo $X.local`);
+  - `cat *` or `ls *` in a command that mentions `globdots`, `dotglob` or extended
+    globbing, a `(#` glob flag or a `(...D...)` qualifier, and any zsh `^` pattern there;
+  - Grep globs that begin with `*` and match a common env name (`*`, `**/*`, `*.bak`,
+    `*local`).
 
-Not covered (by the deny rules or the hook):
+  Same workarounds: search for `process.env` or `env-file` instead of `.env`, name files
+  explicitly, give Grep a `glob` such as `*.ts`.
+
+#### Not covered (by the deny rules or the hook)
 
 - Names computed when the command runs: `$(printf ...)`, `$(echo ... | base64 -d)`, `rev`,
-  a variable set outside the command (`cat $F`), or a string built inside an interpreter
-  (`python -c "open('.e'+'nv')"`).
-- Any program that opens the file itself (a Node or Python script; `grep -r`, `cp -r`,
-  `tar` or `rsync` over a directory; Grep over a directory with no `glob`; a binary called
-  by another path or through `sh -c "$(...)"`). The `loadDotEnv` one-liner above is
-  deliberately allowed.
-- Tools whose own globs let a leading `*` match a dotfile: `find . -name '*env*' -exec cat`,
-  `grep -r --include='*env*'`, `rg --hidden -g '*env*'`. The hook follows the shell rule
-  so that `ls *` and `ls *.md` stay usable.
+  a variable set outside the command (`cat $F`), a name split across separate assignments
+  (`a=.e; b=nv; cat $a$b`: neither part is a real name and `$a$b` is two unknown values),
+  or a string built inside an interpreter (`python -c "open('.e'+'nv')"`).
+- Names found by one command and piped into another: `ls -a | grep env | xargs cat`,
+  `cat $(ls -a | grep '^.env$')`.
+- Any program that opens the file itself: a Node or Python script; `grep -r`, `cp -r`,
+  `tar` or `rsync` over a directory; a binary called by another path or through
+  `sh -c "$(...)"`. The `loadDotEnv` one-liner above is deliberately allowed.
+- This repo's own scripts that load `.env` (through `scripts/load-env.mjs`):
+  `scripts/with-env.mjs`, `scripts/dev.mjs`, `scripts/screenshots.mjs`, and the root
+  `pnpm test`, `db:migrate`, `db:push` and `eval` scripts built on `with-env.mjs`. They put
+  the values in a child process's environment, so `node scripts/with-env.mjs printenv`
+  would print them. Agents must never run `with-env.mjs` with an arbitrary command (only
+  through the package scripts above), and must never print the environment of a process
+  started by these scripts.
+- Tools whose own globs let a leading `*` match a dotfile, used from Bash: `find . -name
+  '*env*' -exec cat`, `grep -r --include='*env*'`, `rg --hidden -g '*env*'`. The hook reads
+  command arguments with shell rules so that `ls *` and `ls *.md` stay usable.
+- A leading `*` (in a Grep glob, or with dotfile globbing on) or a leading unknown value
+  that matches only an uncommon env name: Grep `glob: "*.foo"` would return a `.env.foo`.
+- Dotfile globbing turned on outside the command, such as `setopt globdots` in a zsh
+  startup file: the hook only sees the command text.
 - Names such as `prod.env` (`*.env`): the Read rules cover them; the hook doesn't, because
   `process.env` has the same shape.
 - The Read tool for env names outside the Read rule list (such as `.env.foo`); the hook

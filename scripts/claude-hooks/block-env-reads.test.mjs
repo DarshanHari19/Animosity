@@ -4,7 +4,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { segmentRule, shellWords, isEnvFileName, isAllowlisted, VAR } from "./block-env-reads.mjs";
+import { readFileSync, existsSync } from "node:fs";
+import { decide, segmentRule, shellWords, isEnvFileName, isAllowlisted, VAR } from "./block-env-reads.mjs";
 
 const HOOK = fileURLToPath(new URL("./block-env-reads.mjs", import.meta.url));
 
@@ -196,10 +197,10 @@ test("isEnvFileName", () => {
   }
 });
 
-test("segmentRule globs", () => {
-  const blocked = [".*", ".e*", ".env*", ".en?", ".[e]nv", ".{env,x}", "?env", ".[a-z]nv", ".env.?", ".env.exampl?", ".e[!x]v", "[.]env", ".env.p*", ".env.*example"];
+test("segmentRule globs, shell mode (Bash default)", () => {
+  const blocked = [".*", ".e*", ".env*", ".en?", ".[e]nv", ".{env,x}", "?env", ".[a-z]nv", ".env.?", ".env.exampl?", ".e[!x]v", "[.]env", ".env.p*", ".env.*example", ".[!e]nv"];
   for (const g of blocked) assert.ok(segmentRule(g), g);
-  const allowed = ["*", "**", "*.txt", "*.md", ".env.example", "*.example", ".git*", "?.txt", "[abc]", ".[!e]nv", ".e[x]v", "{a,b}", "*.{ts,tsx}", "*env", "*env*", "*.env", "*.txt.env"];
+  const allowed = ["*", "**", "*.txt", "*.md", ".env.example", "*.example", ".git*", "?.txt", "[abc]", ".e[x]v", "{a,b}", "*.{ts,tsx}", "*env", "*env*", "*.env", "*.txt.env"];
   for (const g of allowed) assert.equal(segmentRule(g), null, g);
 });
 
@@ -211,7 +212,7 @@ test("shellWords removes quoting and breaks on operators", () => {
   assert.deepEqual(shellWords(`cat .en""v`), ["cat", ".env"]);
   assert.deepEqual(shellWords(`cat '.e'nv`), ["cat", ".env"]);
   assert.deepEqual(shellWords(`a&&b||c;d|e`), ["a", "b", "c", "d", "e"]);
-  assert.deepEqual(shellWords(`echo "$(cat x)"`), ["echo", "cat", "x"]);
+  assert.deepEqual(shellWords(`echo "$(cat x)"`), ["echo", "cat", "x", VAR]);
   assert.deepEqual(shellWords(`cat $f \${g}h`), ["cat", VAR, VAR + "h"]);
   assert.deepEqual(shellWords(`cat $'\\x2eenv'`), ["cat", ".env"]);
 });
@@ -227,4 +228,152 @@ test("allowlist matches whole commands only", () => {
   assert.equal(isAllowlisted(ONE_LINER_ABS.replace("/Users/someone/code/Animosity/scripts", "/tmp/other/scripts")), false);
   // Any change to the script body falls out of the allowlist.
   assert.equal(isAllowlisted(ONE_LINER_REL.replace('["test"]', '["eval"]')), false);
+});
+
+// Review round 2: bypasses that read a fake .env under /bin/zsh or /bin/bash.
+
+const blocksBash = (command) => decide({ tool_name: "Bash", tool_input: { command } }) !== null;
+const blocksGrep = (toolInput) => decide({ tool_name: "Grep", tool_input: toolInput }) !== null;
+
+const BYPASSES = [
+  // Parameter expansion bodies.
+  "cat ${X:-.env}",
+  "cat ${X-.env}",
+  "cat ${X:=.env}",
+  'cat "${X:-.env.local}"',
+  "X=1; cat ${X:+.env}",
+  "echo ${X:-$(cat .env)}",
+  'echo "${X:-`cat .env`}"',
+  "echo ${X:-{}; cat .env*",
+  "cat ${X#.env}",
+  "cat ${X//a/.env}",
+  "cat ${a[$(cat .env)]}",
+  "cat $X.local",
+  "cat $X.env",
+  // Bracket expressions.
+  "cat .[!=]nv",
+  "cat .e[!,]v",
+  "cat .e[!:]v",
+  "cat .e[!@]v",
+  "cat .[^=]nv",
+  'cat .e[!\\"]v',
+  "cat .e[!\\\\]v",
+  "cat .e[[:alpha:]]v",
+  "cat .[[=e=]]nv",
+  "cat .e[[.n.]]v",
+  "cat .e[!A-Z]v",
+  "cat .e[^A-Z]v",
+  // Command substitution mid-word.
+  "cat .e$()nv",
+  "cat .e$(true)nv",
+  "cat .e``nv",
+  'cat ".e$()nv"',
+  // zsh groups, qualifiers and options.
+  "cat .e(n|x)v",
+  "setopt globdots; cat *",
+  "setopt GLOB_DOTS; cat *",
+  "shopt -s dotglob; cat *",
+  "setopt extendedglob; cat *(#qD)",
+  "setopt extendedglob; cat .e(#i)NV",
+  "cat *(D)",
+  "setopt extendedglob; cat .en#v",
+  "setopt extendedglob; cat ^x",
+  // Comments and heredoc bodies throwing off quote state.
+  "# don't\ncat $'\\x2eenv'",
+  "cat <<EOF >/dev/null\nit's\nEOF\ncat $'\\x2eenv'",
+  "cat <<EOF\n# $(cat .env)\nEOF",
+  // Strings that sh -c, bash -c or eval re-parse, and IFS.
+  "sh -c 'x=n; cat .e${x}v'",
+  "bash -c 'cat .e$1v' _ n",
+  "eval 'cat .e$X\"\"nv'",
+  "cat${IFS}.env",
+  "bash -c 'cat${IFS}.env'",
+];
+
+for (const command of BYPASSES) {
+  test(`blocks bypass: ${JSON.stringify(command)}`, () => {
+    assert.equal(blocksBash(command), true);
+  });
+}
+
+const STILL_ALLOWED = [
+  "ls *.md",
+  "cat *.txt",
+  "echo $HOME",
+  "for f in *.md; do wc -l \"$f\"; done",
+  "awk '{print $1}' file.txt",
+  "git log --oneline -5 # recent",
+  "echo ${HOME:-/tmp}",
+  "node -e 'console.log(process.env.HOME)'",
+  "setopt globdots; ls *.md",
+  "ls artifacts/*/src",
+  "jq '.scripts' package.json",
+  "cat .env.example # don't",
+  "cp $f.txt /tmp/out",
+  "echo \"$1}\"",
+];
+
+for (const command of STILL_ALLOWED) {
+  test(`still allows: ${JSON.stringify(command)}`, () => {
+    assert.equal(blocksBash(command), false);
+  });
+}
+
+test("ripgrep globs that match dotfiles are blocked for Grep", () => {
+  for (const glob of ["*", "**", "**/*", "*env*", "*.env*", "*local", "*.{env,local}", "{*,x}", ".env*", "src/**", "*.bak", "!.env"]) {
+    assert.equal(blocksGrep({ pattern: "x", glob }), true, glob);
+  }
+});
+
+test("ordinary Grep globs are allowed", () => {
+  for (const glob of ["*.ts", "**/*.ts", "*.{ts,tsx}", "src/**/*.md", "*.example", "!*.ts", "*.test.mjs"]) {
+    assert.equal(blocksGrep({ pattern: "x", glob }), false, glob);
+  }
+});
+
+test("Grep path: a stars-only or env segment is blocked, ordinary paths allowed", () => {
+  assert.equal(blocksGrep({ pattern: "x", path: "fake/.env.local" }), true);
+  assert.equal(blocksGrep({ pattern: "x", path: "fake/*" }), true);
+  assert.equal(blocksGrep({ pattern: "x", path: "/Users/someone/proj/artifacts" }), false);
+  assert.equal(blocksGrep({ pattern: "x", path: "." }), false);
+});
+
+test("segmentRule in ripgrep mode", () => {
+  const rg = { dotStar: true, extended: false };
+  for (const g of ["*", "**", "*env", "*env*", "*.env", "*local"]) assert.equal(segmentRule(g, rg), "env-glob", g);
+  for (const g of ["*.txt", "*.md", "*.example"]) assert.equal(segmentRule(g, rg), null, g);
+});
+
+test("a pathological word is checked quickly", () => {
+  for (const command of ["cat " + "[".repeat(50_000), "echo " + "$(".repeat(20_000), "cat " + "{a,".repeat(20_000)]) {
+    const start = Date.now();
+    decide({ tool_name: "Bash", tool_input: { command } });
+    assert.ok(Date.now() - start < 2000, `took ${Date.now() - start} ms`);
+  }
+});
+
+test("allowlist accepts the one-liner with a cd prefix and a tail suffix", () => {
+  assert.equal(isAllowlisted(`cd /tmp/wt && ${ONE_LINER_REL} 2>&1 | tail -20`), true);
+  assert.equal(isAllowlisted(`cd /tmp/wt && export PATH=/opt/node/bin:$PATH && ${ONE_LINER_ABS} | tail -n 5`), true);
+  assert.equal(isAllowlisted(`cd /tmp/wt; ${ONE_LINER_REL}`), false);
+  assert.equal(isAllowlisted(`${ONE_LINER_REL} | cat .env`), false);
+});
+
+test(".claude/settings.json registers the hook", () => {
+  const root = fileURLToPath(new URL("../../", import.meta.url));
+  const settings = JSON.parse(readFileSync(`${root}.claude/settings.json`, "utf8"));
+  const entries = settings.hooks.PreToolUse.filter((m) =>
+    m.hooks.some((h) => h.command?.includes("block-env-reads.mjs")),
+  );
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0].matcher, "Bash|Grep");
+  const hook = entries[0].hooks.find((h) => h.command.includes("block-env-reads.mjs"));
+  assert.equal(hook.type, "command");
+  assert.equal(hook.onFailure, "block");
+  assert.ok(hook.timeout > 0 && hook.timeout <= 10);
+  const script = /"\$CLAUDE_PROJECT_DIR\/([^"]+)"/.exec(hook.command)?.[1];
+  assert.ok(script, "command uses \"$CLAUDE_PROJECT_DIR/...\"");
+  assert.ok(existsSync(`${root}${script}`), `${script} exists`);
+  // The deny rules are still there.
+  assert.ok(settings.permissions.deny.includes("Read(//**/.env)"));
 });

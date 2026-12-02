@@ -13,7 +13,7 @@ Animosity is a fact-based animal matchup simulator. A deterministic engine decid
 
 ## Secrets
 
-- Never read `.env` or any real env file with `cat`, `grep`, `sed`, `head`, `awk` or any pipeline: shell hooks can rewrite output and leak values. Use `pnpm env:check` (names and set/blank/missing only).
+- Never read `.env` or any real env file with `cat`, `grep`, `sed`, `head`, `awk` or any pipeline: shell hooks can rewrite output and leak values. Use `pnpm env:check` (names and set/blank/missing only). Never run `scripts/with-env.mjs` with an arbitrary command (it loads `.env`).
 - Never copy `.env` into a worktree; to run tests there with the real database, use the `loadDotEnv` one-liner in `docs/SECURITY.md`.
 - Never print a key, token, password or connection string: not in output, tests, commits, PR bodies or docs. `.claude/settings.json` denies commands that name a real env file, and its env-read hook also refuses wildcard and obfuscated forms (`.env*`, `.en?`, `.en""v`); for a commit message that mentions one, use `git commit -F <file>`.
 - Stop and ask before touching Railway, Neon, Anthropic or OpenRouter settings. Inventory, rotation and leak response: `docs/SECURITY.md`.
