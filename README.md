@@ -82,9 +82,23 @@ Tests cover all of these cases.
 
 The configured default daily cap is **200 narration provider calls per UTC day**,
 including retries, per server process. `NARRATION_DAILY_CAP` can override it.
-The fight limit is **10 requests per minute per IP**, including cache hits.
-Both counters are in memory, so restarts reset them and replicas have separate
+The fight limit is **10 requests per minute per client**, including cache hits.
+Each client may also trigger at most **20 fresh model narrations per UTC day**
+(`NARRATION_PER_CLIENT_DAILY_CAP`; cache hits do not count). A client is the IPv4
+address, or for IPv6 its /64 prefix (IPv4-mapped IPv6 counts as the IPv4 address).
+All counters are in memory, so restarts reset them and replicas have separate
 budgets; this is not a durable global spending limit.
+
+Every response (API, static files, SPA fallback, share pages, 404s) carries security headers
+from `artifacts/api-server/src/security-headers.ts`: HSTS (1 year, `includeSubDomains`, no
+preload), a Content-Security-Policy (`script-src 'self'`; styles and fonts also from Google
+Fonts; no inline scripts), `nosniff`, `Referrer-Policy`, `Permissions-Policy`,
+`Cross-Origin-Opener-Policy: same-origin` and `X-Frame-Options: DENY`. The generated
+`share/*.html` pages contain an inline redirect script and style, so the static server
+gives only those files a CSP that adds the SHA-256 of exactly those two blocks. There is no
+CORS (the frontend is same-origin), no `X-Powered-By`, and `POST /api/fight` accepts only
+`application/json` (anything else is a 415), so cross-site form posts cannot spend the
+narration cap. If you add a third-party script, image or API origin, update the policy.
 
 There is currently **no `JEV_MODE` environment-variable switch**. Jev is wired
 as an observation-only quality monitor for fresh validated narrations, including
@@ -120,9 +134,16 @@ pnpm dev               # API on PORT (default 8080), web on WEB_PORT (default 51
 The Vite dev server proxies `/api` to the API port, so open `http://localhost:5173`.
 Neon staging is the default database when `.env` points there: set `DATABASE_URL` to its
 pooled connection string (host contains `-pooler`, `sslmode=require`) and optionally
-`DATABASE_URL_UNPOOLED` to the direct one, then run `pnpm db:migrate`. Schema pushes use
-the unpooled URL only when it is the `-pooler`-less twin of `DATABASE_URL` (same database,
-port and user). Docker is the fallback: restore the Docker `DATABASE_URL` and clear
+`DATABASE_URL_UNPOOLED` to the direct one, both for the owner role `neondb_owner`, then run
+`pnpm db:migrate`. Local dev stays on the owner role for now (the persistence test's cleanup needs
+`DELETE`); after the switch in [docs/database-roles.md](docs/database-roles.md), Railway uses the
+least-privilege `animosity_app` role. Schema pushes use the optional `MIGRATION_DATABASE_URL` when it is
+set and stop with an error unless it reaches the same database as `DATABASE_URL` (host apart from
+`-pooler`, database name and port; the user may differ). Without it they use
+`DATABASE_URL_UNPOOLED` only when it is the `-pooler`-less twin of `DATABASE_URL` (same database,
+port and user), else `DATABASE_URL`. The first line printed names the host, database, role and
+variable. Roles, grants and the switch-over: [docs/database-roles.md](docs/database-roles.md).
+Docker is the fallback: restore the Docker `DATABASE_URL` and clear `MIGRATION_DATABASE_URL` and
 `DATABASE_URL_UNPOOLED`.
 Set `ANTHROPIC_API_KEY` in `.env` for narration (and `OPENROUTER_API_KEY` for Jev).
 Without a model key, fights return verdicts with narration unavailable, and the
@@ -146,7 +167,9 @@ Tests use fictional fixtures and mocked LLM responses only. They do not call
 an LLM, require a key, or replace scoring in production. The persistence test
 uses the development database and deletes its own test row (skipped when no
 `DATABASE_URL` is configured). Before running it for the first time:
-`pnpm db:migrate`.
+`pnpm db:migrate`. Its cleanup needs `DELETE`, which the `animosity_app` role doesn't have, so
+local `.env` stays on the staging owner role for now (see
+[docs/database-roles.md](docs/database-roles.md)). `pnpm test` strips `MIGRATION_DATABASE_URL`.
 Frontend regression tests use test-only HTTP responses with the real API hooks
 and fake timers for playback. They run without workflows, `PORT`, or `BASE_PATH`.
 
@@ -192,7 +215,9 @@ Steps:
 
 1. Create a Railway project with a service from this GitHub repo, then give it a `production` and a
    `staging` environment (duplicate one to make the other), both deploying from `main`.
-2. Set these service variables (names only): `DATABASE_URL` (the Neon branch for that environment, pooled),
+2. Set these service variables (names only): `DATABASE_URL` (the Neon branch for that environment, pooled;
+   the owner role today, the `animosity_app` role after the switch in
+   [docs/database-roles.md](docs/database-roles.md); never `MIGRATION_DATABASE_URL`),
    `ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY`, `NARRATION_DAILY_CAP`, `EVAL_TOKEN`,
    `PUBLIC_BASE_URL`, and `TRUST_PROXY_HOPS=2`. `TRUST_PROXY_HOPS=2` is required on Railway,
    not optional: it was verified on Railway (see the proxy check below). Optional: `BUILD_ID`.
@@ -217,20 +242,24 @@ Steps:
 Neon project `withered-tooth-68013369` has two branches: `production` (default, used by Railway
 production) and `staging` (child of production; used by local dev and Railway staging). Neon child
 branches copy the parent's role passwords, so reset the password on a branch right after creating
-it. The production connection string never goes in `.env`.
+it. The production connection string never goes in `.env`. After the switch in
+[docs/database-roles.md](docs/database-roles.md), Railway connects as `animosity_app` and the
+owner role `neondb_owner` is only for schema pushes (and local dev on staging, for now).
 
-Push the schema to production from the shell, typing the strings in so they stay out of `.env` and
-shell history (zsh `read` syntax):
+Push the schema to production from the shell as the owner, typing the direct string in so it stays
+out of `.env` and shell history. `read -rs "VAR?prompt"` is zsh syntax; in bash use
+`read -rsp "Production owner direct URL: " PROD_OWNER`. Both variables are set so nothing comes
+from `.env` (staging):
 
 ```sh
-read -rs "PROD_POOLED?Pooled URL: "; echo
-read -rs "PROD_DIRECT?Direct URL: "; echo
-DATABASE_URL="$PROD_POOLED" DATABASE_URL_UNPOOLED="$PROD_DIRECT" pnpm db:migrate
-unset PROD_POOLED PROD_DIRECT
+read -rs "PROD_OWNER?Production owner direct URL: "; echo
+DATABASE_URL="$PROD_OWNER" MIGRATION_DATABASE_URL="$PROD_OWNER" pnpm db:migrate
+unset PROD_OWNER
 ```
 
-`db:migrate` prints the target host first and then pushes immediately, without pausing. Watch
-that first line and press Ctrl+C at once if it isn't the production host. If drizzle-kit asks to
+`db:migrate` prints the target host, database, role and variable first and then pushes
+immediately, without pausing. Watch that first line and press Ctrl+C at once if it isn't the
+production host with `role: neondb_owner, via MIGRATION_DATABASE_URL`. If drizzle-kit asks to
 delete, truncate or rename anything, answer no and investigate.
 
 ### Custom domain
@@ -509,7 +538,23 @@ These deterministic English checks are conservative, not semantic fact proof.
    `NARRATION_DAILY_CAP_REACHED`, without a provider call or fallback narration.
    Zero disables provider calls; invalid values give narration reason
    `NARRATION_CAP_CONFIGURATION`, also with the verdict intact.
-- Both limits remain **in memory, per server process**, separate from the persistent narration cache. The daily
+- `NARRATION_PER_CLIENT_DAILY_CAP` (default **20**) limits fresh model narrations
+  (cache misses that reach the narrator) per client per UTC day, counted once per
+  narration, not per retry. A client key is the IPv4 address, or the /64 prefix for
+  IPv6 (IPv4-mapped IPv6 maps to its IPv4). Cache hits are never blocked. Over the
+  limit, the verdict returns with HTTP 200, `narration_status: "unavailable"` and
+  `NARRATION_CLIENT_CAP_REACHED`, with no provider call. `0` means no fresh
+  narrations for anyone; invalid values give `NARRATION_CAP_CONFIGURATION`. Requests
+  with a valid eval token are exempt (but still use the global cap). At most 50,000
+  client keys are tracked per day; when full, new clients get
+  `NARRATION_CLIENT_CAP_REACHED` until midnight UTC rather than evicting existing
+  counters. Each successful Anthropic call logs one `narration_provider_usage` line
+  (model, token counts, stop reason; no prompt or output text).
+  Grouping by /64 stops address-hopping within one IPv6 network, but a client with a
+  larger allocation (/56, /48) or many IPv4 addresses still gets several budgets, so
+  the global daily cap remains the real spend ceiling. A reservation refused by the
+  global cap before any provider call is refunded to the client.
+- The per-minute and daily limits remain **in memory, per server process**, separate from the persistent narration cache. The daily
   budget resets at midnight **UTC**; restarting the server resets both limits.
   Multiple server replicas have separate budgets, so this is not a persistent
   account-wide billing limit. IP resolution trusts `TRUST_PROXY_HOPS` reverse-proxy

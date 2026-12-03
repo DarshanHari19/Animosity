@@ -1,7 +1,8 @@
 import express, { type Express, type Request, type Response } from "express";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { cspForInlineHtml } from "./security-headers";
 
 // Resolved from this file (the bundle at artifacts/api-server/dist/index.mjs, or src/ under
 // tsx), never from the working directory. Both sit two levels below artifacts/.
@@ -26,6 +27,18 @@ function hasDotSegment(requestPath: string): boolean {
   return decoded.split(/[/\\]/).some((segment) => segment.startsWith("."));
 }
 
+// share/*.html are generated with an inline redirect script and style; they get a hash-based CSP.
+const shareCsp = new Map<string, string>();
+function shareCspFor(filePath: string, root: string): string | undefined {
+  if (!filePath.endsWith(".html") || path.relative(root, filePath).split(path.sep)[0] !== "share") return undefined;
+  let csp = shareCsp.get(filePath);
+  if (csp === undefined) {
+    csp = cspForInlineHtml(readFileSync(filePath, "utf8"));
+    shareCsp.set(filePath, csp);
+  }
+  return csp;
+}
+
 const isApiPath = (requestPath: string) => requestPath === "/api" || requestPath.startsWith("/api/");
 
 /**
@@ -42,7 +55,11 @@ export function mountFrontend(app: Express, dir: string = defaultFrontendDir): b
   });
   app.use(express.static(dir, {
     cacheControl: false,
-    setHeaders: (res: Response, filePath: string) => { res.setHeader("Cache-Control", cacheControlFor(filePath, dir)); },
+    setHeaders: (res: Response, filePath: string) => {
+      res.setHeader("Cache-Control", cacheControlFor(filePath, dir));
+      const csp = shareCspFor(filePath, dir);
+      if (csp) res.setHeader("Content-Security-Policy", csp);
+    },
   }));
   app.use((req: Request, res: Response, next) => {
     // Only page navigations fall back to the app shell; a missing file or API path stays a 404.
