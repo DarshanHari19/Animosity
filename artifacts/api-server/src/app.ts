@@ -1,12 +1,13 @@
 import express, { type Express, type ErrorRequestHandler } from "express";
-import cors from "cors";
 import pinoHttp from "pino-http";
 import router from "./routes";
 import { logger } from "./lib/logger";
+import { securityHeaders } from "./security-headers";
 import { mountFrontend } from "./static-site";
 import { trustProxyHops } from "./trust-proxy";
 
 const app: Express = express();
+app.disable("x-powered-by");
 // Trust only the proxy hops in front of the app, not arbitrary client-supplied chains.
 // Default 1 (one reverse proxy). Railway's docs do not state a hop count for
 // X-Forwarded-For (they document X-Real-IP as the client IP), so TRUST_PROXY_HOPS lets the
@@ -14,6 +15,7 @@ const app: Express = express();
 // breaks per-IP rate limiting: too low keys on the proxy, too high lets clients spoof their IP.
 app.set("trust proxy", trustProxyHops(process.env.TRUST_PROXY_HOPS));
 
+app.use(securityHeaders);
 app.use(
   pinoHttp({
     logger,
@@ -33,7 +35,6 @@ app.use(
     },
   }),
 );
-app.use(cors());
 
 app.use("/api", router);
 // Unknown /api paths stay JSON, never the SPA fallback or an HTML error page.

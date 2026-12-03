@@ -5,6 +5,9 @@
 import "./load-env.mjs";
 import { concurrently } from "concurrently";
 
+// The owner-role URL is only for pnpm db:migrate; keep it out of the dev servers.
+delete process.env.MIGRATION_DATABASE_URL;
+
 const apiPort = process.env.PORT || "8080";
 const webPort = process.env.WEB_PORT || "5173";
 
