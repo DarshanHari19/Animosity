@@ -43,6 +43,11 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ApiFailure" }
+        "415":
+          description: Request body is not application/json
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApiFailure" }
         "429":
           description: Per-IP fight request limit reached before scoring
           content:
