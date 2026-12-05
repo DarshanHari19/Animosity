@@ -1,3 +1,4 @@
+import "../server/zod-messages"; // zod 3 issue wording for every parse in the server process
 import express, { type Express, type ErrorRequestHandler } from "express";
 import pinoHttp from "pino-http";
 import router from "./routes";

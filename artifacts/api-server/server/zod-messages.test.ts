@@ -134,3 +134,90 @@ test("zod 3 wording: other issue kinds our schemas raise", () => {
   // Messages a schema sets itself are never replaced.
   assert.deepEqual(messages(z.string().min(1, "Own message."), ""), ["Own message."]);
 });
+
+const toolBeat = (overrides: Record<string, unknown> = {}) => ({
+  text: "The Lion approaches.", action: "approach", animal: lion.name, fact_ids: ["E1"], ...overrides,
+});
+const toolChecks = (input: unknown): FailureCheck[] => {
+  const evidence = [{ id: "E1", text: "Test-only evidence.", kind: "scored" as const }];
+  try { resolveEvidence(input, evidence, lion, tiger); } catch (error) { return failedChecks(error, input, ["Test-only evidence."]); }
+  return assert.fail("Expected the tool input to be rejected");
+};
+
+test("zod 3 wording: a wrong-type value gets no extra length issue (diagnostics)", () => {
+  const four = [toolBeat(), toolBeat(), toolBeat(), toolBeat()];
+  assert.deepEqual(toolChecks({ climax: "c", beats: JSON.stringify(four) }), [{
+    check: "Zod_schema", issues: [{ path: ["beats"], message: "Expected array, received string" }],
+  }]);
+  assert.deepEqual(toolChecks({ climax: "c", beats: [toolBeat({ fact_ids: "E1, E2" }), toolBeat(), toolBeat(), toolBeat()] }), [{
+    check: "Zod_schema", issues: [{ path: ["beats", 0, "fact_ids"], message: "Expected array, received string" }],
+  }]);
+  assert.deepEqual(toolChecks({ climax: [], beats: [toolBeat({ text: [] }), toolBeat(), toolBeat(), toolBeat()] }), [{
+    check: "Zod_schema", issues: [
+      { path: ["climax"], message: "Expected string, received array" },
+      { path: ["beats", 0, "text"], message: "Expected string, received array" },
+    ],
+  }]);
+});
+
+test("zod 3 wording: stringified beats reach the retry prompt as one type issue", async () => {
+  const favored = scoreMatchup(hippo, lion, { environment: "land", mode: "forced_fight", encounter: "face_off" });
+  const beats = Array.from({ length: 4 }, () => toolBeat());
+  const climax = "The Hippopotamus rams the Lion down until the Lion can't continue.";
+  const prompts: string[] = [];
+  await narrateMatchup(favored, hippo, lion, {
+    apiKey: "test-only", environment: "land", mode: "forced_fight", reserveProviderCall: () => {},
+    fetch: async (_url, init) => {
+      prompts.push(JSON.parse(String(init?.body)).messages.at(-1).content);
+      const content = JSON.stringify({ climax, beats: prompts.length === 1 ? JSON.stringify(beats) : beats });
+      return Response.json({ choices: [{ message: { content } }] });
+    },
+  });
+  assert.equal(prompts.length, 2);
+  assert.ok(prompts[1]!.includes(
+    `[{"check":"Zod_schema","issues":[{"path":["beats"],"message":"Expected array, received string"}],`), prompts[1]);
+  assert.ok(!prompts[1]!.includes("character(s)"), prompts[1]);
+});
+
+test("zod 3 wording: a wrong-type field gets no extra length issue (400 and provider envelope)", async t => {
+  const server = await startFightServer(t, () => fixtureResult({ kind: "even" }), async () => []);
+  const response = await server.post({ animalA: [], animalB: "Tiger" });
+  assert.equal(response.status, 400);
+  assert.deepEqual(await response.json(), { error: "animalA: Expected string, received array", code: "INVALID_REQUEST" });
+  let checks: FailureCheck[] = [];
+  const provider = createAnthropicProvider({
+    apiKey: "test-only-dummy", baseURL: "https://anthropic.test.invalid", model: "claude-haiku-5-5",
+    tool: narrationTool(lion, tiger, [], fixtureResult({ kind: "favored", animal: lion.name })),
+    logUsage: () => {}, onInvalidResponse: (reported) => { checks = reported; },
+    fetch: async () => Response.json({ content: "[]" }),
+  });
+  await assert.rejects(provider([{ role: "user", content: "Test-only." }]));
+  assert.deepEqual(checks, [{ check: "Zod_schema", issues: [{ path: ["content"], message: "Expected array, received string" }] }]);
+});
+
+// Accepted difference (see zod-messages.ts): GHSA-mrhx-c7xc-m3w5's fix aborts on an array over
+// its .max(), hiding item issues, refines and ancestors' length checks. These pin zod 4's
+// output; zod 3 also listed the entries named in each comment. Acceptance is unchanged.
+test("zod 4 oversized arrays: only the size issue is reported (pinned accepted difference)", () => {
+  // zod 3 also: beats "at least 4 element(s)" and fact_ids "Citations must use distinct IDs."
+  assert.deepEqual(toolChecks({ climax: "c", beats: [toolBeat({ fact_ids: ["E1", "E1", "E2", "E3"] }), toolBeat(), toolBeat()] }), [{
+    check: "Zod_schema", issues: [{ path: ["beats", 0, "fact_ids"], message: "Array must contain at most 3 element(s)" }],
+  }]);
+  // zod 3 also: beats.7.action "Invalid enum value. Expected ..., received 'finish'"
+  const eight = [...Array.from({ length: 7 }, () => toolBeat()), toolBeat({ action: "finish" })];
+  assert.deepEqual(toolChecks({ climax: "c", beats: eight }), [{
+    check: "Zod_schema", issues: [{ path: ["beats"], message: "Array must contain at most 7 element(s)" }],
+  }]);
+});
+
+test("routes: a hand-built ZodError from narration is INVALID_NARRATION, not NARRATION_FAILED", async t => {
+  const handBuilt = new z.ZodError([{ code: "custom", path: ["beats"], message: "Test-only issue." }]);
+  assert.equal(handBuilt instanceof Error, false); // zod 4: only errors thrown by .parse extend Error
+  const server = await startFightServer(t, () => fixtureResult({ kind: "favored", animal: lion.name }),
+    async () => { throw handBuilt; });
+  const response = await server.post({ animalA: lion.name, animalB: tiger.name });
+  assert.equal(response.status, 200);
+  const body = await response.json() as { narration_status: string; narration_reason: string };
+  assert.equal(body.narration_status, "unavailable");
+  assert.equal(body.narration_reason, "INVALID_NARRATION");
+});

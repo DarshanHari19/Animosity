@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { logger } from "../src/lib/logger";
 import { appendDiagnostic, type DiagnosticAttempt } from "./narration-diagnostic-store";
+import { textIssues } from "./zod-messages";
 
 export type FailureCheck = {
   check: "JSON_parse" | "Zod_schema" | "fact_used_not_in_evidence" |
@@ -24,7 +25,7 @@ export function failedChecks(error: unknown, parsed: unknown, evidence: string[]
     check: "unknown_fact_id", path: issuePath(path), fact_id: message.slice("Unknown fact_id: ".length),
   }));
   const evidenceMessage = "Every facts_used entry must exactly cite supplied evidence.";
-  const structural = error.issues.filter((issue) => issue.message !== evidenceMessage);
+  const structural = textIssues(error.issues).filter((issue) => issue.message !== evidenceMessage);
   const checks: FailureCheck[] = structural.length ? [{
     check: "Zod_schema",
     issues: structural.map(({ path, message }) => ({ path: issuePath(path), message })),
