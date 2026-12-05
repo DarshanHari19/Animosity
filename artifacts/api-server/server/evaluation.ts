@@ -1,4 +1,4 @@
-import type { z } from "zod";
+import { z } from "zod";
 import type { fightResponseSchemaFor, EngineContext } from "./schemas";
 import type { JevReport } from "./jev-telemetry";
 
@@ -34,6 +34,15 @@ export const evaluationCases = [
   input: { animalA: animalA!, animalB: animalB!, environment, mode, encounter: "face_off" } as
     EngineContext & { animalA: string; animalB: string },
 }));
+
+/**
+ * Splits the eval-only fields off a token-gated /api/fight response. Both may be absent:
+ * eval_diagnostics is omitted after a clean run. Optional is explicit because zod 4,
+ * unlike zod 3, requires a z.unknown() key to be present.
+ */
+export const EvalResponseSchema = z.object({
+  jev_shadow: z.unknown().optional(), eval_diagnostics: z.unknown().optional(),
+}).passthrough();
 
 export type EvaluationRun = {
   case_id: number; run: number; attempts: number; started: string; finished: string;

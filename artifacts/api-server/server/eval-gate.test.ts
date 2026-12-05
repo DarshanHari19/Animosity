@@ -7,7 +7,9 @@ import { evalBypassGranted, evalTokenWarning, normalizeEvalToken } from "./eval-
 import { EVAL_BYPASS_HEADER, type NarrationCache } from "./narration-cache";
 import { fixtureBeats, fixtureResult, startFightServer } from "./test-helpers";
 import { diagnosticsFromResponse, recordSchema } from "./narration-diagnostic-store";
-import type { Beat } from "./schemas";
+import { fightResponseSchemaFor, type Beat } from "./schemas";
+import { EvalResponseSchema } from "./evaluation";
+import { JevReportSchema } from "./jev-telemetry";
 
 const a = animals[0]!;
 const b = animals[1]!;
@@ -95,6 +97,21 @@ test("route: with EVAL_TOKEN set, development no longer honors the legacy 1", as
   const body = z.object({}).passthrough().parse(await (await server.post(input, { [EVAL_BYPASS_HEADER]: "1" })).json());
   assert.equal(body.narration_source, "cache");
   assert.ok(!("jev_shadow" in body));
+});
+
+test("eval envelope: a clean run without eval_diagnostics still parses (zod 4 requires z.unknown() keys unless optional)", async t => {
+  const server = await startFightServer(t, score, async () => fixtureBeats(a, a.name),
+    undefined, undefined, { development: false, evalToken: TOKEN });
+  const raw: unknown = await (await server.post(input, { [EVAL_BYPASS_HEADER]: TOKEN })).json();
+  assert.ok(typeof raw === "object" && raw !== null && !("eval_diagnostics" in raw));
+  const { jev_shadow: rawJev, eval_diagnostics: rawDiagnostics, ...publicBody } = EvalResponseSchema.parse(raw);
+  assert.deepEqual(JevReportSchema.parse(rawJev), { status: "not_scored" });
+  assert.equal(rawDiagnostics, undefined);
+  assert.equal(fightResponseSchemaFor(a, b).parse(publicBody).narration_status, "available");
+  assert.deepEqual(diagnosticsFromResponse(rawDiagnostics, { attempts: 1, available: true }), []);
+  // Missing telemetry reaches eval's own error, not a schema failure on the envelope.
+  const { jev_shadow: missing } = EvalResponseSchema.parse(publicBody);
+  assert.equal(JevReportSchema.safeParse(missing).success, false);
 });
 
 test("remote eval diagnostics: counts must match the attempts the server reported", () => {
