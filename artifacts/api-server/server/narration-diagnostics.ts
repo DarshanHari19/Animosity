@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { logger } from "../src/lib/logger";
 import { appendDiagnostic, type DiagnosticAttempt } from "./narration-diagnostic-store";
+import { textIssues } from "./zod-messages";
 
 export type FailureCheck = {
   check: "JSON_parse" | "Zod_schema" | "fact_used_not_in_evidence" |
@@ -12,18 +13,22 @@ export type FailureCheck = {
   text?: string;
 };
 
+/** zod 4 types issue paths as PropertyKey[]. Keep the logged JSON shape: string | number. */
+export const issuePath = (path: readonly PropertyKey[]): Array<string | number> =>
+  path.map((key) => typeof key === "symbol" ? String(key) : key);
+
 /** Inspect an already-rejected response; this never accepts or changes beats. */
 export function failedChecks(error: unknown, parsed: unknown, evidence: string[]): FailureCheck[] {
   if (!(error instanceof z.ZodError)) return [{ check: "JSON_parse" }];
   const unknownIds = error.issues.filter(({ message }) => message.startsWith("Unknown fact_id: "));
   if (unknownIds.length) return unknownIds.map(({ path, message }) => ({
-    check: "unknown_fact_id", path, fact_id: message.slice("Unknown fact_id: ".length),
+    check: "unknown_fact_id", path: issuePath(path), fact_id: message.slice("Unknown fact_id: ".length),
   }));
   const evidenceMessage = "Every facts_used entry must exactly cite supplied evidence.";
-  const structural = error.issues.filter((issue) => issue.message !== evidenceMessage);
+  const structural = textIssues(error.issues).filter((issue) => issue.message !== evidenceMessage);
   const checks: FailureCheck[] = structural.length ? [{
     check: "Zod_schema",
-    issues: structural.map(({ path, message }) => ({ path, message })),
+    issues: structural.map(({ path, message }) => ({ path: issuePath(path), message })),
   }] : [];
   if (error.issues.some((issue) => issue.message === evidenceMessage) &&
       typeof parsed === "object" && parsed !== null && "beats" in parsed &&

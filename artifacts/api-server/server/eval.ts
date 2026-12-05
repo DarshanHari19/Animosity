@@ -6,7 +6,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { z } from "zod";
 import { assertSafeEvalTarget, isLocalTarget, resolveEvalBaseUrl } from "./eval-base-url";
 import { AnimalSchema, fightResponseSchemaFor } from "./schemas";
-import { evaluationCases, summarizeEvaluation, type EvaluationRun } from "./evaluation";
+import { EvalResponseSchema, evaluationCases, summarizeEvaluation, type EvaluationRun } from "./evaluation";
 import { JevReportSchema, summarizeJev } from "./jev-telemetry";
 import { diagnosticOffset, readDiagnostics, diagnosticsForRun, diagnosticsFromResponse, summarizeDiagnosticChecks,
   type EvaluationDiagnostic } from "./narration-diagnostic-store";
@@ -104,9 +104,8 @@ A remote run takes its expected build ID from /api/health at the start and stops
         if (response.status !== 200) throw Error(`Case ${c.case_id}: HTTP ${response.status}; evaluation stopped.`);
         const a = animals.find(a => a.name === c.input.animalA)!;
         const b = animals.find(a => a.name === c.input.animalB)!;
-        const { jev_shadow: rawJev, eval_diagnostics: rawDiagnostics, ...publicBody } = z.object({
-          jev_shadow: z.unknown(), eval_diagnostics: z.unknown(),
-        }).passthrough().parse(await response.json());
+        const { jev_shadow: rawJev, eval_diagnostics: rawDiagnostics, ...publicBody } =
+          EvalResponseSchema.parse(await response.json());
         const jev = JevReportSchema.safeParse(rawJev);
         if (!jev.success) throw Error("Missing/invalid Jev eval telemetry; check that EVAL_TOKEN matches the server (or restart the current development API). Jev counts were not guessed from logs.");
         const body = fightResponseSchemaFor(a, b).parse(publicBody);
