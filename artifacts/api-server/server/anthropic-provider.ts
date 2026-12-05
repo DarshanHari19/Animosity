@@ -1,7 +1,8 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
+import { textIssues } from "./zod-messages"; // also sets zod 3 issue wording; see the module
 import { FightError } from "./errors";
-import type { FailureCheck } from "./narration-diagnostics";
+import { issuePath, type FailureCheck } from "./narration-diagnostics";
 
 export type NarrationMessage = { role: "system" | "user"; content: string };
 
@@ -91,7 +92,7 @@ export function createAnthropicProvider(config: {
         typeof block.text === "string" ? [block.text] : []).join("");
       config.onInvalidResponse?.([{
         check: "Zod_schema",
-        issues: parsed.error.issues.map(({ path, message }) => ({ path, message })),
+        issues: textIssues(parsed.error.issues).map(({ path, message }) => ({ path: issuePath(path), message })),
       }], text || null);
       throw invalidResponse();
     }

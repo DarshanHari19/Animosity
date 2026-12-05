@@ -1,10 +1,12 @@
 import { Router, json, type IRouter, type RequestHandler } from "express";
+import { z } from "zod";
 import { GetAnimalsResponse } from "@workspace/api-zod";
 import { animals } from "./animals";
 import { scoreMatchup } from "./engine";
 import { narrateMatchup } from "./narrator";
 import { FightInputSchema, resultSchemaFor, fightResponseSchemaFor, beatsSchemaFor, narrationMatchesOutcome, type Animal, type Beat } from "./schemas";
 import { FightError } from "./errors";
+import { textIssues } from "./zod-messages";
 import { clientKey, createClientNarrationBudget, createFightRateLimiter } from "./limits";
 import { environmentPhrase, humanWording } from "./wording";
 import { BUILD_ID } from "../src/build-id";
@@ -58,7 +60,7 @@ export function createFightRouter(
     const parsed = FightInputSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({
-        error: parsed.error.issues.map((issue) => `${issue.path.join(".") || "request"}: ${issue.message}`).join("; "),
+        error: textIssues(parsed.error.issues).map((issue) => `${issue.path.join(".") || "request"}: ${issue.message}`).join("; "),
         code: "INVALID_REQUEST",
       });
       return;
@@ -133,7 +135,7 @@ export function createFightRouter(
           narration_source = "model";
           // Never expose provider messages, raw output, or unexpected error details.
           narration_reason = error instanceof FightError && narrationErrors.has(error.code)
-            ? error.code : error instanceof Error && error.name === "ZodError"
+            ? error.code : error instanceof z.ZodError || (error instanceof Error && error.name === "ZodError")
               ? "INVALID_NARRATION" : "NARRATION_FAILED";
         }
       }

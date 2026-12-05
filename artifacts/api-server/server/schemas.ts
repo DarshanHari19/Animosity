@@ -1,4 +1,5 @@
 import { z } from "zod";
+import "./zod-messages"; // zod 3 issue wording; see the module
 import {
   CreateFightBody,
   GetAnimalsResponseItem,
