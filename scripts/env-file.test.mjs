@@ -3,7 +3,7 @@ import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { loadDotEnv } from "./env-file.mjs";
+import { loadDotEnv, parseDotEnv } from "./env-file.mjs";
 
 function load(content, env = {}) {
   const dir = mkdtempSync(join(tmpdir(), "env-file-test-"));
@@ -44,4 +44,16 @@ test("an export-prefixed folded line is also dropped", () => {
   assert.equal(warnings.length, 1);
   assert.match(warnings[0], /\bA\b/);
   assert.equal(warnings[0].includes("dummy-secret-value"), false);
+});
+
+test("parseDotEnv returns every entry and flags folded values", () => {
+  const byName = (entries) => [...entries].sort((x, y) => x.name.localeCompare(y.name));
+  assert.deepEqual(byName(parseDotEnv("B=2\nA=1\nEMPTY=\nQ=\"quoted value\"\n")), [
+    { name: "A", value: "1", folded: false },
+    { name: "B", value: "2", folded: false },
+    { name: "EMPTY", value: "", folded: false },
+    { name: "Q", value: "quoted value", folded: false },
+  ]);
+  const folded = parseDotEnv("A= \nB=dummy-secret-value\nC=ok\n");
+  assert.deepEqual(byName(folded).map(({ name, folded: f }) => [name, f]), [["A", true], ["C", false]]);
 });

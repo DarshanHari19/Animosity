@@ -11,6 +11,13 @@ Animosity is a fact-based animal matchup simulator. A deterministic engine decid
 5. Stay inside the repo. Stop and ask before installing system software (Homebrew, global npm packages, runtimes), changing files outside the repo (except the vault note in Project memory), or deleting anything outside the repo, including caches. Project dependencies through `pnpm install` are fine.
 6. End each task with a short report: what changed, test counts, and anything done that wasn't asked for.
 
+## Secrets
+
+- Never read `.env` or any real env file with `cat`, `grep`, `sed`, `head`, `awk` or any pipeline: shell hooks can rewrite output and leak values. Use `pnpm env:check` (names and set/blank/missing only).
+- Never copy `.env` into a worktree; to run tests there with the real database, use the `loadDotEnv` one-liner in `docs/SECURITY.md`.
+- Never print a key, token, password or connection string: not in output, tests, commits, PR bodies or docs. `.claude/settings.json` denies commands that name a real env file; for a commit message that mentions one, use `git commit -F <file>`.
+- Stop and ask before touching Railway, Neon, Anthropic or OpenRouter settings. Inventory, rotation and leak response: `docs/SECURITY.md`.
+
 ## Workflow
 
 - The main session is the Architect: it plans, assigns, checks results, reports, and updates the vault note when a task finishes. It doesn't edit repo files.
@@ -35,6 +42,7 @@ Node 24 (`.nvmrc`) and pnpm 10.26.1 (`packageManager`). Run from the repo root.
 
 - First-time setup: `cp .env.example .env` and edit it (set `DATABASE_URL`), `pnpm install`, `pnpm db:migrate`. Default database is Neon staging when `.env` points there; for the Docker fallback also set `POSTGRES_PORT` and the `DATABASE_URL` port if 5432 is taken and run `docker compose up -d` first
 - Dev (API on `PORT`, default 8080; web on `WEB_PORT`, default 5173, proxying `/api`): `pnpm dev`
+- Check `.env` without printing values: `pnpm env:check` (in a worktree: `node scripts/env-check.mjs --root ../../..`)
 - Screenshots (needs a running frontend): `pnpm screenshots` captures the picker, VS, bout stage and How it works at 360, 390, 768 and 1280 widths into `screenshots/`. It blocks every non-GET request, so it never sends `POST /api/fight` or makes a model call. Target is `--base-url`, then `SCREENSHOT_BASE_URL`, then `http://localhost:$WEB_PORT`. Optional `--pair "Animal A,Animal B"` (or `SCREENSHOT_PAIR`) picks the VS matchup (default Hippopotamus,Lion); `--out <dir>` (or `SCREENSHOT_OUT`) changes the output directory
 - Tests (backend + frontend): `pnpm test` (loads `.env` but strips the provider keys and URLs and `MIGRATION_DATABASE_URL`, so tests never use billable keys)
   - Backend only: `pnpm --filter @workspace/api-server test`
