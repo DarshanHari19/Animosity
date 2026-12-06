@@ -66,7 +66,7 @@ export function VsStage({ sel, red, blue, call, onCall, onRing, onChange }: {
           <div id="vs-call-label" className="eyebrow">Who's favored?</div>
           <div className="vs-call-row">
             {CALLS.map((c) => (
-              <button key={c} type="button" className="chip-btn vs-call-btn" aria-pressed={call === c}
+              <button key={c} type="button" className="chip-btn vs-call-btn" aria-pressed={call === c} aria-label={c === "even" ? "Too close to call" : `${callLabel(c, sel)} is favored`}
                 data-testid={`call-${c}`} onClick={() => onCall(call === c ? null : c)}>
                 {call === c && <span aria-hidden="true">✓ </span>}{callLabel(c, sel)}
               </button>

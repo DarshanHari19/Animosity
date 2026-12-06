@@ -127,6 +127,12 @@ describe("scoreCall and callLabel", () => {
     expect(scoreCall("b", favored("Lion"), mirror)).toBe("right");
     expect(scoreCall("even", favored("Lion"), mirror)).toBe("wrong");
   });
+  it("scores a mirror match with an even outcome", () => {
+    const mirror = { ...sel, a: "Lion", b: "Lion" };
+    expect(scoreCall("even", even, mirror)).toBe("right");
+    expect(scoreCall("a", even, mirror)).toBe("wrong");
+    expect(scoreCall("b", even, mirror)).toBe("wrong");
+  });
   it("labels calls", () => {
     expect(callLabel("a", sel)).toBe("Lion");
     expect(callLabel("b", sel)).toBe("Hippopotamus");

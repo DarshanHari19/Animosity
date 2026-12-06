@@ -14,6 +14,9 @@ describe("cornerLine", () => {
     expect(line).toBe("In the blue corner, the Lion!");
     expect(line).not.toMatch(/\d|kg|NaN|Infinity/);
   });
+  it("pins a tiny mass that rounds to zero to the no-weight line", () => {
+    expect(cornerLine("red", { name: "Lion", mass_kg: 0.0004 })).toBe("In the red corner, the Lion!");
+  });
   it("uses no percentages and only digits from the mass", () => {
     const line = cornerLine("red", { name: "African bush elephant", mass_kg: 6000 });
     expect(line).not.toContain("%");

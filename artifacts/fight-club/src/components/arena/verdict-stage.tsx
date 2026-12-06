@@ -65,7 +65,7 @@ export function VerdictStage({ sel, red, blue, response, call, onRematch, onNew 
             <p style={{ margin: 0, fontSize: 18, fontWeight: 600 }} data-testid="text-your-call">
               {score === "unscored"
                 ? "No fight happened, so your call isn't scored."
-                : <>Your call: {callLabel(call!, sel)} <span className={score === "right" ? "tone-full" : "tone-cannot"}>{score === "right" ? "✓" : "✗"}</span></>}
+                : <>Your call: {callLabel(call!, sel)} <span role="img" aria-label={score} className={score === "right" ? "tone-full" : "tone-cannot"}>{score === "right" ? "✓" : "✗"}</span></>}
             </p>
           )}
           {climax && <p style={{ margin: 0, maxWidth: 680, fontSize: 20, lineHeight: 1.5, fontStyle: "italic", color: "var(--text-2)" }} data-testid="text-climax">{climax}</p>}

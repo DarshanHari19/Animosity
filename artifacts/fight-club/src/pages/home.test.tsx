@@ -381,6 +381,13 @@ describe("VS announcer and call", () => {
     for (const id of ["a", "even", "b"] as const) expect(callBtn(id)).toHaveAttribute("aria-pressed", "false");
   });
 
+  it("gives the call buttons descriptive accessible names", async () => {
+    await toVs();
+    expect(callBtn("a")).toHaveAccessibleName("Lion is favored");
+    expect(callBtn("even")).toHaveAccessibleName("Too close to call");
+    expect(callBtn("b")).toHaveAccessibleName("Grizzly bear is favored");
+  });
+
   it("makes, changes and clears a call before ringing", async () => {
     await toVs();
     fireEvent.click(callBtn("a"));
@@ -1020,11 +1027,13 @@ describe("Your call on the verdict", () => {
   it("marks a right animal call", async () => {
     await ringWith({ kind: "favored", animal: "Hippopotamus" }, "a");
     expect(callLine()!.textContent).toBe("Your call: Hippopotamus ✓");
+    expect(within(callLine()!).getByRole("img", { name: "right" })).toBeInTheDocument();
   });
 
   it("marks a wrong animal call", async () => {
     await ringWith({ kind: "favored", animal: "Hippopotamus" }, "b");
     expect(callLine()!.textContent).toBe("Your call: Lion ✗");
+    expect(within(callLine()!).getByRole("img", { name: "wrong" })).toBeInTheDocument();
   });
 
   it("marks Too close to call right only on an even result", async () => {
