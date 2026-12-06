@@ -17,8 +17,8 @@
 ## Global Constraints
 
 - Rule 1: no engine, `traits.json`, tiers, verdict text or narration changes. The engine sentence renders verbatim; explanation lines are separate elements.
-- Framing line ("The judges' card is in.") has no reasons, numbers or percentages.
-- Baseline: frontend 178 tests (recorded at start), backend recorded in the report. Existing tests change only where this phase replaces UI; each change is listed.
+- The kicker "THE JUDGES' CARD" is the only framing copy (the optional announcer line was skipped as redundant); it gives no reasons, numbers or percentages.
+- Baseline before this phase: frontend 214 tests, backend 308 (307 pass, 1 skipped). Existing tests change only where this phase replaces UI; each change is listed.
 
 ## Interfaces
 
@@ -37,7 +37,7 @@ export type Explanation = { key: "reluctant" | "bites" | "size-gate"; text: stri
 export function explain(result: MatchupResult, sel: Selection, red: Animal, blue: Animal): Explanation[];
 ```
 
-Testids: kept `text-outcome`, `text-explanation`, `text-your-call`, `text-climax`, `button-share`, `button-new`; new `text-kicker`, `text-announcer-verdict`, `text-plain-<key>`, `section-receipts`, `button-swap-<env|mode>`; removed `button-rematch`.
+Testids: kept `text-outcome`, `text-explanation`, `text-your-call`, `text-climax`, `button-share`, `button-new`; new `text-kicker`, `text-plain-<key>`, `section-receipts`, `button-swap-<env|mode>`; removed `button-rematch`.
 
 ## Review Focus
 

@@ -309,3 +309,7 @@ a:hover { color: var(--bronze-hi); }
 .receipts { border-top: 1px solid var(--stone-band); padding-top: 8px; }
 .receipts-summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; font-size: 18px; font-weight: 700; color: var(--bronze); }
 .receipts-summary:focus-visible { outline: 2px solid var(--bronze); outline-offset: 2px; }
+.receipts-summary::before { content: "\25B8"; margin-right: 10px; transition: transform .15s; }
+.receipts[open] > .receipts-summary::before { transform: rotate(90deg); }
+@media (prefers-reduced-motion: reduce) { .receipts-summary::before { transition: none; } }
+.receipts-summary::-webkit-details-marker { display: none; }
