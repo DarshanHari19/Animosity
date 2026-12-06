@@ -5,6 +5,7 @@ import {
   edgeSide, findFactor, formatBite, formatMass, isScored, LEVELS, signedFactor, sourceLinks, sourceNote, STYLE_LABEL, TERRAINS,
   type Selection, type Side,
 } from "@/lib/arena";
+import { biteGap, tierNum } from "@/lib/bite-gap";
 
 export type RowLabel = "Scored" | "Context" | "Not compared" | "Not modeled yet";
 const LABEL_CLASS: Record<RowLabel, string> = {
@@ -106,15 +107,12 @@ export function TaleOfTheTape({ sel, red, blue, result, onShowMath }: {
 
   const weightNote = !size ? "Not scored: this bout was settled before size was weighed."
     : `${size.reason} Scored${sizeDecides ? ", and it decides this bout" : ""}.`;
-  const unusable = [red, blue].filter((a) => a.bite_force_n === null || !(a.bite_force_n > 0));
-  const biteMissing = unusable.length > 0;
-  const tierNum = (a: Animal) => { const t = a.field_sources.bite_force_n?.tier as number | undefined; return t && TIER_LABEL[t] ? t : null; };
-  const unknownTier = [red, blue].filter((a) => tierNum(a) === null);
+  const gap = biteGap(red, blue);
   const biteNote = !bite ? "Not scored: this bout was settled before bite force was weighed."
     : isScored(bite) ? "Scored. Compares bites to bites, not bites against defenses."
-      : biteMissing ? "Not compared: one value is missing."
-        : unknownTier.length ? "Not compared: a source tier is unknown."
-          : tierNum(red) !== tierNum(blue) ? "Not compared: the values come from different source tiers."
+      : gap.kind === "missing" ? "Not compared: one value is missing."
+        : gap.kind === "unknown_tier" ? "Not compared: a source tier is unknown."
+          : gap.kind === "different_tier" ? "Not compared: the values come from different source tiers."
             : "Not compared: bite points are unknown or differ.";
   const rl = red.environments[sel.environment];
   const bl = blue.environments[sel.environment];
@@ -139,11 +137,11 @@ export function TaleOfTheTape({ sel, red, blue, result, onShowMath }: {
   const lighter = heavier === red.name ? blue.name : red.name;
   const tierOf = (a: Animal) => { const t = tierNum(a); return t ? `tier ${t} (${TIER_LABEL[t]})` : "an unknown tier"; };
   // Plain words from the displayed source metadata; the engine's own reason is shown alongside. No re-comparison.
-  const biteWhy = biteMissing
-    ? `${unusable.map((a) => a.name).join(" and ")} ${unusable.length > 1 ? "have" : "has"} no usable bite force value.`
-    : unknownTier.length
-      ? `${unknownTier.map((a) => a.name).join(" and ")} ${unknownTier.length > 1 ? "have" : "has"} no known source tier for bite force, so the tiers cannot be confirmed as matching.`
-      : tierNum(red) !== tierNum(blue)
+  const biteWhy = gap.kind === "missing"
+    ? `${gap.animals.map((a) => a.name).join(" and ")} ${gap.animals.length > 1 ? "have" : "has"} no usable bite force value.`
+    : gap.kind === "unknown_tier"
+      ? `${gap.animals.map((a) => a.name).join(" and ")} ${gap.animals.length > 1 ? "have" : "has"} no known source tier for bite force, so the tiers cannot be confirmed as matching.`
+      : gap.kind === "different_tier"
         ? `${red.name} is from ${tierOf(red)} and ${blue.name} is from ${tierOf(blue)}: different tiers, so the engine does not compare them.`
         : "The source metadata shown here does not explain it further.";
   const terrain = TERRAINS[sel.environment];
