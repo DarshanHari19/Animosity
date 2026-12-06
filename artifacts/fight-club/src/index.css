@@ -304,3 +304,8 @@ a:hover { color: var(--bronze-hi); }
   .vs-actions { flex-wrap: nowrap; width: 100%; gap: 10px; }
   .vs-ring, .vs-change { flex: 1 1 0; min-width: 0; min-height: 52px; padding: 0 6px; font-size: 14px; letter-spacing: 0; white-space: nowrap; }
 }
+
+/* Verdict receipts: one collapsed section under the judges card. */
+.receipts { border-top: 1px solid var(--stone-band); padding-top: 8px; }
+.receipts-summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; font-size: 18px; font-weight: 700; color: var(--bronze); }
+.receipts-summary:focus-visible { outline: 2px solid var(--bronze); outline-offset: 2px; }

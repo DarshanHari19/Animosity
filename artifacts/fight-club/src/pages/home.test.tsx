@@ -971,9 +971,12 @@ describe("Verdict", () => {
     await advance();
     expect(writeText).toHaveBeenCalledWith(expect.stringContaining("a=Hippopotamus&b=Lion&environment=land&mode=forced_fight"));
     expect(screen.getByTestId("status-share")).toHaveTextContent("Link copied.");
-    fireEvent.click(screen.getByRole("button", { name: "Rematch" }));
+    fireEvent.click(screen.getByRole("button", { name: "In shallows" }));
     await advance();
     expect(fightBodies()).toHaveLength(2);
+    expect(screen.getByTestId("stage-vs")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Ring the bell" }));
+    await advance();
     expect(screen.getByTestId("stage-bout")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Skip to the verdict" }));
     fireEvent.click(screen.getByRole("button", { name: "New matchup" }));
@@ -1066,9 +1069,11 @@ describe("Your call on the verdict", () => {
     expect(screen.getByTestId("text-outcome").textContent).toBe("Lion favored");
   });
 
-  it("starts the next bout without the old call after Rematch", async () => {
+  it("starts the next bout without the old call after Swap the floor", async () => {
     await ringWith({ kind: "favored", animal: "Hippopotamus" }, "a");
-    fireEvent.click(screen.getByRole("button", { name: "Rematch" }));
+    fireEvent.click(screen.getByRole("button", { name: "In shallows" }));
+    await advance();
+    fireEvent.click(screen.getByRole("button", { name: "Ring the bell" }));
     await advance(16500);
     expect(callLine()).not.toBeInTheDocument();
   });
@@ -1164,5 +1169,138 @@ describe("Figure scale", () => {
     expect(figure("red").dataset.scale).toBe("1.000");
     expect(figure("blue").dataset.scale).toBe(expected);
     expect(1 / Number(expected)).toBeCloseTo(1.99, 1);
+  });
+});
+
+describe("Verdict poster and receipts", () => {
+  const fought = (animal: string, factors: FightResponse["result"]["factors"]): FightResponse => {
+    const base = responseFixture({ kind: "favored", animal });
+    return { ...base, result: { ...base.result, deciding_factor: "fighting_ability", advantage_score: 1.4, factors } };
+  };
+  const sizeAndBite = [
+    { name: "Size", value: 1.4, reason: "Hippopotamus outweighs Lion about 7.9 to 1." },
+    { name: "Bite force", value: 0, reason: "Not compared: a value is missing, or the values come from different source tiers or different teeth." },
+  ];
+
+  async function toVerdictWith(list: Animal[], response: FightResponse, opts: { mode?: "realistic"; pair?: [string, string] } = {}) {
+    animalReply = async () => jsonResponse(list);
+    fightReply = async () => jsonResponse(response);
+    mountHome();
+    await advance();
+    selectAnimals(...(opts.pair ?? ["Hippopotamus", "Lion"] as [string, string]));
+    if (opts.mode) fireEvent.click(screen.getByTestId(`mode-${opts.mode}`));
+    fireEvent.click(startButton());
+    await advance();
+    fireEvent.click(screen.getByRole("button", { name: "Ring the bell" }));
+    await advance();
+    const skip = screen.queryByRole("button", { name: "Skip to the verdict" });
+    if (skip) fireEvent.click(skip);
+  }
+  const before = (a: Element, b: Element) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+
+  it("leads with the judges' card: kicker, headline, engine sentence, call, climax, then actions, then receipts", async () => {
+    const base = fought("Hippopotamus", sizeAndBite);
+    const climax = "The Hippopotamus drives forward and pins the Lion.";
+    const response: FightResponse = { ...base, beats: base.beats.map((b, i) => i === base.beats.length - 1
+      ? { ...b, animal: "Hippopotamus", text: climax } : { ...b, animal: i % 2 ? "Lion" : "Hippopotamus" }) };
+    animalReply = async () => jsonResponse(heavyAnimals());
+    fightReply = async () => jsonResponse(response);
+    mountHome();
+    await advance();
+    selectAnimals("Hippopotamus", "Lion");
+    fireEvent.click(startButton());
+    await advance();
+    fireEvent.click(screen.getByTestId("call-a"));
+    fireEvent.click(screen.getByRole("button", { name: "Ring the bell" }));
+    await advance();
+    fireEvent.click(screen.getByRole("button", { name: "Skip to the verdict" }));
+    const order = ["text-kicker", "text-outcome", "text-explanation", "text-your-call", "text-climax", "button-share", "button-swap-shallow_water", "button-new", "section-receipts"]
+      .map((id) => screen.getByTestId(id));
+    expect(order[0]).toHaveTextContent("THE JUDGES' CARD");
+    for (let i = 0; i < order.length - 1; i++) expect(before(order[i]!, order[i + 1]!), `${i}`).toBe(true);
+  });
+
+  it("shows the engine sentence verbatim with no explanation appended or merged", async () => {
+    const response = { ...fought("Hippopotamus", sizeAndBite), explanation: "Engine sentence, exactly as sent." };
+    await toVerdictWith(heavyAnimals(), response);
+    expect(screen.getByTestId("text-explanation").textContent).toBe("Engine sentence, exactly as sent.");
+    expect(screen.getByTestId("text-explanation")).not.toContainElement(screen.getByTestId("text-plain-bites"));
+  });
+
+  it("collapses the tape, the math and the sources into one closed receipts section", async () => {
+    await toVerdictWith(heavyAnimals(), fought("Hippopotamus", sizeAndBite));
+    const receipts = screen.getByTestId("section-receipts") as HTMLDetailsElement;
+    expect(receipts.tagName).toBe("DETAILS");
+    expect(receipts.open).toBe(false);
+    expect(within(receipts).getByText("The receipts")).toBeInTheDocument();
+    for (const id of ["section-tape", "button-toggle-math", "list-sources"]) expect(receipts).toContainElement(screen.getByTestId(id));
+    fireEvent.click(within(receipts).getByText("The receipts"));
+    expect(receipts.open).toBe(true);
+  });
+
+  it("explains a reluctant animal forced to fight in the wild, separately from the engine sentence", async () => {
+    const list = [
+      { ...heavyAnimals()[0]!, name: "Gorilla", temperament: "avoids", fighting_style: "bluff" },
+      { ...heavyAnimals()[1]!, name: "Komodo dragon", temperament: "aggressive" },
+    ] as Animal[];
+    const response = fought("Komodo dragon", [sizeAndBite[0]!]);
+    await toVerdictWith(list, response, { mode: "realistic", pair: ["Gorilla", "Komodo dragon"] });
+    expect(screen.getByTestId("text-plain-reluctant").textContent)
+      .toBe("The Gorilla usually avoids fights, but the Komodo dragon is aggressive, so it can't back off.");
+    expect(screen.getByTestId("text-explanation").textContent).not.toContain("back off");
+  });
+
+  it("explains bites that are shown but not compared", async () => {
+    const tiered = (a: Animal, tier: 1 | 2): Animal => ({ ...a, bite_force_n: 1000, bite_point: "canine", field_sources: { ...a.field_sources, bite_force_n: { tier, citation: "Fictional" } } });
+    const [h, l] = heavyAnimals();
+    await toVerdictWith([tiered(h!, 2), tiered(l!, 1)], fought("Hippopotamus", sizeAndBite));
+    expect(screen.getByTestId("text-plain-bites").textContent)
+      .toBe("Bites not compared: the two numbers come from different kinds of study.");
+  });
+
+  it("explains that a gate decided the bout before size was weighed", async () => {
+    const [h, l] = heavyAnimals();
+    const gatedList = [{ ...h!, environments: { land: "cannot", shallow_water: "cannot", deep_water: "cannot" } }, l!] as Animal[];
+    const base = responseFixture({ kind: "favored", animal: "Lion" });
+    await toVerdictWith(gatedList, { ...base, result: { ...base.result, factors: [] } });
+    expect(screen.getByTestId("text-plain-size-gate").textContent)
+      .toBe("Size wasn't weighed: the Hippopotamus can't fight on land, so the bout was settled first.");
+    expect(screen.queryByTestId("text-plain-reluctant")).not.toBeInTheDocument();
+  });
+
+  it("shows no plain explanation line when no case applies", async () => {
+    const scored = fought("Hippopotamus", [sizeAndBite[0]!, { name: "Bite force", value: 0.2, reason: "Hippopotamus: 1 N; Lion: 2 N." }]);
+    await toVerdictWith(heavyAnimals(), scored);
+    expect(document.querySelector("[data-testid^='text-plain-']")).toBeNull();
+  });
+
+  describe("Swap the floor", () => {
+    const swaps = () => [...document.querySelectorAll("[data-testid^='button-swap-']")].map((b) => b.textContent);
+
+    it("offers the other floors and the other rules, never Rematch or the current floor", async () => {
+      await toVerdictWith(heavyAnimals(), fought("Hippopotamus", sizeAndBite));
+      expect(swaps()).toEqual(["In shallows", "In deep water", "Switch to In the wild"]);
+      expect(screen.queryByRole("button", { name: "Rematch" })).not.toBeInTheDocument();
+    });
+
+    it("offers Switch to Arena from In the wild", async () => {
+      await toVerdictWith(heavyAnimals(), fought("Hippopotamus", sizeAndBite), { mode: "realistic" });
+      expect(swaps()).toEqual(["In shallows", "In deep water", "Switch to Arena"]);
+    });
+
+    it.each([
+      ["button-swap-shallow_water", { environment: "shallow_water", mode: "forced_fight" }],
+      ["button-swap-deep_water", { environment: "deep_water", mode: "forced_fight" }],
+      ["button-swap-mode", { environment: "land", mode: "realistic" }],
+    ])("%s starts a new bout for the same pair and goes to VS", async (testid, change) => {
+      await toVerdictWith(heavyAnimals(), fought("Hippopotamus", sizeAndBite));
+      fireEvent.click(screen.getByTestId(testid));
+      await advance();
+      expect(fightBodies()).toHaveLength(2);
+      expect(fightBodies()[1]).toEqual({ animalA: "Hippopotamus", animalB: "Lion", encounter: "face_off", ...change });
+      expect(screen.getByTestId("stage-vs")).toBeInTheDocument();
+      expect(new URLSearchParams(window.location.search).get("environment")).toBe(change.environment);
+      for (const id of ["a", "even", "b"]) expect(screen.getByTestId(`call-${id}`)).toHaveAttribute("aria-pressed", "false");
+    });
   });
 });

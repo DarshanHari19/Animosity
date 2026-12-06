@@ -175,7 +175,7 @@ export default function Home() {
     }
     if (stage === "verdict" && fight.response) {
       return wrap(<VerdictStage key={fight.id} sel={fight.sel} red={red} blue={blue} response={fight.response} call={fight.call}
-        onRematch={() => { start(fight.sel); go("bout", urlFor(fight.sel)); }} onNew={toPicker} />);
+        onSwap={(next) => { start(next); go("vs", urlFor(next)); }} onNew={toPicker} />);
     }
     return wrap(<BoutStage key={fight.id} sel={fight.sel} red={red} blue={blue} response={fight.response}
       error={fight.error} onRetry={() => start(fight.sel, fight.call)} reducedMotion={reducedMotion}
