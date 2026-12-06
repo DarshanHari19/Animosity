@@ -148,6 +148,11 @@ a:hover { color: var(--bronze-hi); }
 .slot-stats { display: flex; flex-wrap: wrap; gap: 2px 10px; font-size: 13px; color: var(--text-2); }
 @media (min-width: 640px) { .slot { padding: 14px 18px 16px; } .slot-label { font-size: 11px; letter-spacing: .14em; } .slot-clear { top: 8px; right: 8px; } .slot-name { font-size: 24px; } .slot-stats { font-size: 15px; } }
 .suggest { align-self: flex-start; min-height: 44px; font-size: 15px; padding: 0 18px; }
+.daily-card { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 16px; padding: 14px 16px; border-color: var(--bronze); }
+.daily-card-text { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1 1 220px; }
+.daily-card-names { font-size: clamp(20px, 5.5vw, 26px); font-weight: 700; line-height: 1.15; overflow-wrap: anywhere; }
+.daily-card-btn { min-height: 48px; flex: 0 0 auto; }
+@media (max-width: 480px) { .daily-card-btn { width: 100%; } }
 
 .tile-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 8px; }
 @media (min-width: 640px) { .tile-grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; } }

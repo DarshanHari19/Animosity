@@ -109,7 +109,7 @@ export default function Home() {
    * Opens a daily on the VS screen (never the bout or verdict) and prefetches its fight like any bout.
    * Today's already-recorded call comes back locked. Returns false if the roster lacks the day's animals.
    */
-  const enterDaily = useCallback((roster: Animal[], route: { n: number | null }): boolean => {
+  const enterDaily = useCallback((roster: Animal[], route: { n: number | null }, replace = true): boolean => {
     const now = new Date();
     const today = dailyIndex(now);
     const n = route.n ?? today;
@@ -120,7 +120,7 @@ export default function Home() {
     const record = n === today ? readDaily().calls[String(n)] : undefined;
     setSelState(snapshot);
     start(snapshot, record?.call ?? null, { n, locked: !!record });
-    go("vs", dailyPath(n, BASE), true);
+    go("vs", dailyPath(n, BASE), replace);
     return true;
   }, [start, go]);
 
@@ -246,7 +246,7 @@ export default function Home() {
     <main className={reducedMotion ? "reduced-motion" : undefined}>
       <PickerStage list={list} loading={animals.isLoading}
         error={animals.isError ? errorMessage(animals.error) : null} onRetry={() => animals.refetch()}
-        sel={sel} setSel={setSel} onStart={onStart} />
+        sel={sel} setSel={setSel} onStart={onStart} onDaily={() => enterDaily(list, { n: null }, false)} />
     </main>
   );
 }

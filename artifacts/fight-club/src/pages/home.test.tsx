@@ -7,6 +7,14 @@ import { figureSize } from "@/components/arena/animal-figure";
 import { slug } from "@/components/arena/fighter-card";
 import { animals, deferred, jsonResponse, responseFixture } from "../test/fixtures";
 
+// Keep these picker and bout tests independent of the real clock and the real daily schedule: a daily
+// whose animals aren't in the fixture roster never shows the Today's bout card. Daily behavior is
+// covered in home.daily.test.tsx and home.picker-daily.test.tsx.
+vi.mock("@/content/daily", () => ({
+  DAILY_EPOCH: "2026-12-15",
+  DAILY_BOUTS: [{ a: "Fixture only A", b: "Fixture only B", environment: "land", mode: "forced_fight" }],
+}));
+
 // Exercise the real generated hooks and JSON transport, but forbid live requests.
 let fetchMock: ReturnType<typeof vi.fn<typeof fetch>>;
 let animalReply: () => Promise<Response>;
