@@ -1,6 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { applyTilePick, SUGGESTED_MATCHUP, cubeRootScale, edgeSide, readFact, readSelectionFromUrl, selectionSearch, signed, signedFactor, skipsBout } from "./arena";
+import { applyTilePick, callLabel, scoreCall, SUGGESTED_MATCHUP, cubeRootScale, edgeSide, readFact, readSelectionFromUrl, selectionSearch, signed, signedFactor, skipsBout } from "./arena";
 import { AnimalFigure, bodyTypeFor } from "@/components/arena/animal-figure";
 import { responseFixture } from "@/test/fixtures";
 
@@ -91,5 +91,45 @@ describe("applyTilePick", () => {
   });
   it("suggests Hippopotamus vs Lion on land", () => {
     expect(SUGGESTED_MATCHUP).toEqual({ a: "Hippopotamus", b: "Lion", environment: "land" });
+  });
+});
+
+describe("scoreCall and callLabel", () => {
+  const sel = { a: "Lion", b: "Hippopotamus", environment: "land", mode: "forced_fight" } as const;
+  const favored = (animal: string) => ({ kind: "favored", animal }) as const;
+  const even = { kind: "even" } as const;
+  it("scores an animal call right only when the engine favors that animal", () => {
+    expect(scoreCall("a", favored("Lion"), sel)).toBe("right");
+    expect(scoreCall("b", favored("Lion"), sel)).toBe("wrong");
+    expect(scoreCall("b", favored("Hippopotamus"), sel)).toBe("right");
+    expect(scoreCall("a", favored("Hippopotamus"), sel)).toBe("wrong");
+  });
+  it("scores Too close to call right only on an even outcome", () => {
+    expect(scoreCall("even", even, sel)).toBe("right");
+    expect(scoreCall("even", favored("Lion"), sel)).toBe("wrong");
+    expect(scoreCall("a", even, sel)).toBe("wrong");
+    expect(scoreCall("b", even, sel)).toBe("wrong");
+  });
+  it("returns null when no call was made", () => {
+    expect(scoreCall(null, favored("Lion"), sel)).toBeNull();
+    expect(scoreCall(null, { kind: "no_contest" } as never, sel)).toBeNull();
+  });
+  it("leaves gated outcomes unscored for every call", () => {
+    for (const call of ["a", "b", "even"] as const) {
+      expect(scoreCall(call, { kind: "no_contest" } as never, sel)).toBe("unscored");
+      expect(scoreCall(call, { kind: "indeterminate" } as never, sel)).toBe("unscored");
+      expect(scoreCall(call, { kind: "no_engagement", animals: ["Lion"] } as never, sel)).toBe("unscored");
+    }
+  });
+  it("names the corner's animal in a mirror match", () => {
+    const mirror = { ...sel, a: "Lion", b: "Lion" };
+    expect(scoreCall("a", favored("Lion"), mirror)).toBe("right");
+    expect(scoreCall("b", favored("Lion"), mirror)).toBe("right");
+    expect(scoreCall("even", favored("Lion"), mirror)).toBe("wrong");
+  });
+  it("labels calls", () => {
+    expect(callLabel("a", sel)).toBe("Lion");
+    expect(callLabel("b", sel)).toBe("Hippopotamus");
+    expect(callLabel("even", sel)).toBe("Too close to call");
   });
 });

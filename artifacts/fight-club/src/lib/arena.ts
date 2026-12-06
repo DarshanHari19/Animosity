@@ -22,6 +22,25 @@ export function applyTilePick(sel: Selection, active: Corner, name: string): { p
   return { patch: { [active]: name }, nextActive: sel[other] === "" ? other : active };
 }
 
+/** The VS-screen call: a corner, or "even" for Too close to call. */
+export type Call = Corner | "even";
+
+export function callLabel(call: Call, sel: Selection): string {
+  return call === "even" ? "Too close to call" : call === "a" ? sel.a : sel.b;
+}
+
+/**
+ * Scores a call against the engine's outcome without re-deriving it. A corner call is right when
+ * the engine favors that corner's animal; "even" is right only on an even outcome; gated outcomes
+ * carry no fight, so they stay unscored; no call scores null.
+ */
+export function scoreCall(call: Call | null, outcome: MatchupResult["outcome"], sel: Selection): "right" | "wrong" | "unscored" | null {
+  if (call === null) return null;
+  if (outcome.kind === "no_contest" || outcome.kind === "indeterminate" || outcome.kind === "no_engagement") return "unscored";
+  if (call === "even") return outcome.kind === "even" ? "right" : "wrong";
+  return outcome.kind === "favored" && outcome.animal === callLabel(call, sel) ? "right" : "wrong";
+}
+
 /** One-tap starter for an empty picker. Names must match the roster; the picker hides it otherwise. */
 export const SUGGESTED_MATCHUP: { a: string; b: string; environment: Env } = {
   a: "Hippopotamus", b: "Lion", environment: "land",
