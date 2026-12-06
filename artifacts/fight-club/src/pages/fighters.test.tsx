@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Router } from "wouter";
@@ -47,6 +47,13 @@ describe("Fighters page", () => {
     expect(await screen.findByTestId("list-trait-sources")).toHaveTextContent("Lion weight (tier 1)");
     expect(document.title).toBe(FIGHTERS_TITLE);
     expect(screen.getByTestId("link-back-picker")).toHaveAttribute("href", "/app/");
+  });
+
+  it("shows a card for every loaded animal above the sources", async () => {
+    mountFighters();
+    const cards = await screen.findByTestId("list-fighter-cards");
+    expect(within(cards).getAllByTestId(/^card-fighter-/)).toHaveLength(loaded.length);
+    expect(cards.compareDocumentPosition(screen.getByTestId("list-trait-sources")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("shows loading, then an error with a retry that refetches", async () => {

@@ -2,6 +2,8 @@ import { useEffect } from "react";
 import { Link } from "wouter";
 import { useGetAnimals, getGetAnimalsQueryKey } from "@workspace/api-client-react";
 import { ArcadeBand } from "@/components/arena/arcade-band";
+import { FighterCard } from "@/components/arena/fighter-card";
+import { FIGHTER_CONTENT } from "@/content/fighters";
 import { TraitSources } from "@/components/trait-sources";
 import { setMeta } from "@/lib/page-meta";
 
@@ -57,7 +59,12 @@ export default function Fighters() {
           <span>Could not load the fighters.</span>
           <button type="button" className="btn btn-ghost" style={{ minHeight: 44 }} onClick={() => { void animals.refetch(); }} data-testid="button-retry-fighters">Retry</button>
         </div>}
-        {!loading && !failed && <TraitSources list={list} />}
+        {!loading && !failed && <>
+          <div data-testid="list-fighter-cards" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 280px), 1fr))", gap: 16 }}>
+            {list.map((animal) => <FighterCard key={animal.name} animal={animal} content={FIGHTER_CONTENT[animal.name]} />)}
+          </div>
+          <TraitSources list={list} />
+        </>}
       </div>
     </div>
   );

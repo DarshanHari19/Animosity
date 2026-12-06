@@ -183,6 +183,10 @@ try {
         await page.goto(base + "/how-it-works", { waitUntil: "domcontentloaded" });
         await page.getByTestId("text-how-title").waitFor({ timeout: 20_000 });
         await shoot(page, "how-it-works", vp);
+
+        await page.goto(base + "/fighters", { waitUntil: "domcontentloaded" });
+        await page.getByTestId("list-fighter-cards").waitFor({ timeout: 20_000 });
+        await shoot(page, "fighters", vp);
       } catch (err) {
         failures.push(`${vp[0]}x${vp[1]}: ${err.message.split("\n")[0]}`);
       } finally {
