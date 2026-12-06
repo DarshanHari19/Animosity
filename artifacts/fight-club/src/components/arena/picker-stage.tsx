@@ -63,7 +63,7 @@ export function PickerStage({ list, loading, error, onRetry, sel, setSel, onStar
         </header>
 
         <section aria-labelledby="fighters" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-          <h1 id="fighters" className="display" style={{ margin: 0, fontSize: 28, fontWeight: 700 }}>Choose your fighters</h1>
+          <h1 id="fighters" className="display" style={{ margin: 0, fontSize: "clamp(22px, 6vw, 28px)", fontWeight: 700 }}>Choose your fighters</h1>
           {loading && <div data-testid="status-animals-loading" aria-busy="true" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
             <span className="sr-only-x">Loading animals...</span>
             <div className="skeleton" style={{ height: 96 }} />

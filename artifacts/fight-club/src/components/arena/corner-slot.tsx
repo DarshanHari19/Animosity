@@ -15,7 +15,7 @@ export function CornerSlot({ side, animal, active, disabled, environment, onActi
         <button type="button" className="slot-main" aria-pressed={active} disabled={disabled}
           onClick={onActivate} data-testid={`slot-${side}`}>
           <span className={`slot-label ${color}`}><span aria-hidden="true" className={`dot dot-${color}`} />{label}</span>
-          <span className={`slot-name display${animal ? "" : " slot-empty"}`} data-testid={`slot-name-${side}`}>
+          <span className={`slot-name${animal ? "" : " slot-empty"}`} data-testid={`slot-name-${side}`}>
             {animal ? animal.name : "Choose a fighter"}
           </span>
         </button>
