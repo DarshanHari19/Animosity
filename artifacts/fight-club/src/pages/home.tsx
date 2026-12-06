@@ -8,7 +8,7 @@ import { VerdictStage } from "@/components/arena/verdict-stage";
 import { useReducedMotion } from "@/hooks/use-reduced-motion";
 import { usePageMetadata } from "@/hooks/use-page-metadata";
 import { fightTitle, SITE_TITLE } from "@/lib/site-metadata";
-import { readSelectionFromUrl, selectionSearch, skipsBout, type Selection, type Stage } from "@/lib/arena";
+import { readSelectionFromUrl, selectionSearch, skipsBout, type Call, type Selection, type Stage } from "@/lib/arena";
 
 function errorMessage(err: unknown): string {
   const e = err as { data?: { error?: string; code?: string }; message?: string } | null;
@@ -20,6 +20,8 @@ function errorMessage(err: unknown): string {
 type FightState = {
   id: number; sel: Selection; status: "pending" | "done" | "error";
   response: FightResponse | null; error: string | null;
+  /** The player's VS-screen call, held for the verdict. A new bout starts without one. */
+  call: Call | null;
 };
 type HistoryState = { animosityStage: Stage; prev?: Stage };
 
@@ -65,9 +67,10 @@ export default function Home() {
     setStage(next);
   }, []);
 
-  const start = useCallback((snapshot: Selection) => {
+  /** A new bout starts without a call; Try again passes the same bout's call back in. */
+  const start = useCallback((snapshot: Selection, call: Call | null = null) => {
     const id = ++requestId.current;
-    setFight({ id, sel: snapshot, status: "pending", response: null, error: null });
+    setFight({ id, sel: snapshot, status: "pending", response: null, error: null, call });
     mutateRef.current({ data: {
       animalA: snapshot.a, animalB: snapshot.b, environment: snapshot.environment,
       mode: snapshot.mode, encounter: "face_off",
@@ -163,18 +166,19 @@ export default function Home() {
   if (stage !== "picker" && fight && red && blue) {
     const wrap = (node: ReactElement) => <main className={reducedMotion ? "reduced-motion" : undefined}>{node}</main>;
     if (stage === "vs") {
-      return wrap(<VsStage sel={fight.sel} red={red} blue={blue} onChange={onChangeFighters} onRing={() => {
+      return wrap(<VsStage sel={fight.sel} red={red} blue={blue} call={fight.call}
+        onCall={(call) => setFight((f) => (f ? { ...f, call } : f))} onChange={onChangeFighters} onRing={() => {
         const f = fightRef.current;
         if (f?.status === "done" && f.response && skipsBout(f.response)) go("verdict", urlFor(f.sel));
         else go("bout", urlFor(fight.sel));
       }} />);
     }
     if (stage === "verdict" && fight.response) {
-      return wrap(<VerdictStage key={fight.id} sel={fight.sel} red={red} blue={blue} response={fight.response}
+      return wrap(<VerdictStage key={fight.id} sel={fight.sel} red={red} blue={blue} response={fight.response} call={fight.call}
         onRematch={() => { start(fight.sel); go("bout", urlFor(fight.sel)); }} onNew={toPicker} />);
     }
     return wrap(<BoutStage key={fight.id} sel={fight.sel} red={red} blue={blue} response={fight.response}
-      error={fight.error} onRetry={() => start(fight.sel)} reducedMotion={reducedMotion}
+      error={fight.error} onRetry={() => start(fight.sel, fight.call)} reducedMotion={reducedMotion}
       onVerdict={() => go("verdict", urlFor(fight.sel))} />);
   }
 
