@@ -7,7 +7,7 @@ Design (the why and every decision): `docs/superpowers/specs/2026-12-06-arena-sh
 ## How to use this plan
 
 - One phase per session. Start the session by pointing Claude Code at this file, the design and the vault note.
-- The first step of each phase is a detailed task plan in `docs/superpowers/plans/` (writing-plans skill), written against the code as it is then. Phase 1's is already written. Later phases are planned when they start, because earlier phases move the files they touch.
+- The first step of each phase is a detailed task plan in `docs/superpowers/plans/`, written against the code as it is then. Phase 1's is already written. Later phases are planned when they start, because earlier phases move the files they touch.
 - Build test-first (CLAUDE.md rule 7): failing test, see it fail, minimum code, see it pass, refactor.
 - Tier per CLAUDE.md: **normal** = Builder in a worktree, then Reviewer. **High stakes** = Builder, Reviewer and a Second Reviewer who does not see the first review.
 - UI phases end with `pnpm screenshots` checked at phone and desktop widths.

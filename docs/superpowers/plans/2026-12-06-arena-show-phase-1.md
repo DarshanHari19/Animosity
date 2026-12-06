@@ -1,6 +1,6 @@
 # Arena Show Phase 1: Foundations Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** Work task by task, test-first (CLAUDE.md rule 7): failing test, see it fail, minimum code, see it pass, refactor. Don't invoke superpowers skills. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Add a voice guide, sourced fighter-card content for the 12 animals, a FighterCard component, and a `/fighters` page that takes over the citation list from the picker.
 
