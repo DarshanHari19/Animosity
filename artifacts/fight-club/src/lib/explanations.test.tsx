@@ -67,7 +67,7 @@ describe("reluctant animal forced to fight", () => {
 describe("bites shown but not compared", () => {
   it("explains different source tiers in plain words", () => {
     const lines = explain(result(), sel(), animal("A", {}, 2), animal("B", {}, 1)).filter((e) => e.key === "bites");
-    expect(lines.map((l) => l.text)).toEqual(["Bites not compared: the two numbers come from different kinds of study."]);
+    expect(lines.map((l) => l.text)).toEqual(["Bites not compared: the two numbers come from different source tiers."]);
   });
 
   it("explains a missing value, naming the animal", () => {

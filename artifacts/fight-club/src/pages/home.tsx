@@ -112,7 +112,11 @@ export default function Home() {
   useEffect(() => {
     const onPop = (e: PopStateEvent) => {
       const next = (e.state as HistoryState | null)?.animosityStage ?? "picker";
-      if (next === "picker" || !fightRef.current) {
+      // A history entry whose URL names a different bout than the one held (after Swap the floor) has no bout to show.
+      const held = fightRef.current;
+      const p = readSelectionFromUrl(window.location.search);
+      const stale = !!held && (p.a !== held.sel.a || p.b !== held.sel.b || p.environment !== held.sel.environment || p.mode !== held.sel.mode);
+      if (next === "picker" || !held || stale) {
         resetToPicker();
         const data = animals.data;
         if (data) setSelState(validSelection(data, window.location.search).sel);

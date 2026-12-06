@@ -12,6 +12,7 @@ const roster = traits as unknown as EngineAnimal[];
 describe("explanations never contradict the engine (every ordered pair, floor and mode)", () => {
   const seen = { reluctant: 0, bites: 0, "size-gate": 0 };
   let runs = 0;
+  const seenGaps = new Set<string>();
 
   it("holds for every ordered pair on every floor in both modes", () => {
     for (const a of roster) for (const b of roster) for (const environment of ENVIRONMENTS) for (const mode of MODES) {
@@ -48,6 +49,20 @@ describe("explanations never contradict the engine (every ordered pair, floor an
       const bite = findFactor(result, "Bite force");
       expect(keys.includes("bites"), where).toBe(!!bite && !isScored(bite));
 
+      // (b) the gap kind matches the roster data, derived here independently of the helper.
+      if (bite && !isScored(bite)) {
+        const text = lines.find((l) => l.key === "bites")!.text;
+        const tierOf = (x: EngineAnimal) => x.field_sources.bite_force_n?.tier ?? null;
+        const missing = [a, b].filter((x) => x.bite_force_n === null || !(x.bite_force_n > 0)).map((x) => x.name);
+        const unknown = [a, b].filter((x) => ![1, 2, 3].includes(tierOf(x) as number)).map((x) => x.name);
+        const expected = missing.length ? `there is no usable bite force value for ${missing.join(" and ")}`
+          : unknown.length ? `the study type behind ${unknown.join(" and ")}'s number isn't known`
+            : tierOf(a) !== tierOf(b) ? "the two numbers come from different source tiers"
+              : "the numbers were measured at different teeth, or the tooth is unknown";
+        expect(text, where).toBe(`Bites not compared: ${expected}.`);
+        seenGaps.add(missing.length ? "missing" : unknown.length ? "unknown" : tierOf(a) !== tierOf(b) ? "different" : "other");
+      }
+
       // Explanations never restate or alter the outcome.
       for (const l of lines) expect(l.text, where).not.toMatch(/favored|wins|loses|winner|\d|%/i);
     }
@@ -57,6 +72,9 @@ describe("explanations never contradict the engine (every ordered pair, floor an
     expect(runs).toBe(roster.length ** 2 * ENVIRONMENTS.length * MODES.length);
     expect(seen.reluctant).toBeGreaterThan(0);
     expect(seen.bites).toBeGreaterThan(0);
+    // The real roster exercises missing and different-tier gaps; the other kinds are covered by unit tests.
+    expect(seenGaps.has("missing")).toBe(true);
+    expect(seenGaps.has("different")).toBe(true);
     expect(seen["size-gate"]).toBeGreaterThan(0);
   });
 });

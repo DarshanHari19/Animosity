@@ -1255,7 +1255,7 @@ describe("Verdict poster and receipts", () => {
     const [h, l] = heavyAnimals();
     await toVerdictWith([tiered(h!, 2), tiered(l!, 1)], fought("Hippopotamus", sizeAndBite));
     expect(screen.getByTestId("text-plain-bites").textContent)
-      .toBe("Bites not compared: the two numbers come from different kinds of study.");
+      .toBe("Bites not compared: the two numbers come from different source tiers.");
   });
 
   it("explains that a gate decided the bout before size was weighed", async () => {
@@ -1286,6 +1286,23 @@ describe("Verdict poster and receipts", () => {
     it("offers Switch to Arena from In the wild", async () => {
       await toVerdictWith(heavyAnimals(), fought("Hippopotamus", sizeAndBite), { mode: "realistic" });
       expect(swaps()).toEqual(["In shallows", "In deep water", "Switch to Arena"]);
+    });
+
+    it("keeps the URL and the shown bout consistent on Back and Forward after a swap", async () => {
+      await toVerdictWith(heavyAnimals(), fought("Hippopotamus", sizeAndBite));
+      fireEvent.click(screen.getByTestId("button-swap-shallow_water"));
+      await advance();
+      expect(screen.getByTestId("stage-vs")).toBeInTheDocument();
+      await goBack();
+      const env = () => new URLSearchParams(window.location.search).get("environment");
+      expect(env()).toBe("land");
+      expect(screen.queryByTestId("stage-vs")).not.toBeInTheDocument();
+      expect(screen.getByTestId("button-terrain-land")).toHaveAttribute("aria-pressed", "true");
+      window.history.forward();
+      await advance(1);
+      await advance(1);
+      expect(env()).toBe("shallow_water");
+      expect(screen.getByTestId("button-terrain-shallow_water")).toHaveAttribute("aria-pressed", "true");
     });
 
     it.each([

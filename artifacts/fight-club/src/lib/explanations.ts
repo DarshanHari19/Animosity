@@ -35,7 +35,7 @@ export function explain(result: MatchupResult, sel: Selection, red: Animal, blue
     const gap = biteGap(red, blue);
     const why = gap.kind === "missing" ? `there is no usable bite force value for ${names(gap.animals)}`
       : gap.kind === "unknown_tier" ? `the study type behind ${names(gap.animals)}'s number isn't known`
-        : gap.kind === "different_tier" ? "the two numbers come from different kinds of study"
+        : gap.kind === "different_tier" ? "the two numbers come from different source tiers"
           : "the numbers were measured at different teeth, or the tooth is unknown";
     lines.push({ key: "bites", text: `Bites not compared: ${why}.` });
   }
