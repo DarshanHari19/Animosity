@@ -33,3 +33,26 @@ export function boutForIndex(n: number): DailyBout {
   const i = Number.isFinite(n) ? Math.max(0, Math.floor(n)) : 0;
   return DAILY_BOUTS[i % len]!;
 }
+
+const trimBase = (base: string) => base.replace(/\/$/, "");
+
+/** `/daily/<n>` under the app's base path. */
+export function dailyPath(n: number, base: string): string {
+  return `${trimBase(base)}/daily/${n}`;
+}
+
+/** Whether a pathname is a daily route, and the day it names: a number, or null when `/daily` or invalid. */
+export function parseDailyPath(pathname: string, base: string): { n: number | null } | null {
+  const b = trimBase(base);
+  if (!pathname.startsWith(b)) return null;
+  const m = /^\/daily(?:\/([^/]*))?\/?$/.exec(pathname.slice(b.length));
+  if (!m) return null;
+  const seg = m[1] ?? "";
+  const n = /^\d+$/.test(seg) && Number.isSafeInteger(Number(seg)) ? Number(seg) : null;
+  return { n };
+}
+
+/** The spoiler-free link for a daily: the visitor still has to call or skip before the verdict. */
+export function dailyShareUrl(n: number, origin: string, base: string): string {
+  return new URL(dailyPath(n, base), origin).href;
+}

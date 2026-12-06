@@ -8,7 +8,9 @@ import { VerdictStage } from "@/components/arena/verdict-stage";
 import { useReducedMotion } from "@/hooks/use-reduced-motion";
 import { usePageMetadata } from "@/hooks/use-page-metadata";
 import { fightTitle, SITE_TITLE } from "@/lib/site-metadata";
-import { readSelectionFromUrl, selectionSearch, skipsBout, type Call, type Selection, type Stage } from "@/lib/arena";
+import { readSelectionFromUrl, scoreCall, selectionSearch, skipsBout, type Call, type Selection, type Stage } from "@/lib/arena";
+import { boutForIndex, dailyIndex, dailyPath, localDateString, parseDailyPath } from "@/lib/daily";
+import { dailyStats, readDaily, recordDailyCall } from "@/lib/daily-storage";
 
 function errorMessage(err: unknown): string {
   const e = err as { data?: { error?: string; code?: string }; message?: string } | null;
@@ -22,11 +24,20 @@ type FightState = {
   response: FightResponse | null; error: string | null;
   /** The player's VS-screen call, held for the verdict. A new bout starts without one. */
   call: Call | null;
+  /** Set for a daily bout: its day number and whether today's call was already locked in on this device. */
+  daily: { n: number; locked: boolean } | null;
 };
 type HistoryState = { animosityStage: Stage; prev?: Stage };
 
 const DEFAULT_SEL: Selection = { a: "", b: "", environment: "land", mode: "forced_fight" };
-const urlFor = (sel: Partial<Selection>) => `${window.location.pathname}${selectionSearch(sel)}`;
+const BASE = import.meta.env.BASE_URL;
+/** A normal bout's URL. Leaving a daily goes back to the app's home path, so a reload never replays the daily. */
+const urlFor = (sel: Partial<Selection>) => {
+  const path = parseDailyPath(window.location.pathname, BASE) ? BASE : window.location.pathname;
+  return `${path}${selectionSearch(sel)}`;
+};
+/** The URL a held bout lives at: a daily keeps its own number and no query. */
+const fightUrl = (f: Pick<FightState, "sel" | "daily">) => (f.daily ? dailyPath(f.daily.n, BASE) : urlFor(f.sel));
 
 function validSelection(list: Animal[], search: string): { sel: Selection; complete: boolean } {
   const p = readSelectionFromUrl(search);
@@ -44,7 +55,10 @@ export default function Home() {
   const animals = useGetAnimals({ query: { queryKey: getGetAnimalsQueryKey() } });
   const createFight = useCreateFight();
   const reducedMotion = useReducedMotion();
-  const [sel, setSelState] = useState<Selection>(() => ({ ...DEFAULT_SEL, ...readSelectionFromUrl(window.location.search) }));
+  // Whether this visit opened a daily is read once from the URL; the same component serves "/" and "/daily/<n>".
+  const [dailyRoute] = useState(() => parseDailyPath(window.location.pathname, BASE));
+  const [sel, setSelState] = useState<Selection>(() => (dailyRoute ? DEFAULT_SEL : { ...DEFAULT_SEL, ...readSelectionFromUrl(window.location.search) }));
+  const [dailySummary, setDailySummary] = useState<{ streak: number; right: number } | null>(null);
   const [stage, setStage] = useState<Stage>("picker");
   const [fight, setFight] = useState<FightState | null>(null);
   const requestId = useRef(0);
@@ -67,10 +81,10 @@ export default function Home() {
     setStage(next);
   }, []);
 
-  /** A new bout starts without a call; Try again passes the same bout's call back in. */
-  const start = useCallback((snapshot: Selection, call: Call | null = null) => {
+  /** A new bout starts without a call; Try again passes the same bout's call and daily back in. */
+  const start = useCallback((snapshot: Selection, call: Call | null = null, daily: FightState["daily"] = null) => {
     const id = ++requestId.current;
-    setFight({ id, sel: snapshot, status: "pending", response: null, error: null, call });
+    setFight({ id, sel: snapshot, status: "pending", response: null, error: null, call, daily });
     mutateRef.current({ data: {
       animalA: snapshot.a, animalB: snapshot.b, environment: snapshot.environment,
       mode: snapshot.mode, encounter: "face_off",
@@ -91,6 +105,25 @@ export default function Home() {
     setFight(null);
   }, []);
 
+  /**
+   * Opens a daily on the VS screen (never the bout or verdict) and prefetches its fight like any bout.
+   * Today's already-recorded call comes back locked. Returns false if the roster lacks the day's animals.
+   */
+  const enterDaily = useCallback((roster: Animal[], route: { n: number | null }): boolean => {
+    const now = new Date();
+    const today = dailyIndex(now);
+    const n = route.n ?? today;
+    const bout = boutForIndex(n);
+    const names = new Set(roster.map((x) => x.name));
+    if (!names.has(bout.a) || !names.has(bout.b)) return false;
+    const snapshot: Selection = { a: bout.a, b: bout.b, environment: bout.environment, mode: bout.mode };
+    const record = n === today ? readDaily().calls[String(n)] : undefined;
+    setSelState(snapshot);
+    start(snapshot, record?.call ?? null, { n, locked: !!record });
+    go("vs", dailyPath(n, BASE), true);
+    return true;
+  }, [start, go]);
+
   // Late responses after unmount are ignored.
   useEffect(() => () => { requestId.current += 1; }, []);
 
@@ -99,6 +132,7 @@ export default function Home() {
   useEffect(() => {
     if (autoChecked.current || !animals.isSuccess || !animals.data) return;
     autoChecked.current = true;
+    if (dailyRoute && enterDaily(animals.data, dailyRoute)) return;
     const { sel: valid, complete } = validSelection(animals.data, window.location.search);
     setSelState(valid);
     window.history.replaceState({ animosityStage: "picker" } satisfies HistoryState, "", urlFor(valid));
@@ -106,7 +140,7 @@ export default function Home() {
       start(valid);
       go("bout", urlFor(valid));
     }
-  }, [animals.isSuccess, animals.data, start, go]);
+  }, [animals.isSuccess, animals.data, start, go, dailyRoute, enterDaily]);
 
   // Browser Back/Forward moves between stages.
   useEffect(() => {
@@ -114,8 +148,12 @@ export default function Home() {
       const next = (e.state as HistoryState | null)?.animosityStage ?? "picker";
       // A history entry whose URL names a different bout than the one held (after Swap the floor) has no bout to show.
       const held = fightRef.current;
+      // Landing on a daily URL that isn't the daily held re-enters that daily on its VS screen.
+      const route = parseDailyPath(window.location.pathname, BASE);
+      if (route && animals.data && (route.n ?? dailyIndex(new Date())) !== held?.daily?.n && enterDaily(animals.data, route)) return;
       const p = readSelectionFromUrl(window.location.search);
-      const stale = !!held && (p.a !== held.sel.a || p.b !== held.sel.b || p.environment !== held.sel.environment || p.mode !== held.sel.mode);
+      const stale = !!held && (held.daily ? !route
+        : p.a !== held.sel.a || p.b !== held.sel.b || p.environment !== held.sel.environment || p.mode !== held.sel.mode);
       if (next === "picker" || !held || stale) {
         resetToPicker();
         const data = animals.data;
@@ -130,14 +168,30 @@ export default function Home() {
     };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
-  }, [animals.data, resetToPicker]);
+  }, [animals.data, resetToPicker, enterDaily]);
 
   // Gated outcomes have no bout to watch.
   useEffect(() => {
     if (stage === "bout" && fight?.status === "done" && fight.response && skipsBout(fight.response)) {
-      go("verdict", urlFor(fight.sel), true);
+      go("verdict", fightUrl(fight), true);
     }
   }, [stage, fight, go]);
+
+  // A daily verdict records today's call (the first call of the day is locked) and reads the streak back.
+  useEffect(() => {
+    if (stage !== "verdict" || !fight?.daily || !fight.response) return;
+    const now = new Date();
+    if (fight.call !== null && dailyIndex(now) === fight.daily.n) {
+      const score = scoreCall(fight.call, fight.response.result.outcome, fight.sel);
+      if (score === "right" || score === "wrong") {
+        const kept = recordDailyCall(fight.daily.n, { call: fight.call, result: score, date: localDateString(now) }).calls[String(fight.daily.n)];
+        // Another tab may have locked a different call first; the verdict shows the one on record.
+        if (kept && kept.call !== fight.call) setFight((f) => (f && f.id === fight.id ? { ...f, call: kept.call } : f));
+      }
+    }
+    const { streak, right } = dailyStats(readDaily(), now);
+    setDailySummary({ streak, right });
+  }, [stage, fight]);
 
   useEffect(() => { document.documentElement.scrollTop = 0; }, [stage]);
 
@@ -171,19 +225,21 @@ export default function Home() {
     const wrap = (node: ReactElement) => <main className={reducedMotion ? "reduced-motion" : undefined}>{node}</main>;
     if (stage === "vs") {
       return wrap(<VsStage sel={fight.sel} red={red} blue={blue} call={fight.call}
+        daily={fight.daily ? { today: dailyIndex(new Date()) === fight.daily.n, blurb: boutForIndex(fight.daily.n).blurb, locked: fight.daily.locked } : null}
         onCall={(call) => setFight((f) => (f ? { ...f, call } : f))} onChange={onChangeFighters} onRing={() => {
         const f = fightRef.current;
-        if (f?.status === "done" && f.response && skipsBout(f.response)) go("verdict", urlFor(f.sel));
-        else go("bout", urlFor(fight.sel));
+        if (f?.status === "done" && f.response && skipsBout(f.response)) go("verdict", fightUrl(f));
+        else go("bout", fightUrl(fight));
       }} />);
     }
     if (stage === "verdict" && fight.response) {
       return wrap(<VerdictStage key={fight.id} sel={fight.sel} red={red} blue={blue} response={fight.response} call={fight.call}
+        daily={fight.daily} streak={fight.daily ? dailySummary : null}
         onSwap={(next) => { start(next); go("vs", urlFor(next)); }} onNew={toPicker} />);
     }
     return wrap(<BoutStage key={fight.id} sel={fight.sel} red={red} blue={blue} response={fight.response}
-      error={fight.error} onRetry={() => start(fight.sel, fight.call)} reducedMotion={reducedMotion}
-      onVerdict={() => go("verdict", urlFor(fight.sel))} />);
+      error={fight.error} onRetry={() => start(fight.sel, fight.call, fight.daily)} reducedMotion={reducedMotion}
+      onVerdict={() => go("verdict", fightUrl(fight))} />);
   }
 
   return (

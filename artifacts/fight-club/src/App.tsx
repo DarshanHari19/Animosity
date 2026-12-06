@@ -22,7 +22,10 @@ function Router() {
     // survives a page crash.
     <RoutedErrorBoundary>
       <Switch>
+        {/* One page serves the picker and the daily routes, so moving between "/" and "/daily/<n>" keeps its state. */}
         <Route path="/" component={Home} />
+        <Route path="/daily" component={Home} />
+        <Route path="/daily/:n" component={Home} />
         <Route path="/how-it-works" component={HowItWorks} />
         <Route path="/fighters" component={Fighters} />
         <Route component={NotFound} />
