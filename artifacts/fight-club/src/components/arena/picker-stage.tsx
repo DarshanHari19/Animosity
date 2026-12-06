@@ -1,4 +1,4 @@
-import { useState, type MouseEvent, type ReactElement } from "react";
+import { useEffect, useRef, useState, type MouseEvent, type ReactElement } from "react";
 import type { Animal } from "@workspace/api-client-react";
 import { Link } from "wouter";
 import { ArcadeBand } from "./arcade-band";
@@ -34,16 +34,33 @@ export function PickerStage({ list, loading, error, onRetry, sel, setSel, onStar
     : `Pick both corners · ${TERRAINS[sel.environment].name} · ${MODE_COPY[sel.mode].rules}`;
   const disabled = list.length === 0;
   const [active, setActive] = useState<Corner>(() => (sel.a !== "" && sel.b === "" ? "b" : "a"));
+  const [announcement, setAnnouncement] = useState("");
+  // The last selection the grid itself produced; anything else (URL validation, Back) re-aims the active corner.
+  const fromGrid = useRef({ a: sel.a, b: sel.b });
+  useEffect(() => {
+    if (fromGrid.current.a === sel.a && fromGrid.current.b === sel.b) return;
+    fromGrid.current = { a: sel.a, b: sel.b };
+    setActive(sel.a === "" ? "a" : sel.b === "" ? "b" : "a");
+  }, [sel.a, sel.b]);
   const pick = (name: string) => {
     const { patch, nextActive } = applyTilePick(sel, active, name);
+    fromGrid.current = { a: sel.a, b: sel.b, ...patch };
     setSel(patch);
     setActive(nextActive);
+    setAnnouncement(`${name} is in the ${active === "a" ? "Red" : "Blue"} corner`);
   };
-  const clear = (side: Corner) => { setSel({ [side]: "" }); setActive(side); };
+  const clear = (side: Corner) => {
+    fromGrid.current = { a: sel.a, b: sel.b, [side]: "" };
+    setSel({ [side]: "" });
+    setActive(side);
+    setAnnouncement(`${side === "a" ? "Red" : "Blue"} corner cleared`);
+  };
   const suggest = sel.a === "" && sel.b === "" && [SUGGESTED_MATCHUP.a, SUGGESTED_MATCHUP.b].every((n) => !!byName(n));
   const useSuggestion = () => {
+    fromGrid.current = { a: SUGGESTED_MATCHUP.a, b: SUGGESTED_MATCHUP.b };
     setSel({ a: SUGGESTED_MATCHUP.a, b: SUGGESTED_MATCHUP.b, environment: SUGGESTED_MATCHUP.environment });
     setActive("b");
+    setAnnouncement(`${SUGGESTED_MATCHUP.a} is in the Red corner, ${SUGGESTED_MATCHUP.b} is in the Blue corner`);
   };
 
   return (
@@ -64,6 +81,7 @@ export function PickerStage({ list, loading, error, onRetry, sel, setSel, onStar
 
         <section aria-labelledby="fighters" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
           <h1 id="fighters" className="display" style={{ margin: 0, fontSize: "clamp(22px, 6vw, 28px)", fontWeight: 700 }}>Choose your fighters</h1>
+          <p className="sr-only-x" aria-live="polite" data-testid="status-pick">{announcement}</p>
           {loading && <div data-testid="status-animals-loading" aria-busy="true" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
             <span className="sr-only-x">Loading animals...</span>
             <div className="skeleton" style={{ height: 96 }} />

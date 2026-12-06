@@ -255,6 +255,49 @@ describe("Picker", () => {
     expect(slotName("a")).toHaveTextContent("Lion");
   });
 
+  it("moves focus to the corner's slot button after clearing it", async () => {
+    mountHome();
+    await advance();
+    selectAnimals();
+    fireEvent.click(screen.getByTestId("button-clear-a"));
+    expect(document.activeElement).toBe(screen.getByTestId("slot-a"));
+  });
+
+  it("makes the first empty corner active after URL validation clears an unknown animal", async () => {
+    window.history.replaceState(null, "", "/?a=Lion&b=Bogus&environment=land&mode=forced_fight");
+    mountHome();
+    await advance();
+    expect(slotName("a")).toHaveTextContent("Lion");
+    expect(slotName("b")).toHaveTextContent("Choose a fighter");
+    expect(screen.getByTestId("slot-b")).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(tile("Grizzly bear"));
+    expect(slotName("a")).toHaveTextContent("Lion");
+    expect(slotName("b")).toHaveTextContent("Grizzly bear");
+  });
+
+  it("shows a text cue on the active slot only", async () => {
+    mountHome();
+    await advance();
+    expect(screen.getByTestId("slot-cue-a")).toHaveTextContent("Tap a fighter");
+    expect(screen.queryByTestId("slot-cue-b")).not.toBeInTheDocument();
+    fireEvent.click(tile("Lion"));
+    expect(screen.queryByTestId("slot-cue-a")).not.toBeInTheDocument();
+    expect(screen.getByTestId("slot-cue-b")).toHaveTextContent("Tap a fighter");
+  });
+
+  it("announces picks and clears in a polite live region", async () => {
+    mountHome();
+    await advance();
+    const live = screen.getByTestId("status-pick");
+    expect(live).toHaveAttribute("aria-live", "polite");
+    fireEvent.click(tile("Lion"));
+    expect(live).toHaveTextContent("Lion is in the Red corner");
+    fireEvent.click(tile("Grizzly bear"));
+    expect(live).toHaveTextContent("Grizzly bear is in the Blue corner");
+    fireEvent.click(screen.getByTestId("button-clear-a"));
+    expect(live).toHaveTextContent("Red corner cleared");
+  });
+
   it("offers a suggested matchup that fills both corners and the floor, then goes away", async () => {
     animalReply = async () => jsonResponse(heavyAnimals());
     mountHome();
