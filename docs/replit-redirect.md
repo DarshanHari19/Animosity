@@ -41,7 +41,7 @@ This only works while the old Secrets and database still exist, which is why cle
 Likely causes of a failed publish:
 
 - **Port.** `.replit` must keep `localPort = 8080` and `externalPort = 80`. The server listens on 0.0.0.0.
-- **Health check got a redirect.** Replit's promotion check has been seen to request the app root directly on 127.0.0.1 and to fail on a 301 (forum thread: https://replit.discourse.group/t/…/9492). So the server answers **200** with a small page (meta refresh plus a link to the same animosity.app URL) when a request has no `X-Forwarded-Proto` header, meaning it did not come through Replit's proxy. Real visitors come through the proxy, carry that header, and get the 301. Trade-off: a client that bypasses the proxy gets a 200 page that forwards by refresh, not a 301. If the check still fails, copy the Publishing log to Claude Code (not Replit Agent).
+- **Health check got a redirect.** Replit's promotion check has been seen to request the app root directly on 127.0.0.1 and to fail on a 301 (reported in a Replit community forum thread). So the server answers **200** with a small page (meta refresh plus a link to the same animosity.app URL) when a request has no `X-Forwarded-Proto` header, meaning it did not come through Replit's proxy. Real visitors come through the proxy, carry that header, and get the 301. Trade-off: a client that bypasses the proxy gets a 200 page that forwards by refresh, not a 301. If the check still fails, copy the Publishing log to Claude Code (not Replit Agent).
 
 ## Cleanup (point of no return)
 

@@ -66,7 +66,7 @@ export function createServer() {
     const head = req.method === "HEAD";
     // Health-check fallback. Replit's promotion health check requests the app
     // directly on 127.0.0.1 without X-Forwarded-Proto and has failed on a 301
-    // (forum thread replit.discourse.group/t/.../9492). Requests through
+    // (reported in a Replit community forum thread). Requests through
     // Replit's proxy carry X-Forwarded-Proto and get the real 301. Trade-off:
     // a client that reaches the app without that header gets a 200 page that
     // forwards by meta refresh and script instead of a 301. The target is the
