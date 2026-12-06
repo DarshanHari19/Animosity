@@ -89,7 +89,11 @@ a:hover { color: var(--bronze-hi); }
 .dot-blue { background: var(--blue); }
 .sr-only-x { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
-.page { min-height: 100dvh; background: var(--bg); }
+/* viewport-fit=cover lets the page run under the notch and home indicator; the insets are 0 in a normal portrait tab. */
+.page { min-height: 100dvh; background: var(--bg); padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px); }
+/* Only an installed app has no browser Back button, so its extra exits stay hidden in a tab. */
+.standalone-only { display: none; }
+@media (display-mode: standalone) { .standalone-only { display: inline-flex; } }
 .wrap { max-width: 1200px; margin: 0 auto; padding: 24px 20px 72px; display: flex; flex-direction: column; gap: 44px; }
 .wrap-narrow { max-width: 960px; }
 @media (min-width: 768px) { .wrap { padding: 28px 24px 80px; } }

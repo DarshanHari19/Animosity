@@ -29,7 +29,7 @@ Tests (`artifacts/fight-club/src/lib/installable.test.tsx`): manifest parses; na
 Files: `public/manifest.webmanifest`, `public/icons/*.png`, `scripts/generate-icons.mjs`.
 
 ### Task 2: index.html and CSS
-Tests: `index.html` links the manifest with `%BASE_URL%`, has `theme-color` equal to the manifest's, the apple tags and `viewport-fit=cover`; `index.css` applies `env(safe-area-inset-*)` to `.page` and shows `.standalone-only` only in `display-mode: standalone`; a rendered bout stage has the standalone-only "Change fighters" button and it calls the handler; share pages carry none of the install tags.
+Tests: `index.html` links the manifest with `%BASE_URL%`, has `theme-color` equal to the manifest's, the apple tags and `viewport-fit=cover`; `index.css` applies `env(safe-area-inset-*)` to `.page` and shows `.standalone-only` only in `display-mode: standalone`; a rendered bout stage has the standalone-only "Change fighters" button and it calls the handler.
 Files: `index.html`, `src/index.css`, `components/arena/bout-stage.tsx`, `pages/home.tsx` (wire `onChange`).
 
 ### Task 3: Server headers
