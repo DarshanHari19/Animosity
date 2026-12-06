@@ -82,12 +82,12 @@ describe("boutForIndex", () => {
 
 describe("dailyShareUrl", () => {
   it("is the spoiler-free daily share page under the base path", () => {
-    expect(dailyShareUrl(14, "https://example.test", "/")).toBe("https://example.test/share/daily-14.html");
-    expect(dailyShareUrl(3, "https://example.test", "/arena/")).toBe("https://example.test/arena/share/daily-3.html");
+    expect(dailyShareUrl(14, "https://example.test", "/")).toBe("https://example.test/share/daily-14.html?n=14");
+    expect(dailyShareUrl(3, "https://example.test", "/arena/")).toBe("https://example.test/arena/share/daily-3.html?n=3");
   });
 
-  it("points a day past the end of the list at the page for the bout that repeats", () => {
+  it("points a day past the end of the list at the page of the bout that repeats, carrying the real day number", () => {
     const n = DAILY_BOUTS.length;
-    expect(dailyShareUrl(n + 2, "https://example.test", "/")).toBe("https://example.test/share/daily-2.html");
+    expect(dailyShareUrl(n + 2, "https://example.test", "/")).toBe(`https://example.test/share/daily-2.html?n=${n + 2}`);
   });
 });

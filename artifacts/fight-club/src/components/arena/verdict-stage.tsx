@@ -51,7 +51,9 @@ export function VerdictStage({ sel, red, blue, response, call, daily = null, str
     const url = daily ? dailyShareUrl(daily.n, origin, base) : shareFightUrl(sel, origin, base);
     // A daily's title never names a result.
     const title = daily ? dailyShareTitle(sel.a, sel.b, sel.environment) : fightTitle(sel);
-    if (typeof navigator.share === "function") {
+    // The native sheet is for phones and tablets; desktop browsers that have one still copy the link.
+    const touch = typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches;
+    if (touch && typeof navigator.share === "function") {
       try {
         await navigator.share({ title, url });
         setCopied("idle");

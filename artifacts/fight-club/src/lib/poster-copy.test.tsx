@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 // The real engine and roster: this test only observes them, it never changes them.
 import { scoreMatchup } from "../../../api-server/server/engine";
-import { environmentPhrase } from "../../../api-server/server/wording";
 import traits from "../../../api-server/server/traits.json";
 import type { Animal, MatchupResult } from "@workspace/api-client-react";
 import { boutPosterCopy, dailyPosterCopy, engineSentence, type PosterCopy } from "./poster-copy";
@@ -34,31 +33,25 @@ describe("poster copy from the real engine", () => {
     }
   });
 
-  it("states the engine's own sentence for each kind of result", () => {
+  it("gives every bout a sentence, and the sentence reaches the copy unchanged (the API parity test lives in api-server/src)", () => {
     expect.hasAssertions();
     const seen = new Set<string>();
     for (const { result, sel, copy } of everyBout()) {
-      const place = environmentPhrase(sel.environment);
-      const o = result.outcome;
-      seen.add(`${o.kind}/${result.deciding_factor}`);
-      const size = result.factors.find((f) => f.name === "Size");
-      let expected: string | null;
-      if (o.kind === "no_engagement") expected = o.animals.length === 2 ? "In the wild, both animals back off." : `In the wild, the ${o.animals[0]} backs off.`;
-      else if (o.kind === "indeterminate") expected = `Neither animal can function ${place}; no numerical factors were scored.`;
-      else if (o.kind === "no_contest") {
-        const unable = [find(sel.a), find(sel.b)].filter((x) => x.environments[sel.environment] === "cannot");
-        expected = `In the wild, ${unable.length === 1 ? "a " : ""}${unable.map((x) => x.name).join(" and ")} can't function ${place}, so there's no fight.`;
-      } else if (o.kind === "favored" && result.deciding_factor === "environmental_advantage") {
-        expected = `${o.animal} is favored because the other animal can't function ${place}; Arena counts this environmental disadvantage.`;
-      } else if (o.kind === "favored") expected = `${o.animal} is favored on the scored factors. ${size!.reason}`;
-      else expected = "Scored factors (body mass, comparable bite force, environment) don't separate these two.";
-      expect(copy.detail, `${sel.a} vs ${sel.b} ${sel.environment} ${sel.mode}`).toBe(expected);
-      expect(engineSentence(result, asAnimal(find(sel.a)), asAnimal(find(sel.b)), sel)).toBe(expected);
+      seen.add(`${result.outcome.kind}/${result.deciding_factor}`);
+      const sentence = engineSentence(result, asAnimal(find(sel.a)), asAnimal(find(sel.b)), sel);
+      expect(sentence, `${sel.a} vs ${sel.b} ${sel.environment} ${sel.mode}`).toEqual(expect.any(String));
+      expect(copy.detail).toBe(sentence);
     }
-    // The roster really exercises every branch, so the loop above covers them all.
     for (const key of ["favored/fighting_ability", "favored/environmental_advantage", "even/null", "no_contest/null", "no_engagement/behavior", "indeterminate/null"]) {
       expect(seen, key).toContain(key);
     }
+  });
+
+  it("applies the API's own wording fix to a factor reason, as the API does before it answers", () => {
+    const { result, sel } = bout("Hippopotamus", "Lion", "land", "forced_fight");
+    const odd: MatchupResult = { ...result, factors: [{ name: "Size", value: 1, reason: "Hippopotamus outweighs Lion in land and shallow_water." }] };
+    expect(engineSentence(odd, asAnimal(find("Hippopotamus")), asAnimal(find("Lion")), sel))
+      .toBe("Hippopotamus is favored on the scored factors. Hippopotamus outweighs Lion on land and shallow water.");
   });
 
   it("differs between Arena and In the wild where the engine differs", () => {

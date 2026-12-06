@@ -27,22 +27,37 @@ describe("share page set", () => {
     }
   });
 
-  it("gives every page its own poster, named like the page", () => {
+  it("gives every page its own poster, named like the page, except mirror matches", () => {
     expect.hasAssertions();
     const posters = new Set<string>();
     for (const e of entries) {
+      if (e.poster === null) continue;
       expect(e.poster.file).toBe(e.file.replace(/\.html$/, ".png"));
       posters.add(e.poster.file);
     }
-    expect(posters.size).toBe(entries.length);
+    const mirrors = entries.filter((e) => e.poster === null);
+    expect(mirrors).toHaveLength(roster.length * 3 * 2);
+    expect(posters.size).toBe(entries.length - mirrors.length);
+  });
+
+  it("keeps the generic preview image, still absolute with an origin, on mirror-match pages", () => {
+    const mirror = byFile.get("lion-vs-lion-land.html")!;
+    expect(mirror.poster).toBeNull();
+    expect(meta(mirror.html, "og:image")).toBe("/og-image.png");
+    expect(meta(mirror.html, "og:image:alt")).toBe("ANIMOSITY — Every number shows its source");
+    const abs = buildShareEntries(roster as never, "/arena/", "https://animosity.app").find((x) => x.file === "lion-vs-lion-land-wild.html")!;
+    expect(abs.poster).toBeNull();
+    expect(meta(abs.html, "og:image")).toBe("https://animosity.app/arena/og-image.png");
+    expect(meta(abs.html, "twitter:image")).toBe("https://animosity.app/arena/og-image.png");
+    expect(abs.html).toContain("a=Lion&amp;b=Lion&amp;environment=land&amp;mode=realistic");
   });
 });
 
 describe("og tags point at the page's own poster", () => {
   it("uses a base-relative poster URL without a public origin", () => {
     expect.hasAssertions();
-    for (const e of entries) {
-      const image = `/share/${e.poster.file}`;
+    for (const e of entries.filter((x) => x.poster !== null)) {
+      const image = `/share/${e.poster!.file}`;
       expect(meta(e.html, "og:image"), e.file).toBe(image);
       expect(meta(e.html, "twitter:image"), e.file).toBe(image);
       expect(meta(e.html, "og:image:width")).toBe("1200");
@@ -63,10 +78,10 @@ describe("og tags point at the page's own poster", () => {
 
   it("describes the matchup and result in the image alt text", () => {
     const e = byFile.get("hippopotamus-vs-lion-land.html")!;
-    expect(meta(e.html, "og:image:alt")).toBe(e.poster.copy.alt);
+    expect(meta(e.html, "og:image:alt")).toBe(e.poster!.copy.alt);
     expect(meta(e.html, "og:image:alt")).toContain("Hippopotamus vs Lion");
     expect(meta(e.html, "og:image:alt")).toContain("favored");
-    expect(meta(e.html, "twitter:image:alt")).toBe(e.poster.copy.alt);
+    expect(meta(e.html, "twitter:image:alt")).toBe(e.poster!.copy.alt);
   });
 });
 
@@ -76,9 +91,9 @@ describe("Arena and wild pages", () => {
     const wild = byFile.get("great-white-shark-vs-lion-deep_water-wild.html")!;
     const result = (mode: "forced_fight" | "realistic") =>
       scoreMatchup(roster.find((x) => x.name === "Great white shark")!, roster.find((x) => x.name === "Lion")!, { environment: "deep_water", mode, encounter: "face_off" });
-    expect(arena.poster.copy.headline).toBe(outcomeTitle(result("forced_fight").outcome));
-    expect(wild.poster.copy.headline).toBe(outcomeTitle(result("realistic").outcome));
-    expect(arena.poster.copy.headline).not.toBe(wild.poster.copy.headline);
+    expect(arena.poster!.copy.headline).toBe(outcomeTitle(result("forced_fight").outcome));
+    expect(wild.poster!.copy.headline).toBe(outcomeTitle(result("realistic").outcome));
+    expect(arena.poster!.copy.headline).not.toBe(wild.poster!.copy.headline);
     expect(meta(arena.html, "og:image:alt")).not.toBe(meta(wild.html, "og:image:alt"));
     expect(meta(arena.html, "og:description")).not.toBe(meta(wild.html, "og:description"));
   });
@@ -106,6 +121,26 @@ describe("daily share pages", () => {
     });
   });
 
+  /** Runs the page's inline script against a fake location, as a browser would. */
+  function redirectOf(html: string, search: string): string {
+    const script = /<script>([\s\S]*?)<\/script>/.exec(html)![1]!;
+    let target = "";
+    new Function("location", "URL", "URLSearchParams", script)({ search, origin: "https://animosity.app", replace: (href: string) => { target = href; } }, URL, URLSearchParams);
+    return target;
+  }
+
+  it("redirect to the day named in ?n when it is a day this page stands for, else to the page's own bout", () => {
+    const len = DAILY_BOUTS.length;
+    const page = daily[3]!;
+    expect(redirectOf(page.html, "")).toBe("https://animosity.app/daily/3");
+    expect(redirectOf(page.html, "?n=3")).toBe("https://animosity.app/daily/3");
+    expect(redirectOf(page.html, `?n=${len + 3}`)).toBe(`https://animosity.app/daily/${len + 3}`);
+    expect(redirectOf(page.html, `?n=${len * 5 + 3}`)).toBe(`https://animosity.app/daily/${len * 5 + 3}`);
+    for (const bad of ["?n=4", "?n=-3", "?n=3.5", "?n=abc", "?n=", `?n=${len + 4}`, "?n=99999999999999999999", "?n=3&n=4"]) {
+      expect(redirectOf(page.html, bad), bad).toBe("https://animosity.app/daily/3");
+    }
+  });
+
   it("contain no verdict anywhere: page, tags, alt text or poster words", () => {
     expect.hasAssertions();
     daily.forEach((e, i) => {
@@ -116,9 +151,9 @@ describe("daily share pages", () => {
         outcomeTitle(result.outcome), `${bout.a} favored`, `${bout.b} favored`, "Too close to call", "is favored", "outweighs",
         ...result.factors.map((f) => f.reason),
       ];
-      const everything = [e.html, ...Object.values(e.poster.copy)].join("\n");
+      const everything = [e.html, ...Object.values(e.poster!.copy)].join("\n");
       for (const word of verdictWords) expect(everything, `${e.file}: ${word}`).not.toContain(word);
-      expect(everything).not.toMatch(/\d\s*to\s*\d|%/);
+      expect(everything.replace(/<script>[\s\S]*?<\/script>/, "")).not.toMatch(/\d\s*to\s*\d|%/); // the redirect script is mechanics, not text
       expect(meta(e.html, "og:image:alt")).toContain(`${bout.a} vs ${bout.b}`);
     });
   });

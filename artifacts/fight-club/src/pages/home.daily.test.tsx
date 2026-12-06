@@ -284,7 +284,7 @@ describe("Daily call, record and streak", () => {
     await ring();
     fireEvent.click(screen.getByTestId("button-share"));
     await advance();
-    expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/share/daily-0.html`);
+    expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/share/daily-0.html?n=0`);
   });
 });
 

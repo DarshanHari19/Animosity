@@ -55,9 +55,12 @@ export function parseDailyPath(pathname: string, base: string): { n: number | nu
 
 /**
  * The spoiler-free link for a daily: a static share page with its own poster that redirects to
- * `/daily/<n>`. The schedule repeats, so a day past the end of the list shares the page of the bout that repeats.
+ * `/daily/<n>`. The schedule repeats, so the page is the one for `n % length`; `?n=<n>` carries the
+ * real day, which the page's script uses when it matches that page.
  */
 export function dailyShareUrl(n: number, origin: string, base: string): string {
-  const i = Number.isFinite(n) ? Math.max(0, Math.floor(n)) % DAILY_BOUTS.length : 0;
-  return new URL(`${base}share/${dailySharePageName(i)}`, origin).href;
+  const day = Number.isSafeInteger(n) ? Math.max(0, n) : 0;
+  const url = new URL(`${base}share/${dailySharePageName(day % DAILY_BOUTS.length)}`, origin);
+  url.searchParams.set("n", String(day));
+  return url.href;
 }

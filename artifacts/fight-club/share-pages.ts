@@ -62,8 +62,11 @@ export function renderSharePage(selection: ShareSelection, base: string, origin?
 /** The daily's share page: spoiler-free (no result in any tag, the poster or the page); it redirects to /daily/<n>. */
 export function renderDailyPage(n: number, bout: { a: string; b: string; environment: Env }, base: string, origin: string | undefined, copy: PosterCopy): string {
   const title = dailyShareTitle(bout.a, bout.b, bout.environment);
-  const destination = `${base.replace(/\/$/, "")}/daily/${n}`;
-  const script = `location.replace(new URL(${JSON.stringify(destination)},location.origin).href);`;
+  const prefix = `${base.replace(/\/$/, "")}/daily/`;
+  // Static per page. The schedule repeats, so ?n=<day> is honoured only when it names a day this page
+  // stands for (day % list length is this page's index); anything else goes to this page's own bout.
+  const script = `const q=new URLSearchParams(location.search).get("n"),d=/^\\d+$/.test(q||"")?Number(q):-1;location.replace(new URL(${JSON.stringify(prefix)}+(Number.isSafeInteger(d)&&d%${DAILY_BOUTS.length}===${n}?d:${n}),location.origin).href);`;
+  const destination = `${prefix}${n}`;
   return `${pageHead(base, {
     title,
     description: copy.description,
@@ -78,8 +81,11 @@ export type ShareEntry = {
   /** Page file name under share/, e.g. "hippopotamus-vs-lion-land-wild.html". */
   file: string;
   html: string;
-  poster: { file: string; copy: PosterCopy; red: PosterAnimal; blue: PosterAnimal; floor: Env };
+  /** Null for mirror matches (same animal in both corners): their pages keep the generic og-image.png. */
+  poster: { file: string; copy: PosterCopy; red: PosterAnimal; blue: PosterAnimal; floor: Env } | null;
 };
+
+type PosterEntry = ShareEntry & { poster: NonNullable<ShareEntry["poster"]> };
 
 /**
  * Every share page with the words of its poster. Bout verdicts come from the real engine at build
@@ -93,10 +99,11 @@ export function buildShareEntries(catalog: Animal[], base: string, origin?: stri
   for (const a of catalog) for (const b of catalog) for (const floor of floors) for (const mode of modes) {
     const selection: ShareSelection = { a: a.name, b: b.name, environment: floor, mode };
     const result = scoreMatchup(a as never, b as never, { environment: floor, mode, encounter: "face_off" });
-    const copy = boutPosterCopy(a, b, selection, result as never);
+    const mirror = a.name === b.name;
+    const copy = mirror ? undefined : boutPosterCopy(a, b, selection, result as never);
     entries.push({
       kind: "bout", file: sharePageName(a.name, b.name, floor, mode), html: renderSharePage(selection, base, origin, copy),
-      poster: { file: sharePosterName(a.name, b.name, floor, mode), copy, red: a, blue: b, floor },
+      poster: copy ? { file: sharePosterName(a.name, b.name, floor, mode), copy, red: a, blue: b, floor } : null,
     });
   }
   DAILY_BOUTS.forEach((bout, n) => {
@@ -125,18 +132,18 @@ export function sharePages(origin?: string): Plugin {
   const catalog = JSON.parse(readFileSync(new URL("../api-server/server/traits.json", import.meta.url), "utf8")) as Animal[];
   let base = "/";
   let pages: Map<string, ShareEntry> | undefined;
-  let posters: Map<string, ShareEntry> | undefined;
+  let posters: Map<string, PosterEntry> | undefined;
   const load = () => {
     if (!pages || !posters) {
       const list = buildShareEntries(catalog, base, origin);
       pages = new Map(list.map((e) => [e.file, e]));
-      posters = new Map(list.map((e) => [e.poster.file, e]));
+      posters = new Map(list.flatMap((e) => (e.poster ? [[e.poster.file, e as PosterEntry] as const] : [])));
     }
     return { pages, posters };
   };
   // Loaded on first use: the renderer pulls in satori and the wasm, which plain dev page loads do not need.
   let renderer: Promise<import("./poster").PosterRenderer> | undefined;
-  const png = async (e: ShareEntry) => {
+  const png = async (e: PosterEntry) => {
     renderer ??= import("./poster").then((m) => m.createPosterRenderer());
     const { red, blue, floor, copy } = e.poster;
     return (await renderer).png(copy, { red, blue, environment: floor });
@@ -166,7 +173,7 @@ export function sharePages(origin?: string): Plugin {
     async generateBundle() {
       for (const entry of load().pages.values()) {
         this.emitFile({ type: "asset", fileName: `share/${entry.file}`, source: entry.html });
-        this.emitFile({ type: "asset", fileName: `share/${entry.poster.file}`, source: await png(entry) });
+        if (entry.poster) this.emitFile({ type: "asset", fileName: `share/${entry.poster.file}`, source: await png(entry as PosterEntry) });
       }
     },
   };

@@ -27,6 +27,8 @@ async function serve(t: { after: (fn: () => void) => void }) {
   return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 }
 
+// Posters are unhashed files cached for an hour (the same rule as og-image.png), so a changed verdict
+// reaches crawlers within an hour of a deploy. Share pages themselves are no-cache.
 test("share posters: PNG content type, the same short cache as og-image.png, standard security headers", async t => {
   const url = await serve(t);
   for (const name of ["a-vs-b-land.png", "a-vs-b-land-wild.png", "daily-0.png"]) {

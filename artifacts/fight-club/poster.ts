@@ -59,7 +59,15 @@ export async function createPosterRenderer(): Promise<PosterRenderer> {
         figures: { red: figureDataUri(red, "right"), blue: figureDataUri(blue, "left") },
       });
       const svg = await satori(tree as unknown as Parameters<typeof satori>[0], { width: POSTER_WIDTH, height: POSTER_HEIGHT, fonts: loaded });
-      return new Resvg(svg, { fitTo: { mode: "width", value: POSTER_WIDTH } }).render().asPng();
+      // resvg-wasm memory lives outside the JS heap: free the instance and its image explicitly.
+      const resvg = new Resvg(svg, { fitTo: { mode: "width", value: POSTER_WIDTH } });
+      const image = resvg.render();
+      try {
+        return image.asPng();
+      } finally {
+        image.free();
+        resvg.free();
+      }
     },
   };
 }

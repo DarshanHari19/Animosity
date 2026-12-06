@@ -1,4 +1,5 @@
 import type { Animal, MatchupResult } from "@workspace/api-client-react";
+import { environmentPhrase, humanWording } from "../../../api-server/server/wording";
 import { findFactor, MODE_COPY, outcomeTitle, TERRAINS, type Selection } from "./arena";
 
 /**
@@ -20,17 +21,13 @@ export type PosterCopy = {
   description: string;
 };
 
-/** Mirrors the API's `environmentPhrase` (server/wording.ts). */
-const place = (environment: Selection["environment"]) =>
-  environment === "land" ? "on land" : `in ${environment.replaceAll("_", " ")}`;
-
 /**
  * The one-line engine explanation, matching the API's `explanation` for gated and floor-decided
  * results, and the verdict page's own line otherwise (verdict-stage.tsx).
  */
 export function engineSentence(result: MatchupResult, red: PosterAnimal, blue: PosterAnimal, sel: Selection): string | null {
   const { outcome } = result;
-  const where = place(sel.environment);
+  const where = environmentPhrase(sel.environment);
   switch (outcome.kind) {
     case "no_engagement":
       return outcome.animals.length === 2 ? "In the wild, both animals back off." : `In the wild, the ${outcome.animals[0]} backs off.`;
@@ -48,7 +45,7 @@ export function engineSentence(result: MatchupResult, red: PosterAnimal, blue: P
         return `${outcome.animal} is favored because the other animal can't function ${where}; Arena counts this environmental disadvantage.`;
       }
       const size = findFactor(result, "Size");
-      return `${outcome.animal} is favored on the scored factors.${size ? ` ${size.reason}` : ""}`;
+      return `${outcome.animal} is favored on the scored factors.${size ? ` ${humanWording(size.reason)}` : ""}`;
     }
   }
 }
