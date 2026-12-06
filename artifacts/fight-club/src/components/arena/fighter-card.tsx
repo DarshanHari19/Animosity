@@ -31,11 +31,11 @@ export function FighterCard({ animal, content }: { animal: Animal; content?: Fig
   return (
     <article className="panel" data-testid={`card-fighter-${id}`}
       style={{ display: "flex", flexDirection: "column", gap: 14, padding: 18, minWidth: 0 }}>
-      <div style={{ maxWidth: 240, width: "100%", margin: "0 auto" }}>
+      <div aria-hidden="true" style={{ maxWidth: 240, width: "100%", margin: "0 auto" }}>
         <AnimalFigure animal={animal} />
       </div>
       <div style={{ minWidth: 0 }}>
-        <h3 className="display" style={{ margin: 0, fontSize: 22, fontWeight: 700, overflowWrap: "anywhere" }}>{animal.name}</h3>
+        <h2 className="display" style={{ margin: 0, fontSize: 22, fontWeight: 700, overflowWrap: "anywhere" }}>{animal.name}</h2>
         {content?.nickname && (
           <div className="muted" style={{ fontStyle: "italic" }} data-testid={`text-nickname-${id}`}>{content.nickname}</div>
         )}
@@ -50,7 +50,7 @@ export function FighterCard({ animal, content }: { animal: Animal; content?: Fig
           <div><strong>The myth:</strong> {myth.claim}</div>
           <div><strong>What the data says:</strong> {myth.finding}</div>
           <div className="muted" style={{ fontSize: 13, overflowWrap: "anywhere" }}>
-            {links.map((l) => <span key={l.href}><a href={l.href} target="_blank" rel="noopener noreferrer">{l.label}</a>{" "}</span>)}
+            {links.map((l) => <span key={l.href}><a href={l.href} target="_blank" rel="noopener noreferrer" style={{ display: "inline-block", padding: "12px 6px", minHeight: 44, boxSizing: "border-box" }}>{l.label}<span className="sr-only-x"> (opens in a new tab)</span></a>{" "}</span>)}
             {note && <span>{links.length ? `(${note})` : note}</span>}
           </div>
         </div>

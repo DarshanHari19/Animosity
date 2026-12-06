@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Router } from "wouter";
 import { memoryLocation } from "wouter/memory-location";
 import type { Animal } from "@workspace/api-client-react";
-import Fighters, { FIGHTERS_TITLE } from "./fighters";
+import Fighters, { FIGHTERS_DESCRIPTION, FIGHTERS_TITLE } from "./fighters";
 import { animals, jsonResponse } from "../test/fixtures";
 
 const loaded: Animal[] = animals.map((a) =>
@@ -46,6 +46,10 @@ describe("Fighters page", () => {
     mountFighters();
     expect(await screen.findByTestId("list-trait-sources")).toHaveTextContent("Lion weight (tier 1)");
     expect(document.title).toBe(FIGHTERS_TITLE);
+    expect(document.head.querySelector('meta[name="description"]')?.getAttribute("content")).toBe(FIGHTERS_DESCRIPTION);
+    expect(FIGHTERS_DESCRIPTION).not.toMatch(/\d/);
+    expect(screen.getByRole("heading", { level: 1 })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "Sources" })).toBeInTheDocument();
     expect(screen.getByTestId("link-back-picker")).toHaveAttribute("href", "/app/");
   });
 
@@ -62,7 +66,7 @@ describe("Fighters page", () => {
       async () => jsonResponse(loaded),
     ];
     mountFighters();
-    expect(screen.getByTestId("status-fighters-loading")).toBeInTheDocument();
+    expect(await screen.findByTestId("status-fighters-loading")).toBeInTheDocument();
     expect(await screen.findByTestId("status-fighters-error")).toBeInTheDocument();
     fireEvent.click(screen.getByTestId("button-retry-fighters"));
     expect(await screen.findByTestId("list-trait-sources")).toBeInTheDocument();

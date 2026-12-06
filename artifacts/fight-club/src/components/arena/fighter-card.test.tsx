@@ -34,6 +34,34 @@ describe("FighterCard", () => {
     expect(screen.getByTestId("stat-floors-lion")).not.toHaveTextContent(/shallows|deep water/i);
   });
 
+  it("labels tier 2 and tier 3 values and treats a null tier as No reliable source", () => {
+    const a: Animal = {
+      ...lion, bite_force_n: 1315,
+      field_sources: { mass_kg: { citation: "x (2000)", tier: 3 }, bite_force_n: { citation: "y (2001)", tier: 2 } },
+    };
+    const { rerender } = render(<FighterCard animal={a} />);
+    expect(screen.getByTestId("stat-weight-lion")).toHaveTextContent("Reference summary");
+    expect(screen.getByTestId("stat-bite-lion")).toHaveTextContent("Modeled estimate");
+    rerender(<FighterCard animal={{ ...a, field_sources: { mass_kg: { citation: "x (2000)", tier: null } } }} />);
+    expect(screen.getByTestId("stat-weight-lion")).toHaveTextContent("No reliable source");
+  });
+
+  it("names the card with an h2 and hides the drawing from assistive tech", () => {
+    render(<FighterCard animal={lion} />);
+    expect(screen.getByRole("heading", { level: 2, name: "Lion" })).toBeInTheDocument();
+    expect(screen.queryByRole("img")).toBeNull();
+  });
+
+  it("renders a URL-less citation as plain text and warns that links open a new tab", () => {
+    const withUrl = { myth: { claim: "c", finding: "f", citation: "Plain Paper (2007), Ecology 88." } };
+    const { rerender } = render(<FighterCard animal={lion} content={withUrl} />);
+    const myth = screen.getByTestId("card-myth-lion");
+    expect(within(myth).queryByRole("link")).toBeNull();
+    expect(myth).toHaveTextContent("Plain Paper (2007), Ecology 88.");
+    rerender(<FighterCard animal={lion} content={{ myth: { ...withUrl.myth, citation: "P (2007): https://doi.org/10.1/x" } }} />);
+    expect(within(screen.getByTestId("card-myth-lion")).getByRole("link")).toHaveAccessibleName(/opens in a new tab/);
+  });
+
   it("renders no nickname element when content has none", () => {
     render(<FighterCard animal={lion} content={{}} />);
     expect(screen.queryByTestId("text-nickname-lion")).toBeNull();

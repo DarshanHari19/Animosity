@@ -9,7 +9,7 @@ import { setMeta } from "@/lib/page-meta";
 
 export const FIGHTERS_TITLE = "The fighters · Animosity";
 export const FIGHTERS_DESCRIPTION =
-  "All 12 fighters in Animosity, their key stats, and where every number comes from.";
+  "Every fighter in Animosity, their key stats, and where every number comes from.";
 
 function usePageMeta() {
   useEffect(() => {
