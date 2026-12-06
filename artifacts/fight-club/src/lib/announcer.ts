@@ -10,5 +10,5 @@ export function cornerLine(side: "red" | "blue", animal: { name: string; mass_kg
   const kg = Number.isFinite(animal.mass_kg) && animal.mass_kg > 0 ? formatNumber(animal.mass_kg) : "0";
   return kg === "0"
     ? `${corner} the ${animal.name}!`
-    : `${corner} weighing in at ${kg} kg, the ${animal.name}!`;
+    : `${corner} weighing in at ${kg} kg, the ${animal.name}!`;
 }

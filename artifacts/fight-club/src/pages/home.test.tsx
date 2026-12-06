@@ -361,8 +361,8 @@ describe("VS announcer and call", () => {
     selectAnimals("Hippopotamus", "Lion");
     fireEvent.click(startButton());
     await advance();
-    expect(screen.getByTestId("text-announcer-red").textContent).toBe("In the red corner, weighing in at 1,500 kg, the Hippopotamus!");
-    expect(screen.getByTestId("text-announcer-blue").textContent).toBe("In the blue corner, weighing in at 190 kg, the Lion!");
+    expect(screen.getByTestId("text-announcer-red").textContent).toBe("In the red corner, weighing in at 1,500 kg, the Hippopotamus!");
+    expect(screen.getByTestId("text-announcer-blue").textContent).toBe("In the blue corner, weighing in at 190 kg, the Lion!");
     expect(screen.getByTestId("text-vs-context")).toBeInTheDocument();
   });
 

@@ -298,6 +298,9 @@ a:hover { color: var(--bronze-hi); }
   .vs-meta { font-size: 13px; line-height: 1.35; }
   .vs-divider { padding: 0 4px; }
   .vs-text { font-size: 28px; }
+  .vs-call-row { flex-wrap: nowrap; gap: 6px; }
+  .vs-call-btn { flex: 1 1 auto; min-width: 0; padding: 6px 8px; font-size: 13px; line-height: 1.15; overflow-wrap: break-word; }
+  .vs-announcer { font-size: 15px; }
   .vs-actions { flex-wrap: nowrap; width: 100%; gap: 10px; }
   .vs-ring, .vs-change { flex: 1 1 0; min-width: 0; min-height: 52px; padding: 0 6px; font-size: 14px; letter-spacing: 0; white-space: nowrap; }
 }
