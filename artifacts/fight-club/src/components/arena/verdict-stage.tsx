@@ -4,7 +4,7 @@ import { ArcadeBand } from "./arcade-band";
 import { TaleOfTheTape } from "./tale-of-the-tape";
 import { MathDrawer } from "./math-drawer";
 import { explain } from "@/lib/explanations";
-import { shareFightUrl } from "@/lib/site-metadata";
+import { dailyShareTitle, fightTitle, shareFightUrl } from "@/lib/site-metadata";
 import { dailyShareUrl } from "@/lib/daily";
 import {
   buildSources, callLabel, ENVIRONMENTS, MODE_COPY, MODES, scoreCall, splitFinish, type Call, ENCOUNTER_LABEL, EVIDENCE_LABEL, findFactor, NARRATION_REASON, outcomeTitle, TERRAINS, type Selection,
@@ -47,11 +47,23 @@ export function VerdictStage({ sel, red, blue, response, call, daily = null, str
 
   async function share() {
     if (timer.current !== null) window.clearTimeout(timer.current);
+    const origin = window.location.origin, base = import.meta.env.BASE_URL;
+    const url = daily ? dailyShareUrl(daily.n, origin, base) : shareFightUrl(sel, origin, base);
+    // A daily's title never names a result.
+    const title = daily ? dailyShareTitle(sel.a, sel.b, sel.environment) : fightTitle(sel);
+    if (typeof navigator.share === "function") {
+      try {
+        await navigator.share({ title, url });
+        setCopied("idle");
+        return;
+      } catch (error) {
+        // Closing the sheet is a choice, not a failure; anything else falls back to copying.
+        if (error instanceof DOMException && error.name === "AbortError") return;
+      }
+    }
     try {
       if (!navigator.clipboard?.writeText) throw new Error("Clipboard unavailable");
-      await navigator.clipboard.writeText(daily
-        ? dailyShareUrl(daily.n, window.location.origin, import.meta.env.BASE_URL)
-        : shareFightUrl(sel, window.location.origin, import.meta.env.BASE_URL));
+      await navigator.clipboard.writeText(url);
       setCopied("ok");
     } catch {
       setCopied("fail");

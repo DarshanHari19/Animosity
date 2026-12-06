@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { DAILY_BOUTS } from "@/content/daily";
-import { boutForIndex, dailyIndex, localDateString } from "./daily";
+import { boutForIndex, dailyIndex, dailyShareUrl, localDateString } from "./daily";
 
 const EPOCH = "2026-12-15";
 const originalTZ = process.env.TZ;
@@ -77,5 +77,17 @@ describe("boutForIndex", () => {
   it("treats a negative or fractional index as the first entry's day", () => {
     expect(boutForIndex(-5)).toBe(DAILY_BOUTS[0]);
     expect(boutForIndex(2.7)).toBe(DAILY_BOUTS[2]);
+  });
+});
+
+describe("dailyShareUrl", () => {
+  it("is the spoiler-free daily share page under the base path", () => {
+    expect(dailyShareUrl(14, "https://example.test", "/")).toBe("https://example.test/share/daily-14.html");
+    expect(dailyShareUrl(3, "https://example.test", "/arena/")).toBe("https://example.test/arena/share/daily-3.html");
+  });
+
+  it("points a day past the end of the list at the page for the bout that repeats", () => {
+    const n = DAILY_BOUTS.length;
+    expect(dailyShareUrl(n + 2, "https://example.test", "/")).toBe("https://example.test/share/daily-2.html");
   });
 });

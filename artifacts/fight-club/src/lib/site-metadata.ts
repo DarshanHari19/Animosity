@@ -16,12 +16,27 @@ export function fightTitle(sel: Pick<ShareSelection, "a" | "b" | "environment">)
 }
 
 const slug = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-export function sharePageName(a: string, b: string, environment: ShareSelection["environment"]): string {
-  return `${slug(a)}-vs-${slug(b)}-${environment}.html`;
+
+/** Arena pages keep their original names (old links stay valid); the wild rules get a `-wild` page. */
+function pageStem(a: string, b: string, environment: ShareSelection["environment"], mode?: ShareSelection["mode"]): string {
+  return `${slug(a)}-vs-${slug(b)}-${environment}${mode === "realistic" ? "-wild" : ""}`;
+}
+export function sharePageName(a: string, b: string, environment: ShareSelection["environment"], mode?: ShareSelection["mode"]): string {
+  return `${pageStem(a, b, environment, mode)}.html`;
+}
+export function sharePosterName(a: string, b: string, environment: ShareSelection["environment"], mode?: ShareSelection["mode"]): string {
+  return `${pageStem(a, b, environment, mode)}.png`;
+}
+export const dailySharePageName = (n: number) => `daily-${n}.html`;
+export const dailyPosterName = (n: number) => `daily-${n}.png`;
+
+/** Spoiler-free: names the matchup and floor, never a result. */
+export function dailyShareTitle(a: string, b: string, environment: ShareSelection["environment"]): string {
+  return `Today's bout: ${a} vs ${b} · ${ARENA_NAMES[environment]} · Animosity`;
 }
 
 export function shareFightUrl(sel: ShareSelection, origin: string, base: string): string {
-  const url = new URL(`${base}share/${sharePageName(sel.a, sel.b, sel.environment)}`, origin);
+  const url = new URL(`${base}share/${sharePageName(sel.a, sel.b, sel.environment, sel.mode)}`, origin);
   url.search = new URLSearchParams({
     a: sel.a, b: sel.b, environment: sel.environment, mode: sel.mode,
   }).toString();

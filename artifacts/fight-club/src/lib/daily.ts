@@ -1,4 +1,5 @@
 import { DAILY_BOUTS, DAILY_EPOCH, type DailyBout } from "@/content/daily";
+import { dailySharePageName } from "@/lib/site-metadata";
 
 /** Device-local calendar date as "YYYY-MM-DD". */
 export function localDateString(d: Date): string {
@@ -52,7 +53,11 @@ export function parseDailyPath(pathname: string, base: string): { n: number | nu
   return { n };
 }
 
-/** The spoiler-free link for a daily: the visitor still has to call or skip before the verdict. */
+/**
+ * The spoiler-free link for a daily: a static share page with its own poster that redirects to
+ * `/daily/<n>`. The schedule repeats, so a day past the end of the list shares the page of the bout that repeats.
+ */
 export function dailyShareUrl(n: number, origin: string, base: string): string {
-  return new URL(dailyPath(n, base), origin).href;
+  const i = Number.isFinite(n) ? Math.max(0, Math.floor(n)) % DAILY_BOUTS.length : 0;
+  return new URL(`${base}share/${dailySharePageName(i)}`, origin).href;
 }
