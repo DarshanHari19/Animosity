@@ -1,5 +1,5 @@
 import type { Animal, MatchupResult } from "@workspace/api-client-react";
-import { findFactor, MODE_COPY, outcomeTitle, TERRAINS, type Selection } from "@/lib/arena";
+import { findFactor, MODE_COPY, outcomeTitle, TERRAINS, type Selection } from "./arena";
 
 /**
  * Words for a share poster (docs/VOICE.md). Presentation only: nothing here scores anything. A bout

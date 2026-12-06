@@ -1,0 +1,139 @@
+import { describe, expect, it } from "vitest";
+import traits from "../../../api-server/server/traits.json";
+import { scoreMatchup } from "../../../api-server/server/engine";
+import { cspForInlineHtml } from "../../../api-server/src/security-headers";
+import { DAILY_BOUTS } from "@/content/daily";
+import { buildShareEntries, type ShareEntry } from "../../share-pages";
+import { outcomeTitle } from "./arena";
+import { ARENA_NAMES } from "./site-metadata";
+
+type EngineAnimal = Parameters<typeof scoreMatchup>[0];
+const roster = traits as unknown as EngineAnimal[];
+const slug = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+const floors = Object.keys(ARENA_NAMES) as (keyof typeof ARENA_NAMES)[];
+
+const entries = buildShareEntries(roster as never, "/");
+const byFile = new Map(entries.map((e) => [e.file, e]));
+const meta = (html: string, property: string) => new RegExp(`<meta (?:property|name)="${property}" content="([^"]*)"`).exec(html)?.[1];
+
+describe("share page set", () => {
+  it("keeps every existing page URL, adds a -wild page for each, and one page per daily bout", () => {
+    expect(entries.filter((e) => e.kind === "bout")).toHaveLength(roster.length ** 2 * 3 * 2);
+    expect(entries.filter((e) => e.kind === "daily")).toHaveLength(DAILY_BOUTS.length);
+    for (const a of roster) for (const b of roster) for (const env of floors) {
+      const stem = `${slug(a.name)}-vs-${slug(b.name)}-${env}`;
+      expect(byFile.has(`${stem}.html`), `${stem}.html (old URL)`).toBe(true);
+      expect(byFile.has(`${stem}-wild.html`), `${stem}-wild.html`).toBe(true);
+    }
+  });
+
+  it("gives every page its own poster, named like the page", () => {
+    expect.hasAssertions();
+    const posters = new Set<string>();
+    for (const e of entries) {
+      expect(e.poster.file).toBe(e.file.replace(/\.html$/, ".png"));
+      posters.add(e.poster.file);
+    }
+    expect(posters.size).toBe(entries.length);
+  });
+});
+
+describe("og tags point at the page's own poster", () => {
+  it("uses a base-relative poster URL without a public origin", () => {
+    expect.hasAssertions();
+    for (const e of entries) {
+      const image = `/share/${e.poster.file}`;
+      expect(meta(e.html, "og:image"), e.file).toBe(image);
+      expect(meta(e.html, "twitter:image"), e.file).toBe(image);
+      expect(meta(e.html, "og:image:width")).toBe("1200");
+      expect(meta(e.html, "og:image:height")).toBe("630");
+      expect(e.html).not.toContain("og-image.png");
+    }
+  });
+
+  it("uses an absolute poster, page and canonical URL with a public origin, and keeps the base path", () => {
+    const withOrigin = buildShareEntries(roster as never, "/arena/", "https://animosity.app");
+    const e = withOrigin.find((x) => x.file === "hippopotamus-vs-lion-land-wild.html")!;
+    expect(meta(e.html, "og:image")).toBe("https://animosity.app/arena/share/hippopotamus-vs-lion-land-wild.png");
+    expect(meta(e.html, "twitter:image")).toBe("https://animosity.app/arena/share/hippopotamus-vs-lion-land-wild.png");
+    expect(meta(e.html, "og:url")).toBe("https://animosity.app/arena/share/hippopotamus-vs-lion-land-wild.html");
+    const d = withOrigin.find((x) => x.file === "daily-0.html")!;
+    expect(meta(d.html, "og:image")).toBe("https://animosity.app/arena/share/daily-0.png");
+  });
+
+  it("describes the matchup and result in the image alt text", () => {
+    const e = byFile.get("hippopotamus-vs-lion-land.html")!;
+    expect(meta(e.html, "og:image:alt")).toBe(e.poster.copy.alt);
+    expect(meta(e.html, "og:image:alt")).toContain("Hippopotamus vs Lion");
+    expect(meta(e.html, "og:image:alt")).toContain("favored");
+    expect(meta(e.html, "twitter:image:alt")).toBe(e.poster.copy.alt);
+  });
+});
+
+describe("Arena and wild pages", () => {
+  it("carry their own verdict where the engine differs", () => {
+    const arena = byFile.get("great-white-shark-vs-lion-deep_water.html")!;
+    const wild = byFile.get("great-white-shark-vs-lion-deep_water-wild.html")!;
+    const result = (mode: "forced_fight" | "realistic") =>
+      scoreMatchup(roster.find((x) => x.name === "Great white shark")!, roster.find((x) => x.name === "Lion")!, { environment: "deep_water", mode, encounter: "face_off" });
+    expect(arena.poster.copy.headline).toBe(outcomeTitle(result("forced_fight").outcome));
+    expect(wild.poster.copy.headline).toBe(outcomeTitle(result("realistic").outcome));
+    expect(arena.poster.copy.headline).not.toBe(wild.poster.copy.headline);
+    expect(meta(arena.html, "og:image:alt")).not.toBe(meta(wild.html, "og:image:alt"));
+    expect(meta(arena.html, "og:description")).not.toBe(meta(wild.html, "og:description"));
+  });
+
+  it("still open the bout under the same rules as before: Arena by default, wild baked into -wild", () => {
+    const arena = byFile.get("hippopotamus-vs-lion-land.html")!;
+    expect(arena.html).toContain("a=Hippopotamus&amp;b=Lion&amp;environment=land&amp;mode=forced_fight");
+    expect(arena.html).toContain('get("mode")==="realistic"');
+    expect(arena.html).toContain("location.replace(u.href)");
+    expect(arena.html).toContain("<title>Hippopotamus vs Lion · Open Savannah · Animosity</title>");
+    const wild = byFile.get("hippopotamus-vs-lion-land-wild.html")!;
+    expect(wild.html).toContain("a=Hippopotamus&amp;b=Lion&amp;environment=land&amp;mode=realistic");
+  });
+});
+
+describe("daily share pages", () => {
+  const daily = entries.filter((e): e is ShareEntry & { kind: "daily" } => e.kind === "daily");
+
+  it("redirect to the daily route and are named daily-<n>", () => {
+    expect.hasAssertions();
+    daily.forEach((e, i) => {
+      expect(e.file).toBe(`daily-${i}.html`);
+      expect(e.html).toContain(`"/daily/${i}"`);
+      expect(e.html).toContain("Make your call");
+    });
+  });
+
+  it("contain no verdict anywhere: page, tags, alt text or poster words", () => {
+    expect.hasAssertions();
+    daily.forEach((e, i) => {
+      const bout = DAILY_BOUTS[i]!;
+      const find = (name: string) => roster.find((x) => x.name === name)!;
+      const result = scoreMatchup(find(bout.a), find(bout.b), { environment: bout.environment, mode: bout.mode, encounter: "face_off" });
+      const verdictWords = [
+        outcomeTitle(result.outcome), `${bout.a} favored`, `${bout.b} favored`, "Too close to call", "is favored", "outweighs",
+        ...result.factors.map((f) => f.reason),
+      ];
+      const everything = [e.html, ...Object.values(e.poster.copy)].join("\n");
+      for (const word of verdictWords) expect(everything, `${e.file}: ${word}`).not.toContain(word);
+      expect(everything).not.toMatch(/\d\s*to\s*\d|%/);
+      expect(meta(e.html, "og:image:alt")).toContain(`${bout.a} vs ${bout.b}`);
+    });
+  });
+});
+
+describe("share page security", () => {
+  it("loads no image or script file and carries only the inline script and style the CSP hashes", () => {
+    expect.hasAssertions();
+    for (const e of entries.slice(0, 40).concat(entries.slice(-40))) {
+      expect(e.html).not.toContain("<img");
+      expect(e.html).not.toMatch(/<script[^>]*src=/);
+      const csp = cspForInlineHtml(e.html);
+      expect(csp).toContain("img-src 'self' data:");
+      expect(csp).not.toContain("unsafe-inline");
+      expect(csp.match(/'sha256-/g)).toHaveLength(2);
+    }
+  });
+});

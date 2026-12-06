@@ -1,6 +1,6 @@
-import { FIGURE_REFERENCE, figureSize } from "@/components/arena/animal-figure";
-import { cubeRootScale, fitFigureScales, type Env } from "@/lib/arena";
-import type { PosterAnimal, PosterCopy } from "@/lib/poster-copy";
+import { FIGURE_REFERENCE, figureSize } from "../components/arena/animal-figure";
+import { cubeRootScale, fitFigureScales, type Env } from "./arena";
+import type { PosterAnimal, PosterCopy } from "./poster-copy";
 
 /**
  * The poster layout as plain data in the shape satori reads (no JSX, no React), so tests can read
