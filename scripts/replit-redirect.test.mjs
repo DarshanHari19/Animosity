@@ -12,11 +12,14 @@ before(async () => {
 });
 after(() => new Promise((r) => server.close(r)));
 
-// Raw request so the test controls the exact request target.
-function raw(method, target) {
+const PROXIED = "X-Forwarded-Proto: https\r\n";
+
+// Raw request so the test controls the exact request target. `extra` is raw
+// header text; by default the request looks like it came through Replit's proxy.
+function raw(method, target, extra = PROXIED) {
   return new Promise((resolve, reject) => {
     const s = net.connect(port, "127.0.0.1", () =>
-      s.write(`${method} ${target} HTTP/1.1\r\nHost: x\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`));
+      s.write(`${method} ${target} HTTP/1.1\r\nHost: x\r\n${extra}Connection: close\r\nContent-Length: 0\r\n\r\n`));
     let data = "";
     s.on("data", (d) => (data += d));
     s.on("error", reject);
@@ -39,7 +42,32 @@ const stays = (loc) => {
   assert.ok(!/[\r\n]/.test(loc));
 };
 
-test("preserves path and query", async () => {
+const HOSTILE = [
+  "http://evil.example/x?y=1",
+  "https://evil.example",
+  "http://evil.example:8080/p",
+  "//evil.example",
+  "///evil.example/x",
+  "/\\evil.example",
+  "\\\\evil.example",
+  "/\\/evil.example",
+  "@evil.example",
+  "evil.example:443",
+  "*",
+  "/%2F%2Fevil.example",
+  "/%5Cevil.example",
+  "/@evil.example",
+  "/.%2e/evil",
+  "/.//evil.example",
+  "/..//evil.example",
+  "/a/..//evil.example",
+  "/./\\evil.example",
+  "/x%0d%0aSet-Cookie:a=b",
+  "/x?next=https://evil.example",
+  "/x#@evil.example",
+];
+
+test("proxied: preserves path and query with a 301", async () => {
   const q = "/?a=Lion&b=Grizzly+bear&environment=land&mode=forced_fight";
   const r = await raw("GET", q);
   assert.equal(r.status, 301);
@@ -49,13 +77,13 @@ test("preserves path and query", async () => {
   assert.equal(s.headers.location, `${TARGET_ORIGIN}/share/lion-vs-tiger-land.html`);
 });
 
-test("sets cache header and a body with a link", async () => {
+test("proxied: cache header and a body with a link", async () => {
   const r = await raw("GET", "/x");
   assert.equal(r.headers["cache-control"], "public, max-age=86400");
   assert.match(r.body, /<a href="https:\/\/animosity\.app\/x">/);
 });
 
-test("HEAD has headers and no body; POST and others redirect too", async () => {
+test("proxied: HEAD has headers and no body; other methods redirect too", async () => {
   const h = await raw("HEAD", "/a?b=1");
   assert.equal(h.status, 301);
   assert.equal(h.headers.location, `${TARGET_ORIGIN}/a?b=1`);
@@ -67,28 +95,8 @@ test("HEAD has headers and no body; POST and others redirect too", async () => {
   }
 });
 
-test("open-redirect and injection attempts stay on animosity.app", async () => {
-  const targets = [
-    "http://evil.example/x?y=1",
-    "https://evil.example",
-    "http://evil.example:8080/p",
-    "//evil.example",
-    "///evil.example/x",
-    "/\\evil.example",
-    "\\\\evil.example",
-    "/\\/evil.example",
-    "@evil.example",
-    "evil.example:443",
-    "*",
-    "/%2F%2Fevil.example",
-    "/%5Cevil.example",
-    "/@evil.example",
-    "/.%2e/evil",
-    "/x%0d%0aSet-Cookie:a=b",
-    "/x?next=https://evil.example",
-    "/x#@evil.example",
-  ];
-  for (const t of targets) {
+test("proxied: open-redirect and injection attempts stay on animosity.app", async () => {
+  for (const t of HOSTILE) {
     const r = await raw("GET", t);
     // Node itself rejects some malformed targets with 400, which is also safe.
     if (r.status === 400) {
@@ -97,8 +105,15 @@ test("open-redirect and injection attempts stay on animosity.app", async () => {
     }
     assert.equal(r.status, 301, t);
     stays(r.headers.location);
+    assert.ok(!new URL(r.headers.location).pathname.startsWith("//"), r.headers.location);
     assert.equal(r.headers["set-cookie"], undefined, t);
   }
+});
+
+test("dot segments cannot rebuild a leading //", () => {
+  assert.equal(buildLocation("/.//evil.example"), `${TARGET_ORIGIN}/evil.example`);
+  assert.equal(buildLocation("/..//evil.example"), `${TARGET_ORIGIN}/evil.example`);
+  assert.equal(buildLocation("/a/..//evil.example"), `${TARGET_ORIGIN}/evil.example`);
 });
 
 test("buildLocation strips CR/LF and control characters", () => {
@@ -111,17 +126,63 @@ test("buildLocation strips CR/LF and control characters", () => {
   assert.equal(buildLocation("@evil"), `${TARGET_ORIGIN}/`);
 });
 
-test("body escapes HTML from the URL", async () => {
+test("proxied: body escapes HTML from the URL", async () => {
   const r = await raw("GET", "/x?a='\"<>&");
   assert.ok(!r.body.includes("<script"));
-  // Only the one anchor and the fixed markup may contain angle brackets.
   assert.equal((r.body.match(/</g) ?? []).length, 8, r.body);
 });
 
-test("very long URLs get 414 (or Node's own 431) and never a redirect", async () => {
+test("long URLs redirect to the home page, not a 414", async () => {
+  assert.equal(buildLocation("/" + "a".repeat(5000)), `${TARGET_ORIGIN}/`);
   const r = await raw("GET", "/" + "a".repeat(5000));
-  assert.equal(r.status, 414);
-  assert.equal(r.headers.location, undefined);
+  assert.equal(r.status, 301);
+  assert.equal(r.headers.location, `${TARGET_ORIGIN}/`);
+  // Beyond Node's header limit, Node answers 431 (or drops the socket) itself.
   const huge = await raw("GET", "/" + "a".repeat(200000)).catch(() => ({ status: 0 }));
   assert.ok([0, 414, 431].includes(huge.status), String(huge.status));
+  assert.equal(huge.headers?.location, undefined);
+});
+
+test("no X-Forwarded-Proto (health check): 200 page, no Location", async () => {
+  const q = "/?a=Lion&b=Grizzly+bear&environment=land&mode=forced_fight";
+  const r = await raw("GET", q, "");
+  assert.equal(r.status, 200);
+  assert.equal(r.headers.location, undefined);
+  assert.equal(r.headers["cache-control"], "no-store");
+  const url = `${TARGET_ORIGIN}${q}`.replace(/&/g, "&#38;");
+  assert.ok(r.body.includes(`<meta http-equiv="refresh" content="0;url=${url}">`), r.body);
+  assert.ok(r.body.includes(`<a href="${url}">`), r.body);
+  assert.ok(r.body.includes(`location.replace(${JSON.stringify(`${TARGET_ORIGIN}${q}`)})`), r.body);
+  const h = await raw("HEAD", "/x", "");
+  assert.equal(h.status, 200);
+  assert.equal(h.body, "");
+});
+
+test("no X-Forwarded-Proto: hostile targets cannot leave animosity.app or break out", async () => {
+  const targets = [...HOSTILE, "/x?a=\"><script>alert(1)</script>", "/x?a='</script><script>1", "/x?a=\u2028\u2029"];
+  for (const t of targets) {
+    const r = await raw("GET", t, "");
+    if (r.status === 400) continue;
+    assert.equal(r.status, 200, t);
+    assert.equal(r.headers.location, undefined);
+    // Every URL in the page: refresh, anchor, and script literal.
+    const refresh = /content="0;url=([^"]*)"/.exec(r.body);
+    const href = /<a href="([^"]*)"/.exec(r.body);
+    const lit = /location\.replace\((".*")\)<\/script>/.exec(r.body);
+    assert.ok(refresh && href && lit, `${t}: ${r.body}`);
+    const unescape = (s) => s.replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n)));
+    stays(unescape(refresh[1]));
+    stays(unescape(href[1]));
+    stays(JSON.parse(lit[1]));
+    // Exactly one script element, closed once; no raw quote/angle injected.
+    assert.equal((r.body.match(/<script/g) ?? []).length, 1, `${t}: ${r.body}`);
+    assert.equal((r.body.match(/<\/script/g) ?? []).length, 1, `${t}: ${r.body}`);
+    assert.ok(!/[\u2028\u2029]/.test(r.body), t);
+  }
+});
+
+test("no X-Forwarded-Proto: long URLs go to the home page", async () => {
+  const r = await raw("GET", "/" + "a".repeat(5000), "");
+  assert.equal(r.status, 200);
+  assert.ok(r.body.includes(`location.replace("${TARGET_ORIGIN}/")`));
 });
