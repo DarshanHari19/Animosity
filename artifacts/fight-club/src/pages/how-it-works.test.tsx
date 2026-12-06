@@ -31,5 +31,7 @@ describe("How it works page", () => {
     );
     expect(screen.getByTestId("link-how-it-works-page").getAttribute("href")).toBe("/app/how-it-works");
     expect(screen.getByTestId("link-how-it-works-details").getAttribute("href")).toBe("/app/how-it-works");
+    expect(screen.getByTestId("link-sources").getAttribute("href")).toBe("/app/fighters");
+    expect(screen.queryByTestId("list-trait-sources")).toBeNull();
   });
 });

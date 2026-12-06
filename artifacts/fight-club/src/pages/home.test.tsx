@@ -100,7 +100,7 @@ describe("Picker", () => {
     mountHome();
     await advance();
     expect(screen.getByText("ANIMOSITY")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Sources" })).toHaveAttribute("href", "#trait-sources");
+    expect(screen.getByRole("link", { name: "Fighters & sources" })).toHaveAttribute("href", "/fighters");
     expect(screen.getByText("Who's favored, and why. Every number shows its source.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Arena" })).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByTestId("text-mode-caption").textContent).toBe("No retreat. Environmental disadvantages still count.");
