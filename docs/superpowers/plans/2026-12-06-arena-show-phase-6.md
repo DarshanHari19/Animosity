@@ -8,7 +8,7 @@
 
 ## Architecture
 
-- **No change under `artifacts/api-server/server` except one new test case** in the existing `static-site.test.ts` (that is where the static-site tests live; `src/static-site.ts` itself is expected to need no change). No engine, `traits.json`, tier, verdict-text or narration change. The build only *calls* `scoreMatchup`, the same way the Phase 4/5 tests do.
+- **No change under `artifacts/api-server/server`.** The new backend test lives in `artifacts/api-server/src/` (the test script gains a `src/*.test.ts` glob); `src/static-site.ts` is expected to need no change. No engine, `traits.json`, tier, verdict-text or narration change. The build only *calls* `scoreMatchup`, the same way the Phase 4/5 tests do.
 - **Rendering at build time** inside the `sharePages` Vite plugin: `satori` (layout to SVG) then `@resvg/resvg-wasm` (SVG to PNG). Both are pure JS/wasm, no native binaries. Fonts: `@fontsource/cinzel` (700) and `@fontsource/inter` (400, 600) `.woff` files from `node_modules`, no network. Added as `devDependencies` of `@workspace/fight-club` (all its deps are dev deps; the deploy build installs them).
 - **Drawings:** the real `AnimalFigure` is rendered with `react-dom/server` `renderToStaticMarkup`, given an `xmlns`, and embedded as an `<img>` data URI. Sizes use the same `cubeRootScale` / `fitFigureScales` / `figureSize` as the VS screen, so the pair is drawn to scale.
 - **Poster copy is a pure module** (`src/lib/poster-copy.ts`) from the engine result. The layout tree (`src/lib/poster-tree.ts`) is pure data (plain objects, no JSX), so tests can read every string in it without rendering.
@@ -83,7 +83,7 @@ posterTree(copy, figures: { red: Figure; blue: Figure }): SatoriNode   // pure
 - Implement; wire posters into `generateBundle` and the dev middleware; commit.
 
 ### Task 6: Static site test
-**Files:** `artifacts/api-server/server/static-site.test.ts` (one new case only).
+**Files:** `artifacts/api-server/src/share-posters.test.ts` (new; the `src/*.test.ts` glob is added to the package test script, because `server/` is off limits for this phase).
 - Test: `share/x.png` -> 200, `image/png`, `Cache-Control: public, max-age=3600`, global CSP and `nosniff` present; missing poster -> 404 not HTML; share page still gets its own hash CSP. Change `src/static-site.ts` only if it fails.
 
 ### Task 7: Build, look, report
