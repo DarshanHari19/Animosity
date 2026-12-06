@@ -324,6 +324,20 @@ describe("Leaving a daily", () => {
     expect(stored()).toBe(before);
   });
 
+  it("Back from the picker to the daily URL re-opens the daily on its VS screen, never its verdict", async () => {
+    await openDaily(0);
+    fireEvent.click(screen.getByTestId("button-change"));
+    await advance();
+    expect(screen.getByTestId("button-start")).toBeInTheDocument();
+    window.history.back();
+    await advance(1);
+    await advance(1);
+    await advance(30000);
+    expect(window.location.pathname).toBe("/daily/0");
+    expect(screen.getByTestId("stage-vs")).toBeInTheDocument();
+    expect(screen.queryByTestId("text-outcome")).not.toBeInTheDocument();
+  });
+
   it("New matchup from a daily verdict returns to a picker whose URL is no longer the daily", async () => {
     await openDaily(0);
     await ring();

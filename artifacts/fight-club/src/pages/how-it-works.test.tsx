@@ -26,7 +26,7 @@ describe("How it works page", () => {
     render(
       <Router hook={hook} base="/app">
         <PickerStage list={[]} loading={false} error={null} onRetry={() => {}}
-          sel={{ a: "", b: "", environment: "land", mode: "realistic" } as never} setSel={() => {}} onStart={() => {}} />
+          sel={{ a: "", b: "", environment: "land", mode: "realistic" } as never} setSel={() => {}} onStart={() => {}} onDaily={() => {}} />
       </Router>,
     );
     expect(screen.getByTestId("link-how-it-works-page").getAttribute("href")).toBe("/app/how-it-works");

@@ -82,7 +82,7 @@ export function PickerStage({ list, loading, error, onRetry, sel, setSel, onStar
             <div className="display" style={{ fontWeight: 700, fontSize: "clamp(34px, 6vw, 44px)", letterSpacing: ".12em", lineHeight: 1 }} data-testid="text-brand">ANIMOSITY</div>
             <div className="muted" style={{ fontSize: 16 }}>Who's favored, and why. Every number shows its source.</div>
           </div>
-          <nav aria-label="Main" style={{ display: "flex", gap: 24, fontSize: 15, fontWeight: 500 }}>
+          <nav aria-label="Main" className="main-nav" style={{ display: "flex", flexWrap: "wrap", gap: "6px 22px", fontSize: 15, fontWeight: 500 }}>
             <a href={`${import.meta.env.BASE_URL}daily`} onClick={openDaily(onDaily)} data-testid="link-daily">Today's bout</a>
             <a href="#how" onClick={scrollTo("how")} data-testid="link-how">How it works</a>
             <Link href="/fighters" data-testid="link-sources">Fighters &amp; sources</Link>

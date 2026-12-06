@@ -92,7 +92,7 @@ export function VerdictStage({ sel, red, blue, response, call, daily = null, str
           <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "center", alignItems: "center", gap: 10, paddingTop: 6 }}>
             <button type="button" className="btn btn-primary" onClick={share} data-testid="button-share">Share this bout</button>
             <div role="group" aria-labelledby="swap-label" style={{ display: "flex", flexWrap: "wrap", justifyContent: "center", alignItems: "center", gap: 10 }}>
-              <span id="swap-label" className="dim" style={{ fontSize: 14 }} data-testid="label-swap">Try another floor:</span>
+              <span id="swap-label" className="dim" style={{ fontSize: 14, flexBasis: "100%", textAlign: "center" }} data-testid="label-swap">Try another floor:</span>
               {ENVIRONMENTS.filter((env) => env !== sel.environment).map((env) => (
                 <button key={env} type="button" className="btn btn-ghost" onClick={() => onSwap({ ...sel, environment: env })} data-testid={`button-swap-${env}`}>
                   {TERRAINS[env].short}

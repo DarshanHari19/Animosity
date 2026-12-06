@@ -188,6 +188,11 @@ try {
         await page.getByTestId("arena-stage").waitFor({ timeout: 20_000 });
         await shoot(page, "bout", vp);
 
+        // A daily link opens on its VS screen (fight POST blocked as above); the verdict is never shown.
+        await page.goto(base + "/daily", { waitUntil: "domcontentloaded" });
+        await page.getByTestId("text-vs-daily").waitFor({ timeout: 20_000 });
+        await shoot(page, "daily-vs", vp);
+
         await page.goto(base + "/how-it-works", { waitUntil: "domcontentloaded" });
         await page.getByTestId("text-how-title").waitFor({ timeout: 20_000 });
         await shoot(page, "how-it-works", vp);
