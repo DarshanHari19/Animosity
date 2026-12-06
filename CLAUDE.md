@@ -10,6 +10,7 @@ Animosity is a fact-based animal matchup simulator. A deterministic engine decid
 4. Stop and ask before creating accounts, spending money, changing DNS, running paid evals, merging to main, or deleting anything on Replit.
 5. Stay inside the repo. Stop and ask before installing system software (Homebrew, global npm packages, runtimes), changing files outside the repo (except the vault note in Project memory), or deleting anything outside the repo, including caches. Project dependencies through `pnpm install` are fine.
 6. End each task with a short report: what changed, test counts, and anything done that wasn't asked for.
+7. Build test-first (TDD). Write the failing test, run it and confirm it fails for the expected reason, write the minimum code to pass, rerun it, then refactor. Bug fixes start with a test that reproduces the bug. Plans list the tests before the code. Rewriting a test is allowed only where a task deliberately replaces the UI or behavior it covers, and each changed expectation is listed in the PR; this never overrides rule 2.
 
 ## Secrets
 
@@ -60,6 +61,7 @@ Node 24 (`.nvmrc`) and pnpm 10.26.1 (`packageManager`). Run from the repo root.
 - `METHODOLOGY.md`: scoring rules, outputs, limitations, changelog
 - `SOURCES.md`: data provenance and source tiers
 - `docs/MIGRATION_PLAN.md`: current work, one phase at a time
+- `docs/ARENA_SHOW_PLAN.md`: product roadmap (the Arena show), one phase at a time; design in `docs/superpowers/specs/2026-12-06-arena-show-design.md`
 
 ## Project memory
 
