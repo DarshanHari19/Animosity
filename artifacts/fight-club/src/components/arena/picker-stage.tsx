@@ -1,10 +1,14 @@
-import type { MouseEvent, ReactElement } from "react";
+import { useState, type MouseEvent, type ReactElement } from "react";
 import type { Animal } from "@workspace/api-client-react";
 import { Link } from "wouter";
 import { ArcadeBand } from "./arcade-band";
+import { CornerSlot } from "./corner-slot";
+import { FighterGrid } from "./fighter-grid";
 import {
-  ENVIRONMENTS, formatMass, LEVELS, MODE_COPY, MODES, STYLE_LABEL, TERRAINS, type Env, type Mode, type Selection,
+  applyTilePick, ENVIRONMENTS, MODE_COPY, MODES, SUGGESTED_MATCHUP, TERRAINS, type Corner, type Env, type Mode, type Selection,
 } from "@/lib/arena";
+
+const FLOOR_LABEL: Record<Env, string> = { land: "Land", shallow_water: "Shallows", deep_water: "Deep water" };
 
 const TERRAIN_ICON: Record<Env, ReactElement> = {
   land: <><circle cx="20" cy="13" r="6" /><path d="M4 32 H36" /><path d="M10 32 l2 -6 M14 32 l-1 -5 M26 32 l2 -6 M30 32 l-1 -5" /></>,
@@ -19,34 +23,6 @@ function scrollTo(id: string) {
   };
 }
 
-function Corner({ side, label, value, animal, list, disabled, environment, onPick }: {
-  side: "a" | "b"; label: string; value: string; animal: Animal | undefined; list: Animal[];
-  disabled: boolean; environment: Env; onPick: (v: string) => void;
-}) {
-  const color = side === "a" ? "red" : "blue";
-  const level = animal ? LEVELS[animal.environments[environment]] : null;
-  return (
-    <div className={`panel enter ${side === "a" ? "enter-1" : "enter-2"}`}
-      style={{ flex: "1 1 320px", display: "flex", flexDirection: "column", gap: 16, padding: 24 }}>
-      <label htmlFor={`corner-${side}`} className={color}
-        style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, fontWeight: 600, letterSpacing: ".16em", textTransform: "uppercase" }}>
-        <span aria-hidden="true" className={`dot dot-${color}`} />{label}
-      </label>
-      <select id={`corner-${side}`} className="corner-select" value={value} disabled={disabled}
-        onChange={(e) => onPick(e.target.value)} data-testid={`select-animal-${side}`}>
-        <option value="">Choose a fighter</option>
-        {list.map((x) => <option key={x.name} value={x.name}>{x.name}</option>)}
-      </select>
-      <dl style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 12, margin: 0 }}>
-        <div className="stat"><dt>Weight</dt><dd data-testid={`text-weight-${side}`}>{animal ? formatMass(animal.mass_kg) : "—"}</dd></div>
-        <div className="stat"><dt>Style</dt><dd data-testid={`text-style-${side}`}>{animal ? STYLE_LABEL[animal.fighting_style] : "—"}</dd></div>
-        <div className="stat"><dt>{TERRAINS[environment].short}</dt>
-          <dd className={level ? `tone-${level.tone}` : undefined} data-testid={`text-level-${side}`}>{level ? level.label : "—"}</dd></div>
-      </dl>
-    </div>
-  );
-}
-
 export function PickerStage({ list, loading, error, onRetry, sel, setSel, onStart }: {
   list: Animal[]; loading: boolean; error: string | null; onRetry: () => void;
   sel: Selection; setSel: (patch: Partial<Selection>) => void; onStart: () => void;
@@ -57,6 +33,18 @@ export function PickerStage({ list, loading, error, onRetry, sel, setSel, onStar
     ? `${sel.a} vs ${sel.b} · ${TERRAINS[sel.environment].name} · ${MODE_COPY[sel.mode].rules}`
     : `Pick both corners · ${TERRAINS[sel.environment].name} · ${MODE_COPY[sel.mode].rules}`;
   const disabled = list.length === 0;
+  const [active, setActive] = useState<Corner>(() => (sel.a !== "" && sel.b === "" ? "b" : "a"));
+  const pick = (name: string) => {
+    const { patch, nextActive } = applyTilePick(sel, active, name);
+    setSel(patch);
+    setActive(nextActive);
+  };
+  const clear = (side: Corner) => { setSel({ [side]: "" }); setActive(side); };
+  const suggest = sel.a === "" && sel.b === "" && [SUGGESTED_MATCHUP.a, SUGGESTED_MATCHUP.b].every((n) => !!byName(n));
+  const useSuggestion = () => {
+    setSel({ a: SUGGESTED_MATCHUP.a, b: SUGGESTED_MATCHUP.b, environment: SUGGESTED_MATCHUP.environment });
+    setActive("b");
+  };
 
   return (
     <div className="page">
@@ -74,15 +62,12 @@ export function PickerStage({ list, loading, error, onRetry, sel, setSel, onStar
           </nav>
         </header>
 
-        <section aria-labelledby="fighters" style={{ display: "flex", flexDirection: "column", gap: 20 }}>
-          <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-            <div className="eyebrow">Tonight's bout</div>
-            <h1 id="fighters" className="display" style={{ margin: 0, fontSize: 30, fontWeight: 700 }}>Choose your fighters</h1>
-          </div>
-          {loading && <div data-testid="status-animals-loading" aria-busy="true" style={{ display: "flex", flexWrap: "wrap", gap: 20 }}>
+        <section aria-labelledby="fighters" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+          <h1 id="fighters" className="display" style={{ margin: 0, fontSize: 28, fontWeight: 700 }}>Choose your fighters</h1>
+          {loading && <div data-testid="status-animals-loading" aria-busy="true" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
             <span className="sr-only-x">Loading animals...</span>
-            <div className="skeleton" style={{ flex: "1 1 320px", height: 190 }} />
-            <div className="skeleton" style={{ flex: "1 1 320px", height: 190 }} />
+            <div className="skeleton" style={{ height: 96 }} />
+            <div className="skeleton" style={{ height: 220 }} />
           </div>}
           {error && <div role="alert" className="panel" data-testid="status-animals-error"
             style={{ padding: 18, display: "flex", flexWrap: "wrap", alignItems: "center", gap: 14, borderColor: "var(--cannot)" }}>
@@ -90,45 +75,49 @@ export function PickerStage({ list, loading, error, onRetry, sel, setSel, onStar
             <button type="button" className="btn btn-ghost" style={{ minHeight: 44 }} onClick={onRetry} data-testid="button-retry-animals">Retry</button>
           </div>}
           {!loading && !error && list.length === 0 && <div className="panel muted" style={{ padding: 18 }} data-testid="status-animals-empty">No animals available.</div>}
-          {!loading && <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 20 }}>
-            <Corner side="a" label="Red corner" value={sel.a} animal={byName(sel.a)} list={list} disabled={disabled}
-              environment={sel.environment} onPick={(a) => setSel({ a })} />
-            <div aria-hidden="true" className="display" style={{ flex: "0 0 auto", margin: "0 auto", width: 88, height: 88, borderRadius: "50%", border: "2px solid var(--bronze)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 30, fontWeight: 700, color: "var(--bronze)" }}>VS</div>
-            <Corner side="b" label="Blue corner" value={sel.b} animal={byName(sel.b)} list={list} disabled={disabled}
-              environment={sel.environment} onPick={(b) => setSel({ b })} />
-          </div>}
+          {!loading && <>
+            <div className="slots">
+              <CornerSlot side="a" animal={byName(sel.a)} active={active === "a"} disabled={disabled}
+                environment={sel.environment} onActivate={() => setActive("a")} onClear={() => clear("a")} />
+              <div aria-hidden="true" className="display slots-vs">VS</div>
+              <CornerSlot side="b" animal={byName(sel.b)} active={active === "b"} disabled={disabled}
+                environment={sel.environment} onActivate={() => setActive("b")} onClear={() => clear("b")} />
+            </div>
+            {suggest && (
+              <button type="button" className="btn btn-ghost suggest" onClick={useSuggestion} data-testid="button-suggested">
+                Try {SUGGESTED_MATCHUP.a} vs {SUGGESTED_MATCHUP.b} {TERRAINS[SUGGESTED_MATCHUP.environment].short.toLowerCase()}
+              </button>
+            )}
+            {!disabled && <FighterGrid list={list} a={sel.a} b={sel.b} onPick={pick} />}
+          </>}
         </section>
 
-        <section aria-labelledby="floor" style={{ display: "flex", flexDirection: "column", gap: 20 }}>
-          <h2 id="floor" className="display" style={{ margin: 0, fontSize: 24, fontWeight: 700 }}>Set the arena floor</h2>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 16 }}>
+        <section aria-label="Floor and rules" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+          <div className="chip-row" role="group" aria-label="Arena floor">
+            <span className="chip-label" aria-hidden="true">Floor</span>
             {ENVIRONMENTS.map((env) => (
-              <button key={env} type="button" className="terrain-card" aria-pressed={sel.environment === env}
+              <button key={env} type="button" className="chip-btn" aria-pressed={sel.environment === env}
                 onClick={() => setSel({ environment: env })} data-testid={`button-terrain-${env}`}>
-                <svg aria-hidden="true" width="40" height="40" viewBox="0 0 40 40" fill="none" stroke="#C99A4E" strokeWidth="2" strokeLinecap="round">{TERRAIN_ICON[env]}</svg>
-                <span className="display" style={{ fontSize: 20, fontWeight: 700 }}>{TERRAINS[env].name}</span>
-                <span className="muted" style={{ fontSize: 14 }}>{TERRAINS[env].blurb}</span>
+                <svg aria-hidden="true" width="22" height="22" viewBox="0 0 40 40" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">{TERRAIN_ICON[env]}</svg>
+                {FLOOR_LABEL[env]}
               </button>
             ))}
           </div>
-        </section>
-
-        <section aria-labelledby="rules" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-          <h2 id="rules" className="display" style={{ margin: 0, fontSize: 24, fontWeight: 700 }}>Rules of the bout</h2>
-          <div role="group" aria-label="Rules of the bout" style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
+          <div className="chip-row" role="group" aria-label="Rules of the bout">
+            <span className="chip-label" aria-hidden="true">Rules</span>
             {MODES.map((m: Mode) => (
-              <button key={m} type="button" className="pill" aria-pressed={sel.mode === m}
+              <button key={m} type="button" className="chip-btn" aria-pressed={sel.mode === m}
                 onClick={() => setSel({ mode: m })} data-testid={`mode-${m === "realistic" ? "realistic" : "forced-fight"}`}>
                 {MODE_COPY[m].label}
               </button>
             ))}
           </div>
-          <p className="muted" style={{ margin: 0, fontSize: 15 }} data-testid="text-mode-caption">{MODE_COPY[sel.mode].caption}</p>
+          <p className="muted" style={{ margin: 0, fontSize: 14 }} data-testid="text-mode-caption">{MODE_COPY[sel.mode].caption}</p>
         </section>
 
-        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 20, borderTop: "1px solid var(--stone-band)", paddingTop: 24 }}>
+        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 14, borderTop: "1px solid var(--stone-band)", paddingTop: 20 }}>
           <button type="button" className="btn btn-primary" style={{ minHeight: 58, padding: "0 40px", fontSize: 20 }}
-            disabled={!ready} onClick={onStart} data-testid="button-start">Start the bout</button>
+            disabled={!ready} onClick={onStart} data-testid="button-start">To the ring</button>
           <span className="muted" style={{ fontSize: 15 }} data-testid="text-summary">{summary}</span>
         </div>
 

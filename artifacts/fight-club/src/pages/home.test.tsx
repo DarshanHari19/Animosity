@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Animal, FightInputEnvironment, FightInputMode, FightResponse } from "@workspace/api-client-react";
 import Home from "./home";
 import { figureSize } from "@/components/arena/animal-figure";
+import { slug } from "@/components/arena/fighter-card";
 import { animals, deferred, jsonResponse, responseFixture } from "../test/fixtures";
 
 // Exercise the real generated hooks and JSON transport, but forbid live requests.
@@ -40,12 +41,18 @@ function mountHome() {
   return render(<QueryClientProvider client={client}><Home /></QueryClientProvider>);
 }
 
+const tile = (name: string) => screen.getByTestId(`tile-${slug(name)}`);
+const slotName = (side: "a" | "b") => screen.getByTestId(`slot-name-${side}`);
+
+/** Activates each corner, then taps its fighter, so it works from any picker state. */
 function selectAnimals(a = "Lion", b = "Grizzly bear") {
-  fireEvent.change(screen.getByLabelText("Red corner"), { target: { value: a } });
-  fireEvent.change(screen.getByLabelText("Blue corner"), { target: { value: b } });
+  fireEvent.click(screen.getByTestId("slot-a"));
+  fireEvent.click(tile(a));
+  fireEvent.click(screen.getByTestId("slot-b"));
+  fireEvent.click(tile(b));
 }
 
-const startButton = () => screen.getByRole("button", { name: "Start the bout" });
+const startButton = () => screen.getByRole("button", { name: "To the ring" });
 
 async function toVs() {
   mountHome();
@@ -122,13 +129,13 @@ describe("Picker", () => {
     expect(screen.getByTestId("text-summary")).toHaveTextContent("Hippopotamus vs Lion · Open Ocean · Arena rules");
   });
 
-  it("disables Start the bout until both corners are set, including identical selections", async () => {
+  it("disables To the ring until both corners are set, including identical selections", async () => {
     mountHome();
     await advance();
     expect(startButton()).toBeDisabled();
-    fireEvent.change(screen.getByLabelText("Red corner"), { target: { value: "Lion" } });
+    fireEvent.click(tile("Lion"));
     expect(startButton()).toBeDisabled();
-    fireEvent.change(screen.getByLabelText("Blue corner"), { target: { value: "Lion" } });
+    fireEvent.click(tile("Lion"));
     expect(startButton()).toBeEnabled();
     fireEvent.click(startButton());
     await advance();
@@ -175,14 +182,119 @@ describe("Picker", () => {
     pending.resolve(jsonResponse({ error: "Fixture animals unavailable", code: "fixture-error" }, 503));
     await advance();
     expect(screen.getByTestId("status-animals-error")).toHaveTextContent("Could not load animals: Fixture animals unavailable (fixture-error)");
-    expect(screen.getByLabelText("Red corner")).toBeDisabled();
+    expect(screen.getByTestId("slot-a")).toBeDisabled();
+    expect(screen.queryByTestId("tile-lion")).not.toBeInTheDocument();
     expect(startButton()).toBeDisabled();
     animalReply = async () => jsonResponse(animals);
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     await advance();
     expect(screen.queryByTestId("status-animals-error")).not.toBeInTheDocument();
-    expect(screen.getByLabelText("Red corner")).toBeEnabled();
+    expect(screen.getByTestId("slot-a")).toBeEnabled();
+    expect(tile("Lion")).toBeEnabled();
     expect(fetchMock.mock.calls.filter(([url]) => url === "/api/animals")).toHaveLength(2);
+  });
+
+  it("renders one real button per animal with an announced pressed state and corner", async () => {
+    animalReply = async () => jsonResponse(heavyAnimals());
+    mountHome();
+    await advance();
+    const hippo = screen.getByRole("button", { name: "Hippopotamus" });
+    expect(hippo).toBe(tile("Hippopotamus"));
+    expect(hippo).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(hippo);
+    expect(hippo).toHaveAttribute("aria-pressed", "true");
+    expect(hippo).toHaveAccessibleDescription("Red corner");
+    fireEvent.click(tile("Lion"));
+    expect(tile("Lion")).toHaveAccessibleDescription("Blue corner");
+    expect(within(tile("Lion")).getByText("Blue")).toBeInTheDocument();
+  });
+
+  it("fills red, then blue, then replaces blue on a third tap", async () => {
+    mountHome();
+    await advance();
+    expect(screen.getByTestId("slot-a")).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(tile("Lion"));
+    expect(slotName("a")).toHaveTextContent("Lion");
+    expect(screen.getByTestId("slot-b")).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(tile("Grizzly bear"));
+    expect(slotName("b")).toHaveTextContent("Grizzly bear");
+    fireEvent.click(tile("Lion"));
+    expect(slotName("a")).toHaveTextContent("Lion");
+    expect(slotName("b")).toHaveTextContent("Lion");
+    fireEvent.click(tile("Grizzly bear"));
+    expect(slotName("a")).toHaveTextContent("Lion");
+    expect(slotName("b")).toHaveTextContent("Grizzly bear");
+    expect(new URLSearchParams(window.location.search).get("b")).toBe("Grizzly bear");
+  });
+
+  it("lets a slot tap choose which corner the next tile replaces", async () => {
+    mountHome();
+    await advance();
+    selectAnimals("Lion", "Grizzly bear");
+    fireEvent.click(screen.getByTestId("slot-a"));
+    expect(screen.getByTestId("slot-a")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("slot-b")).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(tile("Grizzly bear"));
+    expect(slotName("a")).toHaveTextContent("Grizzly bear");
+    expect(slotName("b")).toHaveTextContent("Grizzly bear");
+    expect(tile("Grizzly bear")).toHaveAccessibleDescription("Red corner and Blue corner");
+  });
+
+  it("clears a corner, updates the URL, disables the button and makes that corner active", async () => {
+    mountHome();
+    await advance();
+    selectAnimals();
+    expect(startButton()).toBeEnabled();
+    fireEvent.click(screen.getByTestId("button-clear-a"));
+    expect(slotName("a")).toHaveTextContent("Choose a fighter");
+    expect(startButton()).toBeDisabled();
+    expect(new URLSearchParams(window.location.search).get("a")).toBeNull();
+    expect(screen.getByTestId("slot-a")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.queryByTestId("button-clear-a")).not.toBeInTheDocument();
+    fireEvent.click(tile("Lion"));
+    expect(slotName("a")).toHaveTextContent("Lion");
+  });
+
+  it("offers a suggested matchup that fills both corners and the floor, then goes away", async () => {
+    animalReply = async () => jsonResponse(heavyAnimals());
+    mountHome();
+    await advance();
+    fireEvent.click(screen.getByTestId("button-terrain-deep_water"));
+    expect(screen.getByTestId("button-suggested")).toHaveTextContent("Try Hippopotamus vs Lion on land");
+    fireEvent.click(screen.getByTestId("button-suggested"));
+    expect(slotName("a")).toHaveTextContent("Hippopotamus");
+    expect(slotName("b")).toHaveTextContent("Lion");
+    expect(screen.getByTestId("button-terrain-land")).toHaveAttribute("aria-pressed", "true");
+    expect(startButton()).toBeEnabled();
+    expect(screen.queryByTestId("button-suggested")).not.toBeInTheDocument();
+    expect(fightBodies()).toEqual([]);
+  });
+
+  it("hides the suggestion once a corner is chosen or when the roster lacks its animals", async () => {
+    const first = mountHome();
+    await advance();
+    expect(screen.queryByTestId("button-suggested")).not.toBeInTheDocument();
+    first.unmount();
+    animalReply = async () => jsonResponse(heavyAnimals());
+    mountHome();
+    await advance();
+    fireEvent.click(tile("Lion"));
+    expect(screen.queryByTestId("button-suggested")).not.toBeInTheDocument();
+  });
+
+  it("marks the floor and rules chips as pressed and keeps the level on each slot", async () => {
+    animalReply = async () => jsonResponse(heavyAnimals());
+    mountHome();
+    await advance();
+    expect(screen.getByTestId("button-terrain-land")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("button-terrain-land")).toHaveTextContent("Land");
+    expect(screen.getByTestId("button-terrain-shallow_water")).toHaveTextContent("Shallows");
+    expect(screen.getByTestId("button-terrain-deep_water")).toHaveTextContent("Deep water");
+    selectAnimals("Hippopotamus", "Lion");
+    fireEvent.click(screen.getByTestId("button-terrain-shallow_water"));
+    expect(screen.getByTestId("button-terrain-shallow_water")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("button-terrain-land")).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByTestId("text-level-b")).toHaveTextContent("Can't fight");
   });
 
   it("handles an empty animal list without enabling corners or Start", async () => {
@@ -190,7 +302,8 @@ describe("Picker", () => {
     mountHome();
     await advance();
     expect(screen.getByText("No animals available.")).toBeInTheDocument();
-    expect(screen.getByLabelText("Red corner")).toBeDisabled();
+    expect(screen.getByTestId("slot-a")).toBeDisabled();
+    expect(screen.queryByTestId("tile-lion")).not.toBeInTheDocument();
     expect(startButton()).toBeDisabled();
   });
 });
@@ -223,7 +336,7 @@ describe("Fight requests", () => {
     fireEvent.click(screen.getByRole("button", { name: "Change fighters" }));
     await advance(1);
     await advance(1);
-    expect(screen.getByLabelText("Red corner")).toHaveValue("Lion");
+    expect(slotName("a")).toHaveTextContent("Lion");
     fightReply = async () => jsonResponse(responseFixture({ kind: "even" }));
     selectAnimals("Grizzly bear", "Lion");
     fireEvent.click(startButton());
@@ -730,8 +843,8 @@ describe("Verdict", () => {
     expect(screen.getByTestId("stage-bout")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Skip to the verdict" }));
     fireEvent.click(screen.getByRole("button", { name: "New matchup" }));
-    expect(screen.getByRole("button", { name: "Start the bout" })).toBeInTheDocument();
-    expect(screen.getByLabelText("Red corner")).toHaveValue("Hippopotamus");
+    expect(screen.getByRole("button", { name: "To the ring" })).toBeInTheDocument();
+    expect(slotName("a")).toHaveTextContent("Hippopotamus");
   });
 });
 
@@ -776,8 +889,8 @@ describe("URL and history", () => {
     expect(fightBodies()).toEqual([{ animalA: "Grizzly bear", animalB: "Lion", environment: "shallow_water", mode: "realistic", encounter: "face_off" }]);
     expect(screen.getByTestId("stage-bout")).toBeInTheDocument();
     await goBack();
-    expect(screen.getByLabelText("Red corner")).toHaveValue("Grizzly bear");
-    expect(screen.getByLabelText("Blue corner")).toHaveValue("Lion");
+    expect(slotName("a")).toHaveTextContent("Grizzly bear");
+    expect(slotName("b")).toHaveTextContent("Lion");
     expect(screen.getByTestId("button-terrain-shallow_water")).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByRole("button", { name: "In the wild" })).toHaveAttribute("aria-pressed", "true");
   });
@@ -787,15 +900,15 @@ describe("URL and history", () => {
     mountHome();
     await advance();
     expect(fightBodies()).toHaveLength(0);
-    expect(screen.getByLabelText("Red corner")).toHaveValue("Lion");
-    expect(screen.getByLabelText("Blue corner")).toHaveValue("");
+    expect(slotName("a")).toHaveTextContent("Lion");
+    expect(slotName("b")).toHaveTextContent("Choose a fighter");
   });
 
   it("browser Back returns from the VS reveal to the picker", async () => {
     await toVs();
     expect(screen.getByTestId("stage-vs")).toBeInTheDocument();
     await goBack();
-    expect(screen.getByRole("button", { name: "Start the bout" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "To the ring" })).toBeInTheDocument();
   });
 });
 
