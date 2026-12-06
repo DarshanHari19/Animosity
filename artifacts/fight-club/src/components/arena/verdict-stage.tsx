@@ -91,11 +91,14 @@ export function VerdictStage({ sel, red, blue, response, call, daily = null, str
           {climax && <p style={{ margin: 0, maxWidth: 680, fontSize: 18, lineHeight: 1.5, fontStyle: "italic", color: "var(--text-2)" }} data-testid="text-climax">{climax}</p>}
           <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "center", alignItems: "center", gap: 10, paddingTop: 6 }}>
             <button type="button" className="btn btn-primary" onClick={share} data-testid="button-share">Share this bout</button>
-            {ENVIRONMENTS.filter((env) => env !== sel.environment).map((env) => (
-              <button key={env} type="button" className="btn btn-ghost" onClick={() => onSwap({ ...sel, environment: env })} data-testid={`button-swap-${env}`}>
-                {TERRAINS[env].short}
-              </button>
-            ))}
+            <div role="group" aria-labelledby="swap-label" style={{ display: "flex", flexWrap: "wrap", justifyContent: "center", alignItems: "center", gap: 10 }}>
+              <span id="swap-label" className="dim" style={{ fontSize: 14 }} data-testid="label-swap">Try another floor:</span>
+              {ENVIRONMENTS.filter((env) => env !== sel.environment).map((env) => (
+                <button key={env} type="button" className="btn btn-ghost" onClick={() => onSwap({ ...sel, environment: env })} data-testid={`button-swap-${env}`}>
+                  {TERRAINS[env].short}
+                </button>
+              ))}
+            </div>
             <button type="button" className="btn btn-ghost" onClick={() => onSwap({ ...sel, mode: otherMode })} data-testid="button-swap-mode">
               Switch to {MODE_COPY[otherMode].label}
             </button>
