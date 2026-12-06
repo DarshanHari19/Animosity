@@ -25,8 +25,8 @@ const FLOOR: Record<Env, { fill: string; edge: string }> = {
   shallow_water: { fill: "#2E6274", edge: "#AAD4DE" },
   deep_water: { fill: "#1F4F5E", edge: "#6FA3B4" },
 };
-const FLOOR_Y = 378, FLOOR_H = 16;
-const FIG_BOX = 440, FIG_RATIO = 140 / 240;
+const FLOOR_Y = 352, FLOOR_H = 16;
+const FIG_BOX = 420, FIG_RATIO = 140 / 240;
 const HALF = 520, GAP = POSTER_WIDTH - 2 * HALF;
 
 const el = (type: string, style: Record<string, string | number>, children?: PosterNode["props"]["children"]): PosterNode =>
@@ -69,10 +69,10 @@ export function posterTree(
     row(FLOOR_Y + 4 - Math.round(FIG_BOX * FIG_RATIO), Math.round(FIG_BOX * FIG_RATIO), figure(figures.red, rf),
       el("div", { fontFamily: DISPLAY, fontWeight: 700, fontSize: 54, color: C.bronze }, "VS"), figure(figures.blue, bf), "flex-end"),
     el("div", { position: "absolute", left: 0, top: FLOOR_Y, width: POSTER_WIDTH, height: FLOOR_H, backgroundColor: floor.fill, borderTop: `4px solid ${floor.edge}` }),
-    row(FLOOR_Y + FLOOR_H + 14, 60, name(red, C.red), null, name(blue, C.blue), "flex-start"),
-    el("div", { position: "absolute", left: 80, top: 480, width: POSTER_WIDTH - 160, flexDirection: "column", alignItems: "center", textAlign: "center" }, [
+    row(FLOOR_Y + FLOOR_H + 8, 60, name(red, C.red), null, name(blue, C.blue), "flex-start"),
+    el("div", { position: "absolute", left: 80, top: 446, width: POSTER_WIDTH - 160, flexDirection: "column", alignItems: "center", textAlign: "center" }, [
       el("div", { fontFamily: DISPLAY, fontWeight: 700, fontSize: headlineSize(copy.headline), color: C.text, letterSpacing: 2 }, copy.headline),
-      ...(copy.detail ? [el("div", { marginTop: 12, fontFamily: BODY, fontWeight: 400, fontSize: 25, lineHeight: 1.35, color: C.text2, textAlign: "center", justifyContent: "center" }, copy.detail)] : []),
+      ...(copy.detail ? [el("div", { marginTop: 12, fontFamily: BODY, fontWeight: 400, fontSize: 25, lineHeight: 1.35, color: C.text2, textAlign: "center", justifyContent: "center", textWrap: "balance" }, copy.detail)] : []),
     ]),
   ]);
 }

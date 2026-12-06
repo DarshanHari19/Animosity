@@ -65,7 +65,7 @@ describe("poster tree", () => {
     const [rf, bf] = fitFigureScales([rs, bs], [figureSize(find("African bush elephant")), figureSize(find("Komodo dragon"))], FIGURE_REFERENCE);
     expect(r! / b!).toBeCloseTo(rf / bf, 1);
     expect(r).toBeGreaterThan(b!);
-    expect(Math.max(r!, b!)).toBeLessThanOrEqual(460);
+    expect(Math.max(r!, b!)).toBeLessThanOrEqual(420);
     const [x, y] = images(boutTree("Lion", "Lion")).map((n) => n.props.width);
     expect(x).toBe(y);
   });
