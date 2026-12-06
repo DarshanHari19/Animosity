@@ -50,6 +50,8 @@ jobs:
         run: node --test scripts/env-check.test.mjs
       - name: Env-read hook tests
         run: node --test scripts/claude-hooks/block-env-reads.test.mjs
+      - name: Replit redirect tests
+        run: node --test scripts/replit-redirect.test.mjs
       - name: DB helper tests
         run: pnpm --filter @workspace/db test
       - name: Backend tests (mocked model calls)

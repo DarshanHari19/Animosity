@@ -1,43 +1,15 @@
-modules = ["nodejs-24", "python-base-3.13"]
+# Redirect-only config for the `replit-redirect` branch. See docs/replit-redirect.md.
+# The old v1 app is gone from this branch; publishing runs one dependency-free
+# Node script that answers every request with a 301 to https://animosity.app.
+modules = ["nodejs-24"]
 
 [deployment]
-router = "application"
 deploymentTarget = "autoscale"
+# No build step and no install step: scripts/replit-redirect.mjs uses only node:http.
+run = ["sh", "-c", "PORT=8080 node scripts/replit-redirect.mjs"]
 
-[deployment.postBuild]
-args = ["pnpm", "store", "prune"]
-env = { "CI" = "true" }
-
-[workflows]
-runButton = "Project"
-
-[[workflows.workflow]]
-name = "Project"
-mode = "parallel"
-author = "agent"
-
-[[workflows.workflow.tasks]]
-task = "workflow.run"
-args = "fight-club-regressions"
-
-[[workflows.workflow]]
-name = "fight-club-regressions"
-author = "agent"
-
-[[workflows.workflow.tasks]]
-task = "shell.exec"
-args = "pnpm --filter @workspace/fight-club test"
-
-[workflows.workflow.metadata]
-isValidation = true
-
-[agent]
-stack = "PNPM_WORKSPACE"
-expertMode = true
-
-[postMerge]
-path = "scripts/post-merge.sh"
-timeoutMs = 20000
-
-[nix]
-channel = "stable-25_05"
+# With explicit ports, Replit's automatic port detection is off.
+# Autoscale supports a single external port, and it must be 80.
+[[ports]]
+localPort = 8080
+externalPort = 80
