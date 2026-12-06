@@ -17,12 +17,12 @@ export const DAILY_EPOCH = "2026-12-15";
 export type DailyBout = { a: string; b: string; environment: Env; mode: Mode; blurb?: string };
 
 export const DAILY_BOUTS: readonly DailyBout[] = [
-  { a: "Hippopotamus", b: "Lion", environment: "land", mode: "forced_fight", blurb: "Two of the roster's best-known names, on dry land." },
+  { a: "Hippopotamus", b: "Lion", environment: "land", mode: "forced_fight" },
   { a: "Polar bear", b: "Rhinoceros", environment: "land", mode: "realistic" },
   { a: "African bush elephant", b: "Grizzly bear", environment: "land", mode: "forced_fight" },
   { a: "Tiger", b: "Gorilla", environment: "land", mode: "realistic", blurb: "Big cat versus great ape." },
   { a: "Saltwater crocodile", b: "Komodo dragon", environment: "land", mode: "forced_fight", blurb: "Two reptiles, one dry arena." },
-  { a: "Great white shark", b: "Orca", environment: "deep_water", mode: "realistic", blurb: "Two of the sea's biggest names, one stretch of open water." },
+  { a: "Great white shark", b: "Orca", environment: "deep_water", mode: "realistic" },
   { a: "Rhinoceros", b: "Saltwater crocodile", environment: "land", mode: "forced_fight" },
   { a: "Lion", b: "Grizzly bear", environment: "shallow_water", mode: "realistic" },
   { a: "Gorilla", b: "Saltwater crocodile", environment: "land", mode: "forced_fight" },
@@ -30,7 +30,7 @@ export const DAILY_BOUTS: readonly DailyBout[] = [
   { a: "African bush elephant", b: "Hippopotamus", environment: "land", mode: "forced_fight" },
   { a: "Komodo dragon", b: "Polar bear", environment: "deep_water", mode: "realistic" },
   { a: "African bush elephant", b: "Gorilla", environment: "land", mode: "forced_fight" },
-  { a: "Rhinoceros", b: "Hippopotamus", environment: "shallow_water", mode: "realistic", blurb: "Two big names meet at the water's edge." },
+  { a: "Rhinoceros", b: "Hippopotamus", environment: "shallow_water", mode: "realistic" },
   { a: "Orca", b: "Polar bear", environment: "deep_water", mode: "forced_fight" },
   { a: "Komodo dragon", b: "Tiger", environment: "land", mode: "realistic" },
   { a: "Orca", b: "Grizzly bear", environment: "deep_water", mode: "forced_fight" },
@@ -39,7 +39,7 @@ export const DAILY_BOUTS: readonly DailyBout[] = [
   { a: "Grizzly bear", b: "Polar bear", environment: "shallow_water", mode: "realistic" },
   { a: "Rhinoceros", b: "Lion", environment: "land", mode: "forced_fight" },
   { a: "Tiger", b: "African bush elephant", environment: "shallow_water", mode: "realistic" },
-  { a: "Gorilla", b: "Komodo dragon", environment: "land", mode: "forced_fight", blurb: "Primate versus lizard." },
+  { a: "Gorilla", b: "Komodo dragon", environment: "land", mode: "forced_fight" },
   { a: "Hippopotamus", b: "Great white shark", environment: "deep_water", mode: "realistic" },
   { a: "Tiger", b: "Gorilla", environment: "shallow_water", mode: "forced_fight" },
   { a: "Saltwater crocodile", b: "Orca", environment: "deep_water", mode: "realistic" },
@@ -79,6 +79,6 @@ export const DAILY_BOUTS: readonly DailyBout[] = [
   { a: "Polar bear", b: "Great white shark", environment: "deep_water", mode: "forced_fight" },
   { a: "Hippopotamus", b: "Saltwater crocodile", environment: "shallow_water", mode: "realistic" },
   { a: "African bush elephant", b: "Orca", environment: "deep_water", mode: "realistic" },
-  { a: "Grizzly bear", b: "Komodo dragon", environment: "land", mode: "forced_fight", blurb: "Bear versus lizard." },
+  { a: "Grizzly bear", b: "Komodo dragon", environment: "land", mode: "forced_fight" },
   { a: "Lion", b: "Gorilla", environment: "shallow_water", mode: "realistic" },
 ];

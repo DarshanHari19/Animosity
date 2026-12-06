@@ -3,14 +3,16 @@ import { localDateString, parseDateString } from "@/lib/daily";
 
 /**
  * Device-only record of daily calls. The stored value is raw records only, so it can later be
- * attached to an account without loss: `{ version: 1, calls: { "<day index>": { call, result, date } } }`.
- * The streak and the lifetime right count are derived from it (`dailyStats`), never stored.
- * `date` is the local calendar date the call was made; it, not the index, drives the streak, so
- * moving the daily epoch never breaks one.
+ * attached to an account without loss:
+ * `{ version: 1, calls: { "<local YYYY-MM-DD>": { n, call, result } } }`.
+ * Records are keyed by the local calendar date the call was made, not by the day index, so moving
+ * the daily epoch (or the pre-epoch days that all share index 0) can never collide or lock a
+ * different bout; `n` says which bout the call was about. The streak and the lifetime right count
+ * are derived from the records (`dailyStats`), never stored.
  */
 export const DAILY_STORAGE_KEY = "animosity.daily.v1";
 
-export type DailyRecord = { call: Call; result: "right" | "wrong"; date: string };
+export type DailyRecord = { n: number; call: Call; result: "right" | "wrong" };
 export type DailyData = { version: 1; calls: Record<string, DailyRecord> };
 
 const empty = (): DailyData => ({ version: 1, calls: {} });
@@ -22,40 +24,49 @@ function defaultStorage(): Storage | null {
 function validRecord(v: unknown): v is DailyRecord {
   if (typeof v !== "object" || v === null) return false;
   const r = v as Record<string, unknown>;
-  return (r.call === "a" || r.call === "b" || r.call === "even")
-    && (r.result === "right" || r.result === "wrong")
-    && typeof r.date === "string" && parseDateString(r.date) !== null;
+  return typeof r.n === "number" && Number.isInteger(r.n) && r.n >= 0
+    && (r.call === "a" || r.call === "b" || r.call === "even")
+    && (r.result === "right" || r.result === "wrong");
 }
 
-/** Reads the stored records. Missing, corrupt or unreadable storage reads as empty; this never throws. */
-export function readDaily(storage: Storage | null = defaultStorage()): DailyData {
+/** Reads the blob; `foreign` marks a parseable blob of another version, which must never be overwritten. */
+function inspect(storage: Storage | null): { data: DailyData; foreign: boolean } {
   try {
     const raw = storage?.getItem(DAILY_STORAGE_KEY);
-    if (!raw) return empty();
+    if (!raw) return { data: empty(), foreign: false };
     const parsed: unknown = JSON.parse(raw);
-    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return empty();
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return { data: empty(), foreign: false };
     const p = parsed as { version?: unknown; calls?: unknown };
-    if (p.version !== 1 || typeof p.calls !== "object" || p.calls === null || Array.isArray(p.calls)) return empty();
+    if (p.version !== 1) return { data: empty(), foreign: p.version !== undefined };
+    if (typeof p.calls !== "object" || p.calls === null || Array.isArray(p.calls)) return { data: empty(), foreign: false };
     const calls: Record<string, DailyRecord> = {};
     for (const [k, v] of Object.entries(p.calls)) {
-      if (/^\d+$/.test(k) && validRecord(v)) calls[k] = { call: v.call, result: v.result, date: v.date };
+      if (parseDateString(k) !== null && validRecord(v)) calls[k] = { n: v.n, call: v.call, result: v.result };
     }
-    return { version: 1, calls };
+    return { data: { version: 1, calls }, foreign: false };
   } catch {
-    return empty();
+    return { data: empty(), foreign: false };
   }
 }
 
+/** Reads the stored records. Missing, corrupt, other-version or unreadable storage reads as empty; this never throws. */
+export function readDaily(storage: Storage | null = defaultStorage()): DailyData {
+  return inspect(storage).data;
+}
+
 /**
- * Records a day's call unless that day already has one (the first call is locked). Returns the
- * data as it now stands; a storage failure is swallowed and the app carries on without a record.
+ * Records a date's call. The first call for a date and bout is locked and kept; a record for a
+ * different bout on that date (the epoch moved) is superseded. Returns the data as it now stands.
+ * Storage failures are swallowed, and a blob of another version is never written over.
  */
-export function recordDailyCall(index: number, record: DailyRecord, storage: Storage | null = defaultStorage()): DailyData {
-  const current = readDaily(storage);
-  const key = String(index);
-  if (current.calls[key]) return current;
-  const next: DailyData = { version: 1, calls: { ...current.calls, [key]: record } };
-  try { storage?.setItem(DAILY_STORAGE_KEY, JSON.stringify(next)); } catch { /* unavailable or full: no record */ }
+export function recordDailyCall(date: string, record: DailyRecord, storage: Storage | null = defaultStorage()): DailyData {
+  const { data: current, foreign } = inspect(storage);
+  const existing = current.calls[date];
+  if (existing && existing.n === record.n) return current;
+  const next: DailyData = { version: 1, calls: { ...current.calls, [date]: record } };
+  if (!foreign) {
+    try { storage?.setItem(DAILY_STORAGE_KEY, JSON.stringify(next)); } catch { /* unavailable or full: no record */ }
+  }
   return next;
 }
 
@@ -70,12 +81,11 @@ function previousDate(date: string): string {
  * today isn't played yet. Right: lifetime count of calls that were right. Skips leave no record.
  */
 export function dailyStats(data: DailyData, today: Date): { streak: number; right: number; playedToday: boolean } {
-  const dates = new Set(Object.values(data.calls).map((r) => r.date));
   const todayStr = localDateString(today);
-  const playedToday = dates.has(todayStr);
+  const playedToday = todayStr in data.calls;
   let cursor = playedToday ? todayStr : previousDate(todayStr);
   let streak = 0;
-  while (dates.has(cursor)) {
+  while (cursor in data.calls) {
     streak += 1;
     cursor = previousDate(cursor);
   }

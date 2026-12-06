@@ -1,15 +1,28 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { Animal } from "@workspace/api-client-react";
-import { boutForIndex, dailyIndex } from "@/lib/daily";
+import { boutForIndex, dailyIndex, localDateString } from "@/lib/daily";
 import { dailyStats, readDaily } from "@/lib/daily-storage";
 import { MODE_COPY, TERRAINS } from "@/lib/arena";
 
-/** Picker card for today's daily bout: the matchup, floor and rules, the quiet streak, and the way in. */
+/**
+ * Picker card for today's daily bout: the matchup, floor and rules, the quiet streak, and the way in.
+ * It reads the date and storage when the picker mounts and again whenever the tab becomes visible,
+ * so a tab left open past midnight shows the new day's bout.
+ */
 export function DailyCard({ list, onOpen }: { list: Animal[]; onOpen: () => void }) {
-  const { bout, stats } = useMemo(() => {
-    const now = new Date();
-    return { bout: boutForIndex(dailyIndex(now)), stats: dailyStats(readDaily(), now) };
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    const onVisible = () => { if (document.visibilityState === "visible") setTick((t) => t + 1); };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
   }, []);
+  const { bout, stats, played } = useMemo(() => {
+    const now = new Date();
+    const n = dailyIndex(now);
+    const data = readDaily();
+    // Played means a call on today's date about today's bout (a moved epoch leaves older records unlocking nothing).
+    return { bout: boutForIndex(n), stats: dailyStats(data, now), played: data.calls[localDateString(now)]?.n === n };
+  }, [tick]);
   const names = new Set(list.map((x) => x.name));
   if (!names.has(bout.a) || !names.has(bout.b)) return null;
   return (
@@ -25,7 +38,7 @@ export function DailyCard({ list, onOpen }: { list: Animal[]; onOpen: () => void
         )}
       </div>
       <button type="button" className="btn btn-primary daily-card-btn" onClick={onOpen} data-testid="button-daily">
-        {stats.playedToday ? "See today's bout" : "Make your call"}
+        {played ? "See today's bout" : "Make your call"}
       </button>
     </section>
   );

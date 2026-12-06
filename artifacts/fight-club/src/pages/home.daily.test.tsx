@@ -146,7 +146,7 @@ describe("Daily call, record and streak", () => {
     expect(screen.getByTestId("text-outcome")).toHaveTextContent("Lion favored");
     expect(screen.getByTestId("text-your-call")).toHaveTextContent("Your call: Lion");
     expect(screen.getByTestId("text-daily-streak").textContent).toBe("Streak: 1 day · 1 right call");
-    expect(JSON.parse(stored()!)).toEqual({ version: 1, calls: { "0": { call: "a", result: "right", date: "2026-12-15" } } });
+    expect(JSON.parse(stored()!)).toEqual({ version: 1, calls: { "2026-12-15": { n: 0, call: "a", result: "right" } } });
   });
 
   it("counts a wrong call toward the streak but not the right count", async () => {
@@ -155,7 +155,7 @@ describe("Daily call, record and streak", () => {
     await ring();
     expect(screen.getByTestId("text-your-call")).toHaveTextContent("Your call: Grizzly bear");
     expect(screen.getByTestId("text-daily-streak").textContent).toBe("Streak: 1 day · 0 right calls");
-    expect(JSON.parse(stored()!).calls["0"]).toEqual({ call: "b", result: "wrong", date: "2026-12-15" });
+    expect(JSON.parse(stored()!).calls["2026-12-15"]).toEqual({ n: 0, call: "b", result: "wrong" });
   });
 
   it("scores Too close to call as right only on an even outcome", async () => {
@@ -163,7 +163,7 @@ describe("Daily call, record and streak", () => {
     await openDaily(0);
     fireEvent.click(screen.getByTestId("call-even"));
     await ring();
-    expect(JSON.parse(stored()!).calls["0"]).toEqual({ call: "even", result: "right", date: "2026-12-15" });
+    expect(JSON.parse(stored()!).calls["2026-12-15"]).toEqual({ n: 0, call: "even", result: "right" });
   });
 
   it("records nothing and shows no streak copy when the player skips", async () => {
@@ -190,7 +190,7 @@ describe("Daily call, record and streak", () => {
     await ring();
     expect(screen.queryByTestId("text-daily-streak")).toBeInTheDocument(); // yesterday's streak still stands, quietly
     expect(screen.getByTestId("text-daily-streak").textContent).toBe("Streak: 2 days · 1 right call");
-    expect(Object.keys(JSON.parse(stored()!).calls)).toEqual(["0", "1"]);
+    expect(Object.keys(JSON.parse(stored()!).calls)).toEqual(["2026-12-15", "2026-12-16"]);
     cleanupMount();
     await openDaily(4); // day 3 was missed: the streak is gone, the lifetime count stays
     fireEvent.click(screen.getByTestId("call-a")); // Grizzly bear (entry 1); engine says Lion
@@ -218,10 +218,10 @@ describe("Daily call, record and streak", () => {
   it("shows the recorded call even if another tab recorded a different one meanwhile", async () => {
     await openDaily(0);
     fireEvent.click(screen.getByTestId("call-b"));
-    window.localStorage.setItem(DAILY_STORAGE_KEY, JSON.stringify({ version: 1, calls: { "0": { call: "a", result: "right", date: "2026-12-15" } } }));
+    window.localStorage.setItem(DAILY_STORAGE_KEY, JSON.stringify({ version: 1, calls: { "2026-12-15": { n: 0, call: "a", result: "right" } } }));
     await ring();
     expect(screen.getByTestId("text-your-call")).toHaveTextContent("Your call: Lion");
-    expect(JSON.parse(stored()!).calls["0"].call).toBe("a");
+    expect(JSON.parse(stored()!).calls["2026-12-15"].call).toBe("a");
   });
 
   it("lets a player who skipped earlier today still call on a revisit", async () => {
@@ -233,7 +233,7 @@ describe("Daily call, record and streak", () => {
     expect(screen.queryByTestId("text-vs-call-locked")).not.toBeInTheDocument();
     fireEvent.click(screen.getByTestId("call-a"));
     await ring();
-    expect(JSON.parse(stored()!).calls["0"].result).toBe("right");
+    expect(JSON.parse(stored()!).calls["2026-12-15"].result).toBe("right");
   });
 
   it("scores an older daily on the verdict but records nothing", async () => {
@@ -285,6 +285,100 @@ describe("Daily call, record and streak", () => {
     fireEvent.click(screen.getByTestId("button-share"));
     await advance();
     expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/daily/0`);
+  });
+});
+
+describe("Dates, midnight and clamping", () => {
+  it("records under the date the daily was entered when the verdict lands after midnight, and the streak counts it", async () => {
+    vi.setSystemTime(new Date(2026, 11, 15, 23, 58));
+    openAt("/daily/0");
+    mountHome();
+    await advance();
+    fireEvent.click(screen.getByTestId("call-a"));
+    vi.setSystemTime(new Date(2026, 11, 16, 0, 1));
+    await ring();
+    expect(screen.getByTestId("text-outcome")).toBeInTheDocument();
+    expect(JSON.parse(stored()!).calls).toEqual({ "2026-12-15": { n: 0, call: "a", result: "right" } });
+    expect(screen.getByTestId("text-daily-streak").textContent).toBe("Streak: 1 day · 1 right call");
+  });
+
+  it("records two different pre-epoch days independently, even though both are day 0", async () => {
+    vi.setSystemTime(new Date(2026, 11, 6, 10));
+    openAt("/daily");
+    mountHome();
+    await advance();
+    fireEvent.click(screen.getByTestId("call-a"));
+    await ring();
+    cleanupMount();
+    vi.setSystemTime(new Date(2026, 11, 7, 10));
+    openAt("/daily");
+    mountHome();
+    await advance();
+    expect(screen.getByTestId("call-a")).toBeEnabled(); // yesterday's call does not lock today's
+    fireEvent.click(screen.getByTestId("call-b"));
+    await ring();
+    expect(JSON.parse(stored()!).calls).toEqual({
+      "2026-12-06": { n: 0, call: "a", result: "right" },
+      "2026-12-07": { n: 0, call: "b", result: "wrong" },
+    });
+    expect(screen.getByTestId("text-daily-streak").textContent).toBe("Streak: 2 days · 1 right call");
+  });
+
+  it("does not lock today's bout with an old call when the epoch has moved", async () => {
+    window.localStorage.setItem(DAILY_STORAGE_KEY, JSON.stringify({ version: 1, calls: { "2026-12-15": { n: 5, call: "b", result: "wrong" } } }));
+    await openDaily(0);
+    expect(screen.getByTestId("call-a")).toBeEnabled();
+    expect(screen.queryByTestId("text-vs-call-locked")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("call-a"));
+    await ring();
+    expect(JSON.parse(stored()!).calls["2026-12-15"]).toEqual({ n: 0, call: "a", result: "right" });
+  });
+
+  it("never overwrites a blob of another version, and the daily still plays", async () => {
+    const foreign = JSON.stringify({ version: 2, calls: { later: "format" } });
+    window.localStorage.setItem(DAILY_STORAGE_KEY, foreign);
+    await openDaily(0);
+    fireEvent.click(screen.getByTestId("call-a"));
+    await ring();
+    expect(screen.getByTestId("text-your-call")).toHaveTextContent("Your call: Lion");
+    expect(stored()).toBe(foreign);
+  });
+
+  it("shows the call locked when Back returns to the VS screen after recording", async () => {
+    await openDaily(0);
+    fireEvent.click(screen.getByTestId("call-a"));
+    await ring();
+    expect(screen.getByTestId("stage-verdict")).toBeInTheDocument();
+    for (let i = 0; i < 2; i++) {
+      window.history.back();
+      await advance(1);
+      await advance(1);
+    }
+    expect(screen.getByTestId("stage-vs")).toBeInTheDocument();
+    expect(screen.getByTestId("text-vs-call-locked")).toBeInTheDocument();
+    expect(screen.getByTestId("call-a")).toBeDisabled();
+    expect(screen.getByTestId("call-a")).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("clamps a future day to today's, replacing the URL", async () => {
+    await openDaily(2, "/daily/5");
+    expect(window.location.pathname).toBe("/daily/2");
+    expect(screen.getByTestId("text-vs-context").textContent).toBe("Open Ocean · Arena rules · No retreat");
+    expect(screen.getByTestId("text-vs-daily")).toHaveTextContent("Today's bout");
+  });
+
+  it("clamps any day before the epoch to day 0", async () => {
+    await openDaily(-3, "/daily/4");
+    expect(window.location.pathname).toBe("/daily/0");
+  });
+
+  it("keeps past days playable but never recorded", async () => {
+    await openDaily(2, "/daily/1");
+    expect(window.location.pathname).toBe("/daily/1");
+    expect(screen.getByTestId("text-vs-daily")).toHaveTextContent("Daily bout");
+    fireEvent.click(screen.getByTestId("call-a"));
+    await ring();
+    expect(stored()).toBeNull();
   });
 });
 

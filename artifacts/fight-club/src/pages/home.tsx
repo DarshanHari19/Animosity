@@ -24,13 +24,21 @@ type FightState = {
   response: FightResponse | null; error: string | null;
   /** The player's VS-screen call, held for the verdict. A new bout starts without one. */
   call: Call | null;
-  /** Set for a daily bout: its day number and whether today's call was already locked in on this device. */
-  daily: { n: number; locked: boolean } | null;
+  /**
+   * Set for a daily bout: its day number, the local date it was entered on if it was that day's own
+   * daily (null for an older one, which never records), and whether the call is locked in on this device.
+   */
+  daily: { n: number; date: string | null; locked: boolean } | null;
 };
 type HistoryState = { animosityStage: Stage; prev?: Stage };
 
 const DEFAULT_SEL: Selection = { a: "", b: "", environment: "land", mode: "forced_fight" };
 const BASE = import.meta.env.BASE_URL;
+/** A day number from a URL: a future or missing one is today's. */
+function resolveDay(n: number | null): number {
+  const today = dailyIndex(new Date());
+  return n !== null && n <= today ? n : today;
+}
 /** A normal bout's URL. Leaving a daily goes back to the app's home path, so a reload never replays the daily. */
 const urlFor = (sel: Partial<Selection>) => {
   const path = parseDailyPath(window.location.pathname, BASE) ? BASE : window.location.pathname;
@@ -112,14 +120,16 @@ export default function Home() {
   const enterDaily = useCallback((roster: Animal[], route: { n: number | null }, replace = true): boolean => {
     const now = new Date();
     const today = dailyIndex(now);
-    const n = route.n ?? today;
+    const n = resolveDay(route.n);
     const bout = boutForIndex(n);
     const names = new Set(roster.map((x) => x.name));
     if (!names.has(bout.a) || !names.has(bout.b)) return false;
     const snapshot: Selection = { a: bout.a, b: bout.b, environment: bout.environment, mode: bout.mode };
-    const record = n === today ? readDaily().calls[String(n)] : undefined;
+    const date = n === today ? localDateString(now) : null;
+    // Locked only by a call on this date about this same bout (a moved epoch leaves old records unlocking nothing).
+    const record = date !== null && readDaily().calls[date]?.n === n ? readDaily().calls[date] : undefined;
     setSelState(snapshot);
-    start(snapshot, record?.call ?? null, { n, locked: !!record });
+    start(snapshot, record?.call ?? null, { n, date, locked: !!record });
     go("vs", dailyPath(n, BASE), replace);
     return true;
   }, [start, go]);
@@ -150,7 +160,7 @@ export default function Home() {
       const held = fightRef.current;
       // Landing on a daily URL that isn't the daily held re-enters that daily on its VS screen.
       const route = parseDailyPath(window.location.pathname, BASE);
-      if (route && animals.data && (route.n ?? dailyIndex(new Date())) !== held?.daily?.n && enterDaily(animals.data, route)) return;
+      if (route && animals.data && resolveDay(route.n) !== held?.daily?.n && enterDaily(animals.data, route)) return;
       const p = readSelectionFromUrl(window.location.search);
       const stale = !!held && (held.daily ? !route
         : p.a !== held.sel.a || p.b !== held.sel.b || p.environment !== held.sel.environment || p.mode !== held.sel.mode);
@@ -181,12 +191,16 @@ export default function Home() {
   useEffect(() => {
     if (stage !== "verdict" || !fight?.daily || !fight.response) return;
     const now = new Date();
-    if (fight.call !== null && dailyIndex(now) === fight.daily.n) {
+    // Recorded under the date the daily was entered, even if the verdict lands after midnight.
+    if (fight.call !== null && fight.daily.date !== null) {
       const score = scoreCall(fight.call, fight.response.result.outcome, fight.sel);
       if (score === "right" || score === "wrong") {
-        const kept = recordDailyCall(fight.daily.n, { call: fight.call, result: score, date: localDateString(now) }).calls[String(fight.daily.n)];
+        const kept = recordDailyCall(fight.daily.date, { n: fight.daily.n, call: fight.call, result: score }).calls[fight.daily.date];
         // Another tab may have locked a different call first; the verdict shows the one on record.
-        if (kept && kept.call !== fight.call) setFight((f) => (f && f.id === fight.id ? { ...f, call: kept.call } : f));
+        // Either way the call is now locked, so Back to the VS screen shows it that way.
+        if (kept && (kept.call !== fight.call || !fight.daily.locked)) {
+          setFight((f) => (f && f.id === fight.id && f.daily ? { ...f, call: kept.call, daily: { ...f.daily, locked: true } } : f));
+        }
       }
     }
     const { streak, right } = dailyStats(readDaily(), now);
@@ -225,7 +239,7 @@ export default function Home() {
     const wrap = (node: ReactElement) => <main className={reducedMotion ? "reduced-motion" : undefined}>{node}</main>;
     if (stage === "vs") {
       return wrap(<VsStage sel={fight.sel} red={red} blue={blue} call={fight.call}
-        daily={fight.daily ? { today: dailyIndex(new Date()) === fight.daily.n, blurb: boutForIndex(fight.daily.n).blurb, locked: fight.daily.locked } : null}
+        daily={fight.daily ? { today: fight.daily.date !== null, blurb: boutForIndex(fight.daily.n).blurb, locked: fight.daily.locked } : null}
         onCall={(call) => setFight((f) => (f ? { ...f, call } : f))} onChange={onChangeFighters} onRing={() => {
         const f = fightRef.current;
         if (f?.status === "done" && f.response && skipsBout(f.response)) go("verdict", fightUrl(f));

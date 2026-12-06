@@ -26,7 +26,7 @@ function mountHome() {
   clients.push(client);
   return render(<QueryClientProvider client={client}><Home /></QueryClientProvider>);
 }
-const seed = (calls: Record<string, { call: string; result: string; date: string }>) =>
+const seed = (calls: Record<string, { n: number; call: string; result: string }>) =>
   window.localStorage.setItem(DAILY_STORAGE_KEY, JSON.stringify({ version: 1, calls }));
 
 beforeEach(() => {
@@ -86,7 +86,7 @@ describe("Picker: Today's bout card", () => {
   });
 
   it("shows the current streak, including one that ended yesterday", async () => {
-    seed({ "0": { call: "a", result: "right", date: "2026-12-15" }, "1": { call: "b", result: "wrong", date: "2026-12-16" } });
+    seed({ "2026-12-15": { n: 0, call: "a", result: "right" }, "2026-12-16": { n: 1, call: "b", result: "wrong" } });
     setDay(2);
     mountHome();
     await advance();
@@ -95,7 +95,7 @@ describe("Picker: Today's bout card", () => {
   });
 
   it("drops the streak line once a day is missed", async () => {
-    seed({ "0": { call: "a", result: "right", date: "2026-12-15" } });
+    seed({ "2026-12-15": { n: 0, call: "a", result: "right" } });
     setDay(3);
     mountHome();
     await advance();
@@ -103,7 +103,7 @@ describe("Picker: Today's bout card", () => {
   });
 
   it("offers to look at the bout again, not to call it again, once today is played", async () => {
-    seed({ "0": { call: "a", result: "right", date: "2026-12-15" } });
+    seed({ "2026-12-15": { n: 0, call: "a", result: "right" } });
     mountHome();
     await advance();
     expect(screen.queryByRole("button", { name: "Make your call" })).not.toBeInTheDocument();
@@ -142,6 +142,37 @@ describe("Picker: Today's bout card", () => {
     await advance();
     expect(screen.getByTestId("card-daily")).toBeInTheDocument();
     expect(screen.getByTestId("button-suggested")).toBeInTheDocument();
+  });
+});
+
+describe("Picker: card refresh", () => {
+  it("re-reads today's bout when the tab becomes visible again after midnight", async () => {
+    animalReply = async () => jsonResponse([...animals, { ...animals[0]!, name: "Hippopotamus" }]);
+    mountHome();
+    await advance();
+    expect(screen.getByTestId("text-daily-bout")).toHaveTextContent("Lion vs Grizzly bear");
+    setDay(1);
+    Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
+    await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
+    expect(screen.getByTestId("text-daily-bout")).toHaveTextContent("Lion vs Hippopotamus");
+  });
+
+  it("does not refresh while the tab is hidden", async () => {
+    animalReply = async () => jsonResponse([...animals, { ...animals[0]!, name: "Hippopotamus" }]);
+    mountHome();
+    await advance();
+    setDay(1);
+    Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
+    await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
+    expect(screen.getByTestId("text-daily-bout")).toHaveTextContent("Lion vs Grizzly bear");
+    Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
+  });
+
+  it("shows See today's bout only when today's record is for today's bout", async () => {
+    seed({ "2026-12-15": { n: 5, call: "a", result: "right" } }); // an old epoch's bout
+    mountHome();
+    await advance();
+    expect(screen.getByRole("button", { name: "Make your call" })).toBeInTheDocument();
   });
 });
 
