@@ -3,7 +3,9 @@ import { afterEach, describe, expect, it } from "vitest";
 import { Router } from "wouter";
 import { memoryLocation } from "wouter/memory-location";
 import defaultHtml from "../../index.html?raw";
-import { fightTitle, shareFightUrl, SITE_DESCRIPTION, SITE_TITLE } from "./site-metadata";
+import {
+  dailyPosterName, dailySharePageName, dailyShareTitle, fightTitle, sharePageName, sharePosterName, shareFightUrl, SITE_DESCRIPTION, SITE_TITLE,
+} from "./site-metadata";
 import { renderSharePage } from "../../share-pages";
 import { usePageMetadata } from "@/hooks/use-page-metadata";
 import NotFound from "@/pages/not-found";
@@ -24,7 +26,7 @@ describe("launch metadata and navigation", () => {
 
   it("shares base-aware, crawlable bout links while preserving selections and mode", () => {
     const url = new URL(shareFightUrl({ ...selection, mode: "realistic" }, "https://example.test", "/arena/"));
-    expect(url.pathname).toBe("/arena/share/hippopotamus-vs-lion-land.html");
+    expect(url.pathname).toBe("/arena/share/hippopotamus-vs-lion-land-wild.html");
     expect(Object.fromEntries(url.searchParams)).toEqual({ ...selection, mode: "realistic" });
     const html = renderSharePage(selection, "/arena/");
     expect(html).toContain("<title>Hippopotamus vs Lion · Open Savannah · Animosity</title>");
@@ -60,5 +62,31 @@ describe("launch metadata and navigation", () => {
     expect(screen.getByRole("heading", { name: "This gate leads nowhere" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Back to the arena" })).toHaveAttribute("href", "/arena/");
     expect(document.title).toBe("Page not found · Animosity");
+  });
+});
+
+describe("share page and poster names", () => {
+  it("keeps the existing Arena page name and adds a -wild variant for the wild rules", () => {
+    expect(sharePageName("Hippopotamus", "Lion", "land")).toBe("hippopotamus-vs-lion-land.html");
+    expect(sharePageName("Hippopotamus", "Lion", "land", "forced_fight")).toBe("hippopotamus-vs-lion-land.html");
+    expect(sharePageName("Hippopotamus", "Lion", "land", "realistic")).toBe("hippopotamus-vs-lion-land-wild.html");
+    expect(sharePageName("Polar bear", "Komodo dragon", "deep_water", "realistic")).toBe("polar-bear-vs-komodo-dragon-deep_water-wild.html");
+  });
+
+  it("names a poster after its page, with .png", () => {
+    expect(sharePosterName("Hippopotamus", "Lion", "land")).toBe("hippopotamus-vs-lion-land.png");
+    expect(sharePosterName("Hippopotamus", "Lion", "land", "realistic")).toBe("hippopotamus-vs-lion-land-wild.png");
+    expect(dailySharePageName(7)).toBe("daily-7.html");
+    expect(dailyPosterName(7)).toBe("daily-7.png");
+  });
+
+  it("points an Arena share at the plain page and keeps the query", () => {
+    const url = new URL(shareFightUrl(selection, "https://example.test", "/"));
+    expect(url.pathname).toBe("/share/hippopotamus-vs-lion-land.html");
+    expect(url.searchParams.get("mode")).toBe("forced_fight");
+  });
+
+  it("titles a daily share without any result", () => {
+    expect(dailyShareTitle("Lion", "Grizzly bear", "land")).toBe("Today's bout: Lion vs Grizzly bear · Open Savannah · Animosity");
   });
 });

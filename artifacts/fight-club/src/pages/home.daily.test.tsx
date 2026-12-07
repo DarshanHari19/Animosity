@@ -277,14 +277,14 @@ describe("Daily call, record and streak", () => {
     expect(screen.getByTestId("text-daily-streak").textContent).toBe("Streak: 1 day · 1 right call");
   });
 
-  it("copies the spoiler-free daily link, not a fight link, when sharing a daily verdict", async () => {
+  it("copies the spoiler-free daily share page, not a fight link, when sharing a daily verdict", async () => {
     const writeText = vi.fn(async () => undefined);
     vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
     await openDaily(0);
     await ring();
     fireEvent.click(screen.getByTestId("button-share"));
     await advance();
-    expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/daily/0`);
+    expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/share/daily-0.html?n=0`);
   });
 });
 
