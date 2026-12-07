@@ -1,6 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { cubeRootScale, edgeSide, readFact, readSelectionFromUrl, selectionSearch, signed, signedFactor, skipsBout } from "./arena";
+import { applyTilePick, SUGGESTED_MATCHUP, cubeRootScale, edgeSide, readFact, readSelectionFromUrl, selectionSearch, signed, signedFactor, skipsBout } from "./arena";
 import { AnimalFigure, bodyTypeFor } from "@/components/arena/animal-figure";
 import { responseFixture } from "@/test/fixtures";
 
@@ -66,5 +66,30 @@ describe("arena helpers", () => {
     unmount();
     const hippo = render(<AnimalFigure animal={{ name: "Hippopotamus", primary_weapon: "bite" }} />);
     expect(hippo.container.querySelector('[data-part="horn"]')).toBeNull();
+  });
+});
+
+describe("applyTilePick", () => {
+  const empty = { a: "", b: "", environment: "land", mode: "forced_fight" } as const;
+  it("fills red first and moves the active corner to the empty blue", () => {
+    expect(applyTilePick(empty, "a", "Lion")).toEqual({ patch: { a: "Lion" }, nextActive: "b" });
+  });
+  it("fills blue second and keeps blue active", () => {
+    expect(applyTilePick({ ...empty, a: "Lion" }, "b", "Hippopotamus")).toEqual({ patch: { b: "Hippopotamus" }, nextActive: "b" });
+  });
+  it("replaces blue on a third pick", () => {
+    expect(applyTilePick({ ...empty, a: "Lion", b: "Hippopotamus" }, "b", "Tiger")).toEqual({ patch: { b: "Tiger" }, nextActive: "b" });
+  });
+  it("replaces red when red is the active corner and blue is set", () => {
+    expect(applyTilePick({ ...empty, a: "Lion", b: "Hippopotamus" }, "a", "Tiger")).toEqual({ patch: { a: "Tiger" }, nextActive: "a" });
+  });
+  it("moves from an active empty blue to the empty red", () => {
+    expect(applyTilePick(empty, "b", "Lion")).toEqual({ patch: { b: "Lion" }, nextActive: "a" });
+  });
+  it("allows the same animal in both corners", () => {
+    expect(applyTilePick({ ...empty, a: "Lion" }, "b", "Lion")).toEqual({ patch: { b: "Lion" }, nextActive: "b" });
+  });
+  it("suggests Hippopotamus vs Lion on land", () => {
+    expect(SUGGESTED_MATCHUP).toEqual({ a: "Hippopotamus", b: "Lion", environment: "land" });
   });
 });

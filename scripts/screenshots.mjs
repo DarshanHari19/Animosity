@@ -119,6 +119,7 @@ try {
 
     const isWrite = (req) => req.method() !== "GET" && req.method() !== "HEAD";
 
+    const slug = (name) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
     const shoot = async (page, screen, [w, h]) => {
       await page.evaluate(async () => {
         await document.fonts.ready;
@@ -151,14 +152,14 @@ try {
         });
 
         await page.goto(base + "/", { waitUntil: "domcontentloaded" });
-        await page.getByTestId("select-animal-a").waitFor({ timeout: 20_000 });
+        await page.getByTestId("slot-a").waitFor({ timeout: 20_000 });
         await page.waitForFunction(
-          () => document.querySelectorAll("[data-testid=select-animal-a] option").length > 1,
+          () => document.querySelectorAll("[data-testid^=tile-]").length > 0,
           null,
           { timeout: 20_000 },
         );
-        const valid = await page.$$eval("[data-testid=select-animal-a] option", (opts) =>
-          opts.map((o) => o.value).filter(Boolean),
+        const valid = await page.$$eval("[data-testid^=tile-] .tile-name", (els) =>
+          els.map((e) => e.textContent.trim()).filter(Boolean),
         );
         const unknown = PAIR.filter((n) => !valid.includes(n));
         if (unknown.length) {
@@ -166,10 +167,14 @@ try {
         }
         await shoot(page, "picker", vp);
 
-        await page.getByTestId("select-animal-a").selectOption(PAIR[0]);
-        await page.getByTestId("select-animal-b").selectOption(PAIR[1]);
+        // Activate each corner, then tap its fighter (works for a mirror pair too).
+        await page.getByTestId("slot-a").click();
+        await page.getByTestId(`tile-${slug(PAIR[0])}`).click();
+        await page.getByTestId("slot-b").click();
+        await page.getByTestId(`tile-${slug(PAIR[1])}`).click();
         await page.getByTestId("button-terrain-land").click();
         await page.getByTestId("mode-forced-fight").click(); // "Arena"
+        await shoot(page, "picker-picked", vp);
         await page.getByTestId("button-start").click(); // its POST /api/fight is aborted
         await page.getByTestId("stage-vs").waitFor({ timeout: 20_000 });
         await shoot(page, "vs", vp);

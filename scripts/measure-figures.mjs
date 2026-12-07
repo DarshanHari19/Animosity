@@ -10,10 +10,13 @@ const page=await ctx.newPage();
 const out=[];
 for(let k=0;k<names.length;k+=2){
  await page.goto("http://localhost:5173/");
- await page.getByTestId("select-animal-a").waitFor();
- await page.waitForFunction(()=>document.querySelectorAll("[data-testid=select-animal-a] option").length>1);
- await page.getByTestId("select-animal-a").selectOption(names[k]);
- await page.getByTestId("select-animal-b").selectOption(names[k+1]);
+ await page.getByTestId("slot-a").waitFor();
+ await page.waitForFunction(()=>document.querySelectorAll("[data-testid^=tile-]").length>0);
+ const slug=n=>n.toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"");
+ await page.getByTestId("slot-a").click();
+ await page.getByTestId("tile-"+slug(names[k])).click();
+ await page.getByTestId("slot-b").click();
+ await page.getByTestId("tile-"+slug(names[k+1])).click();
  await page.getByTestId("button-terrain-land").click();
  await page.getByTestId("button-start").click();
  await page.getByTestId("stage-vs").waitFor();
