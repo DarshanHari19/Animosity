@@ -253,7 +253,7 @@ export default function Home() {
     }
     return wrap(<BoutStage key={fight.id} sel={fight.sel} red={red} blue={blue} response={fight.response}
       error={fight.error} onRetry={() => start(fight.sel, fight.call, fight.daily)} reducedMotion={reducedMotion}
-      onVerdict={() => go("verdict", fightUrl(fight))} />);
+      onVerdict={() => go("verdict", fightUrl(fight))} onChange={onChangeFighters} />);
   }
 
   return (
