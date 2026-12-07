@@ -166,6 +166,10 @@ try {
           die(`Unknown animal name(s) in --pair: ${unknown.map((n) => `"${n}"`).join(", ")}. Valid names: ${valid.join(", ")}`);
         }
         await shoot(page, "picker", vp);
+        // The top of the picker as a visitor first sees it: the Today's bout card (viewport only).
+        await page.getByTestId("card-daily").waitFor({ timeout: 20_000 });
+        await page.evaluate(() => window.scrollTo(0, 0));
+        await page.screenshot({ path: `${OUT_DIR}picker-top-${vp[0]}x${vp[1]}.png`, fullPage: false });
 
         // Activate each corner, then tap its fighter (works for a mirror pair too).
         await page.getByTestId("slot-a").click();
@@ -187,6 +191,12 @@ try {
         await page.getByTestId("button-ring").click();
         await page.getByTestId("arena-stage").waitFor({ timeout: 20_000 });
         await shoot(page, "bout", vp);
+
+        // A daily link opens on its VS screen (fight POST blocked as above); the verdict is never shown.
+        await page.goto(base + "/daily", { waitUntil: "domcontentloaded" });
+        await page.getByTestId("text-vs-daily").waitFor({ timeout: 20_000 });
+        await page.evaluate(() => window.scrollTo(0, 0));
+        await shoot(page, "daily-vs", vp);
 
         await page.goto(base + "/how-it-works", { waitUntil: "domcontentloaded" });
         await page.getByTestId("text-how-title").waitFor({ timeout: 20_000 });

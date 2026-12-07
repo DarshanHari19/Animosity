@@ -32,8 +32,10 @@ function Fighter({ animal, side, scale, fit, sel }: { animal: Animal; side: "red
 const CALLS: Call[] = ["a", "even", "b"];
 
 /** The VS screen only ever receives the call, never the fight response, so it cannot reveal the verdict. */
-export function VsStage({ sel, red, blue, call, onCall, onRing, onChange }: {
+export function VsStage({ sel, red, blue, call, daily = null, onCall, onRing, onChange }: {
   sel: Selection; red: Animal; blue: Animal; call: Call | null; onCall: (call: Call | null) => void;
+  /** A daily bout: its label, optional blurb, and whether today's call is already locked in. */
+  daily?: { today: boolean; blurb?: string; locked: boolean } | null;
   onRing: () => void; onChange: () => void;
 }) {
   const [rs, bs] = cubeRootScale(red.mass_kg, blue.mass_kg);
@@ -44,6 +46,7 @@ export function VsStage({ sel, red, blue, call, onCall, onRing, onChange }: {
       <div className="wrap vs-wrap">
         <div className="enter" style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 8, textAlign: "center" }}>
           <div className="eyebrow" style={{ letterSpacing: ".22em" }}>Sanctioned bout</div>
+          {daily && <div className="eyebrow" style={{ color: "var(--bronze)" }} data-testid="text-vs-daily">{daily.today ? "Today's bout" : "Daily bout"}</div>}
           <div className="muted" style={{ fontSize: 15 }} data-testid="text-vs-context">
             {TERRAINS[sel.environment].name} · {MODE_COPY[sel.mode].rules} · {MODE_COPY[sel.mode].tagline}
           </div>
@@ -57,6 +60,7 @@ export function VsStage({ sel, red, blue, call, onCall, onRing, onChange }: {
           </div>
           <Fighter animal={blue} side="blue" scale={bs} fit={bf} sel={sel} />
         </div>
+        {daily?.blurb && <p className="muted" style={{ margin: 0, fontSize: 15, textAlign: "center" }} data-testid="text-vs-blurb">{daily.blurb}</p>}
         <div className="dim" style={{ fontSize: 14, textAlign: "center" }}>Silhouettes drawn to scale by body mass.</div>
         <div className="vs-announcer display" data-testid="vs-announcer">
           <p className="red" data-testid="text-announcer-red">{cornerLine("red", red)}</p>
@@ -67,11 +71,12 @@ export function VsStage({ sel, red, blue, call, onCall, onRing, onChange }: {
           <div className="vs-call-row">
             {CALLS.map((c) => (
               <button key={c} type="button" className="chip-btn vs-call-btn" aria-pressed={call === c} aria-label={c === "even" ? "Too close to call" : `${callLabel(c, sel)} is favored`}
-                data-testid={`call-${c}`} onClick={() => onCall(call === c ? null : c)}>
+                data-testid={`call-${c}`} disabled={daily?.locked} onClick={() => onCall(call === c ? null : c)}>
                 {call === c && <span aria-hidden="true">✓ </span>}{callLabel(c, sel)}
               </button>
             ))}
           </div>
+          {daily?.locked && <p className="dim" style={{ margin: 0, fontSize: 14 }} data-testid="text-vs-call-locked">Your call for today is locked in.</p>}
         </div>
         <div className="enter enter-4 vs-actions">
           <button type="button" className="btn btn-primary vs-ring" onClick={onRing} data-testid="button-ring">Ring the bell</button>

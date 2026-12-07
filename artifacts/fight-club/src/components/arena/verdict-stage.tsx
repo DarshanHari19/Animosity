@@ -5,6 +5,7 @@ import { TaleOfTheTape } from "./tale-of-the-tape";
 import { MathDrawer } from "./math-drawer";
 import { explain } from "@/lib/explanations";
 import { shareFightUrl } from "@/lib/site-metadata";
+import { dailyShareUrl } from "@/lib/daily";
 import {
   buildSources, callLabel, ENVIRONMENTS, MODE_COPY, MODES, scoreCall, splitFinish, type Call, ENCOUNTER_LABEL, EVIDENCE_LABEL, findFactor, NARRATION_REASON, outcomeTitle, TERRAINS, type Selection,
 } from "@/lib/arena";
@@ -22,8 +23,13 @@ function verdictSentence(response: FightResponse, red: Animal, blue: Animal, sel
   return `${outcome.animal} is favored on the scored factors.${size ? ` ${size.reason}` : ""}`;
 }
 
-export function VerdictStage({ sel, red, blue, response, call, onSwap, onNew }: {
-  sel: Selection; red: Animal; blue: Animal; response: FightResponse; call: Call | null; onSwap: (next: Selection) => void; onNew: () => void;
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+export function VerdictStage({ sel, red, blue, response, call, daily = null, streak = null, onSwap, onNew }: {
+  sel: Selection; red: Animal; blue: Animal; response: FightResponse; call: Call | null;
+  /** A daily bout shares its own spoiler-free link and shows the quiet device-only streak. */
+  daily?: { n: number } | null; streak?: { streak: number; right: number } | null;
+  onSwap: (next: Selection) => void; onNew: () => void;
 }) {
   const [mathOpen, setMathOpen] = useState(false);
   const [copied, setCopied] = useState<"idle" | "ok" | "fail">("idle");
@@ -43,7 +49,9 @@ export function VerdictStage({ sel, red, blue, response, call, onSwap, onNew }: 
     if (timer.current !== null) window.clearTimeout(timer.current);
     try {
       if (!navigator.clipboard?.writeText) throw new Error("Clipboard unavailable");
-      await navigator.clipboard.writeText(shareFightUrl(sel, window.location.origin, import.meta.env.BASE_URL));
+      await navigator.clipboard.writeText(daily
+        ? dailyShareUrl(daily.n, window.location.origin, import.meta.env.BASE_URL)
+        : shareFightUrl(sel, window.location.origin, import.meta.env.BASE_URL));
       setCopied("ok");
     } catch {
       setCopied("fail");
@@ -75,14 +83,22 @@ export function VerdictStage({ sel, red, blue, response, call, onSwap, onNew }: 
                 : <>Your call: {callLabel(call!, sel)} <span role="img" aria-label={score} className={score === "right" ? "tone-full" : "tone-cannot"}>{score === "right" ? "✓" : "✗"}</span></>}
             </p>
           )}
+          {daily && streak && (streak.streak > 0 || streak.right > 0) && (
+            <p className="dim" style={{ margin: 0, fontSize: 14 }} data-testid="text-daily-streak">
+              Streak: {plural(streak.streak, "day", "days")} · {plural(streak.right, "right call", "right calls")}
+            </p>
+          )}
           {climax && <p style={{ margin: 0, maxWidth: 680, fontSize: 18, lineHeight: 1.5, fontStyle: "italic", color: "var(--text-2)" }} data-testid="text-climax">{climax}</p>}
           <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "center", alignItems: "center", gap: 10, paddingTop: 6 }}>
             <button type="button" className="btn btn-primary" onClick={share} data-testid="button-share">Share this bout</button>
-            {ENVIRONMENTS.filter((env) => env !== sel.environment).map((env) => (
-              <button key={env} type="button" className="btn btn-ghost" onClick={() => onSwap({ ...sel, environment: env })} data-testid={`button-swap-${env}`}>
-                {TERRAINS[env].short}
-              </button>
-            ))}
+            <div role="group" aria-labelledby="swap-label" style={{ display: "flex", flexWrap: "wrap", justifyContent: "center", alignItems: "center", gap: 10 }}>
+              <span id="swap-label" className="dim" style={{ fontSize: 14, flexBasis: "100%", textAlign: "center" }} data-testid="label-swap">Try another floor:</span>
+              {ENVIRONMENTS.filter((env) => env !== sel.environment).map((env) => (
+                <button key={env} type="button" className="btn btn-ghost" onClick={() => onSwap({ ...sel, environment: env })} data-testid={`button-swap-${env}`}>
+                  {TERRAINS[env].short}
+                </button>
+              ))}
+            </div>
             <button type="button" className="btn btn-ghost" onClick={() => onSwap({ ...sel, mode: otherMode })} data-testid="button-swap-mode">
               Switch to {MODE_COPY[otherMode].label}
             </button>
