@@ -4,7 +4,7 @@ import type { Env, Mode } from "@/lib/arena";
  * The daily bout schedule: one entry per local calendar date, counted from DAILY_EPOCH.
  * When the list runs out it repeats from the start (see `boutForIndex`).
  *
- * DAILY_EPOCH is a PLACEHOLDER: the owner sets it to the ship date at merge. Changing it only moves
+ * DAILY_EPOCH is the launch date, chosen by the owner. Changing it only moves
  * which entry is today's; stored call records carry their own dates, so streaks are unaffected.
  *
  * Curation (enforced by daily.test.tsx through the real engine): every entry resolves to "favored"
@@ -12,7 +12,7 @@ import type { Env, Mode } from "@/lib/arena";
  * within 14 days; every animal, floor and ruleset appears. Blurbs are optional framing only
  * (docs/VOICE.md): no reasons, no numbers, no hint of the result.
  */
-export const DAILY_EPOCH = "2026-12-15";
+export const DAILY_EPOCH = "2026-12-07";
 
 export type DailyBout = { a: string; b: string; environment: Env; mode: Mode; blurb?: string };
 
