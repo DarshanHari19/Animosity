@@ -1,7 +1,8 @@
 import type { Animal } from "@workspace/api-client-react";
 import { ArcadeBand } from "./arcade-band";
 import { AnimalFigure, FIGURE_REFERENCE, figureSize } from "./animal-figure";
-import { cubeRootScale, fitFigureScales, formatMass, LEVELS, MODE_COPY, STYLE_LABEL, TERRAINS, type Selection } from "@/lib/arena";
+import { cornerLine } from "@/lib/announcer";
+import { callLabel, cubeRootScale, fitFigureScales, formatMass, LEVELS, MODE_COPY, STYLE_LABEL, TERRAINS, type Call, type Selection } from "@/lib/arena";
 
 /** `scale` is the cube-root mass scale (shown as data-scale); `fit` is the box fraction that makes the drawn animal, not its margin, that size. */
 function Fighter({ animal, side, scale, fit, sel }: { animal: Animal; side: "red" | "blue"; scale: number; fit: number; sel: Selection }) {
@@ -28,8 +29,12 @@ function Fighter({ animal, side, scale, fit, sel }: { animal: Animal; side: "red
   );
 }
 
-export function VsStage({ sel, red, blue, onRing, onChange }: {
-  sel: Selection; red: Animal; blue: Animal; onRing: () => void; onChange: () => void;
+const CALLS: Call[] = ["a", "even", "b"];
+
+/** The VS screen only ever receives the call, never the fight response, so it cannot reveal the verdict. */
+export function VsStage({ sel, red, blue, call, onCall, onRing, onChange }: {
+  sel: Selection; red: Animal; blue: Animal; call: Call | null; onCall: (call: Call | null) => void;
+  onRing: () => void; onChange: () => void;
 }) {
   const [rs, bs] = cubeRootScale(red.mass_kg, blue.mass_kg);
   const [rf, bf] = fitFigureScales([rs, bs], [figureSize(red), figureSize(blue)], FIGURE_REFERENCE);
@@ -53,6 +58,21 @@ export function VsStage({ sel, red, blue, onRing, onChange }: {
           <Fighter animal={blue} side="blue" scale={bs} fit={bf} sel={sel} />
         </div>
         <div className="dim" style={{ fontSize: 14, textAlign: "center" }}>Silhouettes drawn to scale by body mass.</div>
+        <div className="vs-announcer display" data-testid="vs-announcer">
+          <p className="red" data-testid="text-announcer-red">{cornerLine("red", red)}</p>
+          <p className="blue" data-testid="text-announcer-blue">{cornerLine("blue", blue)}</p>
+        </div>
+        <div role="group" aria-labelledby="vs-call-label" className="vs-call">
+          <div id="vs-call-label" className="eyebrow">Who's favored?</div>
+          <div className="vs-call-row">
+            {CALLS.map((c) => (
+              <button key={c} type="button" className="chip-btn vs-call-btn" aria-pressed={call === c} aria-label={c === "even" ? "Too close to call" : `${callLabel(c, sel)} is favored`}
+                data-testid={`call-${c}`} onClick={() => onCall(call === c ? null : c)}>
+                {call === c && <span aria-hidden="true">✓ </span>}{callLabel(c, sel)}
+              </button>
+            ))}
+          </div>
+        </div>
         <div className="enter enter-4 vs-actions">
           <button type="button" className="btn btn-primary vs-ring" onClick={onRing} data-testid="button-ring">Ring the bell</button>
           <button type="button" className="btn btn-ghost vs-change" onClick={onChange} data-testid="button-change">Change fighters</button>

@@ -178,6 +178,9 @@ try {
         await page.getByTestId("button-start").click(); // its POST /api/fight is aborted
         await page.getByTestId("stage-vs").waitFor({ timeout: 20_000 });
         await shoot(page, "vs", vp);
+        // Picking a call is client state only; it sends nothing.
+        await page.getByTestId("call-a").click();
+        await shoot(page, "vs-call", vp);
 
         // "Ring the bell" only switches the UI to the bout stage (no request); the fight response is
         // blocked, so the stage shows its error panel with both fighters standing on the floor.

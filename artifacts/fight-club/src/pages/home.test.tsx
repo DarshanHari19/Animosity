@@ -351,6 +351,97 @@ describe("Picker", () => {
   });
 });
 
+describe("VS announcer and call", () => {
+  const callBtn = (id: "a" | "b" | "even") => screen.getByTestId(`call-${id}`);
+
+  it("announces each corner from the animal data", async () => {
+    animalReply = async () => jsonResponse(heavyAnimals());
+    mountHome();
+    await advance();
+    selectAnimals("Hippopotamus", "Lion");
+    fireEvent.click(startButton());
+    await advance();
+    expect(screen.getByTestId("text-announcer-red").textContent).toBe("In the red corner, weighing in at 1,500 kg, the Hippopotamus!");
+    expect(screen.getByTestId("text-announcer-blue").textContent).toBe("In the blue corner, weighing in at 190 kg, the Lion!");
+    expect(screen.getByTestId("text-vs-context")).toBeInTheDocument();
+  });
+
+  it("drops the weight when the mass is missing", async () => {
+    await toVs(); // fixture animals carry mass 0
+    expect(screen.getByTestId("text-announcer-red").textContent).toBe("In the red corner, the Lion!");
+    expect(screen.getByTestId("text-announcer-blue").textContent).toBe("In the blue corner, the Grizzly bear!");
+  });
+
+  it("offers three unpressed call buttons named for the corners", async () => {
+    await toVs();
+    expect(screen.getByRole("group", { name: "Who's favored?" })).toBeInTheDocument();
+    expect(callBtn("a")).toHaveTextContent("Lion");
+    expect(callBtn("even")).toHaveTextContent("Too close to call");
+    expect(callBtn("b")).toHaveTextContent("Grizzly bear");
+    for (const id of ["a", "even", "b"] as const) expect(callBtn(id)).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("gives the call buttons descriptive accessible names", async () => {
+    await toVs();
+    expect(callBtn("a")).toHaveAccessibleName("Lion is favored");
+    expect(callBtn("even")).toHaveAccessibleName("Too close to call");
+    expect(callBtn("b")).toHaveAccessibleName("Grizzly bear is favored");
+  });
+
+  it("makes, changes and clears a call before ringing", async () => {
+    await toVs();
+    fireEvent.click(callBtn("a"));
+    expect(callBtn("a")).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(callBtn("b"));
+    expect(callBtn("a")).toHaveAttribute("aria-pressed", "false");
+    expect(callBtn("b")).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(callBtn("even"));
+    expect(callBtn("b")).toHaveAttribute("aria-pressed", "false");
+    expect(callBtn("even")).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(callBtn("even"));
+    expect(callBtn("even")).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("lets the user skip the call and ring", async () => {
+    await toVs();
+    fireEvent.click(screen.getByRole("button", { name: "Ring the bell" }));
+    await advance();
+    expect(screen.getByTestId("stage-bout")).toBeInTheDocument();
+  });
+
+  it("never shows the verdict on the VS screen, even with the response in memory", async () => {
+    await toVs(); // the fight reply has already resolved
+    await advance(2000);
+    expect(screen.getByTestId("stage-vs")).toBeInTheDocument();
+    const text = screen.getByTestId("stage-vs").textContent ?? "";
+    expect(text).not.toMatch(/favored by|favored on|The verdict|Fictional/i);
+    expect(screen.queryByTestId("text-outcome")).not.toBeInTheDocument();
+  });
+
+  it("sends the fight request exactly once however the call changes", async () => {
+    await toVs();
+    fireEvent.click(callBtn("a"));
+    fireEvent.click(callBtn("b"));
+    fireEvent.click(callBtn("b"));
+    await advance();
+    expect(fightBodies()).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Ring the bell" }));
+    await advance(16500);
+    expect(fightBodies()).toHaveLength(1);
+  });
+
+  it("ties each call button to its corner in a mirror match", async () => {
+    mountHome();
+    await advance();
+    selectAnimals("Lion", "Lion");
+    fireEvent.click(startButton());
+    await advance();
+    fireEvent.click(callBtn("b"));
+    expect(callBtn("a")).toHaveAttribute("aria-pressed", "false");
+    expect(callBtn("b")).toHaveAttribute("aria-pressed", "true");
+  });
+});
+
 describe("Fight requests", () => {
   it.each(["api", "network"] as const)("shows %s fight errors without inventing playback and recovers on Try again", async (kind) => {
     fightReply = kind === "api"
@@ -911,6 +1002,108 @@ describe("Verdict finish split", () => {
     expect(screen.getByTestId("text-climax").textContent).toBe(climax);
     expect(screen.getByTestId("text-explanation").textContent).toBe(suffix);
     expect(document.body.textContent!.split(suffix)).toHaveLength(2);
+  });
+});
+
+describe("Your call on the verdict", () => {
+  type Outcome = FightResponse["result"]["outcome"];
+  const callLine = () => screen.queryByTestId("text-your-call");
+
+  async function ringWith(outcome: Outcome, call: "a" | "b" | "even" | null) {
+    animalReply = async () => jsonResponse(heavyAnimals());
+    fightReply = async () => jsonResponse(responseFixture(outcome));
+    mountHome();
+    await advance();
+    selectAnimals("Hippopotamus", "Lion");
+    fireEvent.click(startButton());
+    await advance();
+    if (call) fireEvent.click(screen.getByTestId(`call-${call}`));
+    fireEvent.click(screen.getByRole("button", { name: "Ring the bell" }));
+    await advance();
+    const skip = screen.queryByRole("button", { name: "Skip to the verdict" });
+    if (skip) fireEvent.click(skip);
+  }
+
+  it("marks a right animal call", async () => {
+    await ringWith({ kind: "favored", animal: "Hippopotamus" }, "a");
+    expect(callLine()!.textContent).toBe("Your call: Hippopotamus ✓");
+    expect(within(callLine()!).getByRole("img", { name: "right" })).toBeInTheDocument();
+  });
+
+  it("marks a wrong animal call", async () => {
+    await ringWith({ kind: "favored", animal: "Hippopotamus" }, "b");
+    expect(callLine()!.textContent).toBe("Your call: Lion ✗");
+    expect(within(callLine()!).getByRole("img", { name: "wrong" })).toBeInTheDocument();
+  });
+
+  it("marks Too close to call right only on an even result", async () => {
+    await ringWith({ kind: "even" }, "even");
+    expect(callLine()!.textContent).toBe("Your call: Too close to call ✓");
+  });
+
+  it("marks Too close to call wrong on a favored result", async () => {
+    await ringWith({ kind: "favored", animal: "Lion" }, "even");
+    expect(callLine()!.textContent).toBe("Your call: Too close to call ✗");
+  });
+
+  it.each([
+    { kind: "no_contest", animals: ["Hippopotamus", "Lion"] },
+    { kind: "indeterminate" },
+  ] as unknown as Outcome[])("says a gated %j outcome isn't scored", async (outcome) => {
+    await ringWith(outcome, "a");
+    expect(callLine()!.textContent).toBe("No fight happened, so your call isn't scored.");
+  });
+
+  it("shows nothing when no call was made", async () => {
+    await ringWith({ kind: "favored", animal: "Hippopotamus" }, null);
+    expect(screen.getByTestId("text-outcome")).toHaveTextContent("Hippopotamus favored");
+    expect(callLine()).not.toBeInTheDocument();
+    expect(document.body.textContent).not.toContain("Your call");
+  });
+
+  it("keeps the engine headline unchanged under a call", async () => {
+    await ringWith({ kind: "favored", animal: "Lion" }, "a");
+    expect(screen.getByTestId("text-outcome").textContent).toBe("Lion favored");
+  });
+
+  it("starts the next bout without the old call after Rematch", async () => {
+    await ringWith({ kind: "favored", animal: "Hippopotamus" }, "a");
+    fireEvent.click(screen.getByRole("button", { name: "Rematch" }));
+    await advance(16500);
+    expect(callLine()).not.toBeInTheDocument();
+  });
+
+  it("starts the next bout without the old call after Change fighters and a new matchup", async () => {
+    animalReply = async () => jsonResponse(heavyAnimals());
+    mountHome();
+    await advance();
+    selectAnimals("Hippopotamus", "Lion");
+    fireEvent.click(startButton());
+    await advance();
+    fireEvent.click(screen.getByTestId("call-a"));
+    fireEvent.click(screen.getByRole("button", { name: "Change fighters" }));
+    await advance(1);
+    await advance(1);
+    fireEvent.click(startButton());
+    await advance();
+    for (const id of ["a", "even", "b"]) expect(screen.getByTestId(`call-${id}`)).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("keeps the call through Try again on the same bout", async () => {
+    fightReply = async () => { throw new Error("Fixture network failure"); };
+    animalReply = async () => jsonResponse(heavyAnimals());
+    mountHome();
+    await advance();
+    selectAnimals("Hippopotamus", "Lion");
+    fireEvent.click(startButton());
+    await advance();
+    fireEvent.click(screen.getByTestId("call-b"));
+    fireEvent.click(screen.getByRole("button", { name: "Ring the bell" }));
+    await advance();
+    fightReply = async () => jsonResponse(responseFixture({ kind: "favored", animal: "Lion" }));
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await advance(16500);
+    expect(callLine()!.textContent).toBe("Your call: Lion ✓");
   });
 });
 

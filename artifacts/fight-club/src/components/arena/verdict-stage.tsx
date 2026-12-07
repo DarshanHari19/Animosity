@@ -5,7 +5,7 @@ import { TaleOfTheTape } from "./tale-of-the-tape";
 import { MathDrawer } from "./math-drawer";
 import { shareFightUrl } from "@/lib/site-metadata";
 import {
-  buildSources, splitFinish, ENCOUNTER_LABEL, EVIDENCE_LABEL, findFactor, NARRATION_REASON, outcomeTitle, TERRAINS, type Selection,
+  buildSources, callLabel, scoreCall, splitFinish, type Call, ENCOUNTER_LABEL, EVIDENCE_LABEL, findFactor, NARRATION_REASON, outcomeTitle, TERRAINS, type Selection,
 } from "@/lib/arena";
 
 function verdictSentence(response: FightResponse, red: Animal, blue: Animal, sel: Selection): string | null {
@@ -21,8 +21,8 @@ function verdictSentence(response: FightResponse, red: Animal, blue: Animal, sel
   return `${outcome.animal} is favored on the scored factors.${size ? ` ${size.reason}` : ""}`;
 }
 
-export function VerdictStage({ sel, red, blue, response, onRematch, onNew }: {
-  sel: Selection; red: Animal; blue: Animal; response: FightResponse; onRematch: () => void; onNew: () => void;
+export function VerdictStage({ sel, red, blue, response, call, onRematch, onNew }: {
+  sel: Selection; red: Animal; blue: Animal; response: FightResponse; call: Call | null; onRematch: () => void; onNew: () => void;
 }) {
   const [mathOpen, setMathOpen] = useState(false);
   const [copied, setCopied] = useState<"idle" | "ok" | "fail">("idle");
@@ -34,6 +34,7 @@ export function VerdictStage({ sel, red, blue, response, onRematch, onNew }: {
   const climax = split.climax;
   const sentence = split.verdict ?? verdictSentence(response, red, blue, sel);
   const sources = buildSources(response, red, blue);
+  const score = scoreCall(call, result.outcome, sel);
 
   async function share() {
     if (timer.current !== null) window.clearTimeout(timer.current);
@@ -60,6 +61,13 @@ export function VerdictStage({ sel, red, blue, response, onRematch, onNew }: {
           <h1 className="display slam" style={{ margin: 0, fontSize: "clamp(34px, 6vw, 52px)", fontWeight: 700, letterSpacing: ".04em", lineHeight: 1.1 }} data-testid="text-outcome">
             {outcomeTitle(result.outcome)}
           </h1>
+          {score && (
+            <p style={{ margin: 0, fontSize: 18, fontWeight: 600 }} data-testid="text-your-call">
+              {score === "unscored"
+                ? "No fight happened, so your call isn't scored."
+                : <>Your call: {callLabel(call!, sel)} <span role="img" aria-label={score} className={score === "right" ? "tone-full" : "tone-cannot"}>{score === "right" ? "✓" : "✗"}</span></>}
+            </p>
+          )}
           {climax && <p style={{ margin: 0, maxWidth: 680, fontSize: 20, lineHeight: 1.5, fontStyle: "italic", color: "var(--text-2)" }} data-testid="text-climax">{climax}</p>}
           {sentence && <p className="muted" style={{ margin: 0, maxWidth: 680, fontSize: 16, lineHeight: 1.5 }} data-testid="text-explanation">{sentence}</p>}
           {response.narration_status === "unavailable" && (
