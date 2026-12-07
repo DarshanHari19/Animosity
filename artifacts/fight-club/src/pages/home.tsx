@@ -112,7 +112,11 @@ export default function Home() {
   useEffect(() => {
     const onPop = (e: PopStateEvent) => {
       const next = (e.state as HistoryState | null)?.animosityStage ?? "picker";
-      if (next === "picker" || !fightRef.current) {
+      // A history entry whose URL names a different bout than the one held (after Swap the floor) has no bout to show.
+      const held = fightRef.current;
+      const p = readSelectionFromUrl(window.location.search);
+      const stale = !!held && (p.a !== held.sel.a || p.b !== held.sel.b || p.environment !== held.sel.environment || p.mode !== held.sel.mode);
+      if (next === "picker" || !held || stale) {
         resetToPicker();
         const data = animals.data;
         if (data) setSelState(validSelection(data, window.location.search).sel);
@@ -175,7 +179,7 @@ export default function Home() {
     }
     if (stage === "verdict" && fight.response) {
       return wrap(<VerdictStage key={fight.id} sel={fight.sel} red={red} blue={blue} response={fight.response} call={fight.call}
-        onRematch={() => { start(fight.sel); go("bout", urlFor(fight.sel)); }} onNew={toPicker} />);
+        onSwap={(next) => { start(next); go("vs", urlFor(next)); }} onNew={toPicker} />);
     }
     return wrap(<BoutStage key={fight.id} sel={fight.sel} red={red} blue={blue} response={fight.response}
       error={fight.error} onRetry={() => start(fight.sel, fight.call)} reducedMotion={reducedMotion}

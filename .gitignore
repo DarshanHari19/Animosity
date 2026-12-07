@@ -67,3 +67,6 @@ Thumbs.db
 
 # pnpm screenshots output
 /screenshots/
+
+# Vitest JSON reports (written by wrapped runs)
+.vitest/
