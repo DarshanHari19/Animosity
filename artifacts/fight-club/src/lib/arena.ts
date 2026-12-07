@@ -11,6 +11,22 @@ export type Side = "red" | "blue";
 export type Selection = { a: string; b: string; environment: Env; mode: Mode };
 export type Stage = "picker" | "vs" | "bout" | "verdict";
 
+export type Corner = "a" | "b";
+
+/**
+ * A fighter-tile tap fills the active corner. If the other corner is empty the active corner moves
+ * there, otherwise it stays, so taps go red, blue, then keep replacing the active corner.
+ */
+export function applyTilePick(sel: Selection, active: Corner, name: string): { patch: Partial<Selection>; nextActive: Corner } {
+  const other: Corner = active === "a" ? "b" : "a";
+  return { patch: { [active]: name }, nextActive: sel[other] === "" ? other : active };
+}
+
+/** One-tap starter for an empty picker. Names must match the roster; the picker hides it otherwise. */
+export const SUGGESTED_MATCHUP: { a: string; b: string; environment: Env } = {
+  a: "Hippopotamus", b: "Lion", environment: "land",
+};
+
 export const ENVIRONMENTS: Env[] = ["land", "shallow_water", "deep_water"];
 export const MODES: Mode[] = ["forced_fight", "realistic"];
 
