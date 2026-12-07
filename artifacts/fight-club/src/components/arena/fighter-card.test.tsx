@@ -1,0 +1,89 @@
+import { render, screen, within } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+import type { Animal } from "@workspace/api-client-react";
+import { FighterCard } from "./fighter-card";
+import { animals } from "../../test/fixtures";
+
+const lion: Animal = {
+  ...animals[0]!,
+  name: "Lion",
+  mass_kg: 188,
+  bite_force_n: null,
+  environments: { land: "full", shallow_water: "hampered", deep_water: "cannot" },
+  field_sources: { mass_kg: { citation: "Haas, Hayssen & Krausman (2005), Mammalian Species 762.", tier: 1 } },
+};
+
+describe("FighterCard", () => {
+  it("shows weight with its tier label", () => {
+    render(<FighterCard animal={lion} />);
+    expect(screen.getByTestId("stat-weight-lion")).toHaveTextContent("188 kg");
+    expect(screen.getByTestId("stat-weight-lion")).toHaveTextContent("Measured");
+  });
+
+  it("shows a missing bite as No sourced value with No reliable source", () => {
+    render(<FighterCard animal={lion} />);
+    const bite = screen.getByTestId("stat-bite-lion");
+    expect(bite).toHaveTextContent("No sourced value");
+    expect(bite).toHaveTextContent("No reliable source");
+    expect(bite).not.toHaveTextContent(/null|undefined|tier/i);
+  });
+
+  it("lists only full-strength floors as home floors", () => {
+    render(<FighterCard animal={lion} />);
+    expect(screen.getByTestId("stat-floors-lion")).toHaveTextContent("On land");
+    expect(screen.getByTestId("stat-floors-lion")).not.toHaveTextContent(/shallows|deep water/i);
+  });
+
+  it("labels tier 2 and tier 3 values and treats a null tier as No reliable source", () => {
+    const a: Animal = {
+      ...lion, bite_force_n: 1315,
+      field_sources: { mass_kg: { citation: "x (2000)", tier: 3 }, bite_force_n: { citation: "y (2001)", tier: 2 } },
+    };
+    const { rerender } = render(<FighterCard animal={a} />);
+    expect(screen.getByTestId("stat-weight-lion")).toHaveTextContent("Reference summary");
+    expect(screen.getByTestId("stat-bite-lion")).toHaveTextContent("Modeled estimate");
+    rerender(<FighterCard animal={{ ...a, field_sources: { mass_kg: { citation: "x (2000)", tier: null } } }} />);
+    expect(screen.getByTestId("stat-weight-lion")).toHaveTextContent("No reliable source");
+  });
+
+  it("names the card with an h2 and hides the drawing from assistive tech", () => {
+    render(<FighterCard animal={lion} />);
+    expect(screen.getByRole("heading", { level: 2, name: "Lion" })).toBeInTheDocument();
+    expect(screen.queryByRole("img")).toBeNull();
+  });
+
+  it("renders a URL-less citation as plain text and warns that links open a new tab", () => {
+    const withUrl = { myth: { claim: "c", finding: "f", citation: "Plain Paper (2007), Ecology 88." } };
+    const { rerender } = render(<FighterCard animal={lion} content={withUrl} />);
+    const myth = screen.getByTestId("card-myth-lion");
+    expect(within(myth).queryByRole("link")).toBeNull();
+    expect(myth).toHaveTextContent("Plain Paper (2007), Ecology 88.");
+    rerender(<FighterCard animal={lion} content={{ myth: { ...withUrl.myth, citation: "P (2007): https://doi.org/10.1/x" } }} />);
+    expect(within(screen.getByTestId("card-myth-lion")).getByRole("link")).toHaveAccessibleName(/opens in a new tab/);
+  });
+
+  it("renders no nickname element when content has none", () => {
+    render(<FighterCard animal={lion} content={{}} />);
+    expect(screen.queryByTestId("text-nickname-lion")).toBeNull();
+  });
+
+  it("renders the nickname when present", () => {
+    render(<FighterCard animal={lion} content={{ nickname: "Test Name" }} />);
+    expect(screen.getByTestId("text-nickname-lion")).toHaveTextContent("Test Name");
+  });
+
+  it("renders the myth with a source link when present, and nothing when absent", () => {
+    const content = {
+      myth: {
+        claim: "A claim.",
+        finding: "A finding.",
+        citation: "Christiansen & Wroe (2007): https://doi.org/10.1890/06-0103",
+      },
+    };
+    const { rerender } = render(<FighterCard animal={lion} content={content} />);
+    const myth = screen.getByTestId("card-myth-lion");
+    expect(within(myth).getByRole("link")).toHaveAttribute("href", "https://doi.org/10.1890/06-0103");
+    rerender(<FighterCard animal={lion} />);
+    expect(screen.queryByTestId("card-myth-lion")).toBeNull();
+  });
+});
