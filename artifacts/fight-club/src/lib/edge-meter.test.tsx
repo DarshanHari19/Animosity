@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Factor } from "@workspace/api-client-react";
-import { edgeAt, edgeLabel, edgeLean, factorCaption, landingBeat, nullScoreCaption } from "./edge-meter";
+import { edgeAt, orderFactors, edgeLabel, edgeLean, factorCaption, landingBeat, nullScoreCaption } from "./edge-meter";
 
 const f = (name: string, value: number, reason = "r"): Factor => ({ name, value, reason });
 const total = (fs: Factor[]) => fs.reduce((s, x) => s + x.value, 0);
@@ -19,6 +19,27 @@ describe("landingBeat: factor i lands on beat round((i+1)(beats-1)/factors)", ()
   });
   it("lands everything on beat 0 when there is a single beat", () => {
     expect([0, 1, 2].map((i) => landingBeat(i, 3, 1))).toEqual([0, 0, 0]);
+  });
+});
+
+describe("orderFactors: non-scoring factors land first", () => {
+  it("puts not-compared and zero-value factors before scoring ones, keeping engine order inside each group", () => {
+    const fs = [f("Size", 1), f("Bite force", 0, "Not compared: x"), f("Environment", -0.8), f("Odd", 0)];
+    expect(orderFactors(fs).map((x) => x.name)).toEqual(["Bite force", "Odd", "Size", "Environment"]);
+  });
+  it("leaves an all-scoring list alone and does not mutate its input", () => {
+    const fs = [f("Size", 1), f("Bite force", 0.2, "x")];
+    expect(orderFactors(fs)).toEqual(fs);
+    const mixed = [f("Size", 1), f("Bite force", 0, "Not compared")];
+    orderFactors(mixed);
+    expect(mixed[0]!.name).toBe("Size");
+  });
+  it("makes a scoring factor land on the final beat, and the final sum is still the engine total", () => {
+    const fs = [f("Size", 1.2), f("Bite force", 0, "Not compared: x")];
+    const e = edgeAt(fs, 5, 4);
+    expect(orderFactors(fs)[e.landed[0]!]!.name).toBe("Size");
+    expect(e.sum).toBe(total(fs));
+    expect(edgeAt(fs, 5, 3).sum).toBe(0);
   });
 });
 

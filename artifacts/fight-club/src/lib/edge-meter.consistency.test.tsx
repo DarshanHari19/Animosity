@@ -1,4 +1,6 @@
+import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
+import { EdgeMeter } from "@/components/arena/edge-meter";
 // The real engine and the real roster: this test only observes them, it never changes them.
 import { scoreMatchup } from "../../../api-server/server/engine";
 import traits from "../../../api-server/server/traits.json";
@@ -41,6 +43,22 @@ describe("the edge meter never contradicts the engine (every ordered pair, floor
         if (beats > factors.length) expect(edgeAt(factors, beats, 0).sum, where).toBe(0);
       }
       seen[edgeLean(score)] += 1;
+    }
+  });
+
+  it("renders the fill toward the verdict's animal for real pairs (red label is on the left)", () => {
+    const byName = (n: string) => roster.find((a) => a.name === n)!;
+    const cases: [string, string, "left" | "right" | "center"][] = [
+      ["Hippopotamus", "Lion", "left"], ["Lion", "Hippopotamus", "right"], ["Lion", "Grizzly bear", "center"],
+    ];
+    for (const [an, bn, side] of cases) {
+      const result = scoreMatchup(byName(an), byName(bn), { environment: "land", mode: "forced_fight", encounter: "face_off" });
+      const { unmount } = render(<EdgeMeter result={result as never} red={an} blue={bn} env="land" beatCount={3} beatIndex={2} reducedMotion={false} />);
+      const left = parseFloat(screen.getByTestId("edge-marker").style.left);
+      if (side === "left") expect(left, `${an} vs ${bn}`).toBeLessThan(50);
+      else if (side === "right") expect(left, `${an} vs ${bn}`).toBeGreaterThan(50);
+      else expect(Math.abs(left - 50), `${an} vs ${bn}`).toBeLessThan(5);
+      unmount();
     }
   });
 

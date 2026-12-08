@@ -104,19 +104,20 @@ describe("edge meter", () => {
 
   it("starts centered, reveals factors on their beats, and steps back with the beats", () => {
     show(favoredLion);
-    // 3 factors over 5 beats land on beats 1, 3, 4
+    // 3 factors over 5 beats land on beats 1, 3, 4; the non-scoring bite lands first
     expect(meter()).toHaveAttribute("data-position", "0");
     expect(meter()).toHaveAttribute("data-lean", "even");
     expect(meter()).toHaveAccessibleName("Edge: too close to call");
+    next();
+    expect(caption()).toHaveTextContent("Bite: not compared");
+    expect(meter()).toHaveAttribute("data-position", "0");
+    next(); // no factor on beat 2: caption stays on the latest factor
+    expect(caption()).toHaveTextContent("Bite: not compared");
     next();
     expect(caption()).toHaveTextContent("Size favors Lion");
     expect(Number(meter().getAttribute("data-position"))).toBeCloseTo(0.4);
     expect(meter()).toHaveAttribute("data-lean", "red");
     expect(meter()).toHaveAccessibleName("Edge: Lion");
-    next(); // no factor on beat 2: caption stays on the latest factor
-    expect(caption()).toHaveTextContent("Size favors Lion");
-    next();
-    expect(caption()).toHaveTextContent("Bite: not compared");
     next();
     expect(caption()).toHaveTextContent("Floor: Lion hampered on land");
     expect(Number(meter().getAttribute("data-position"))).toBeCloseTo(0.8 / 3);
@@ -132,6 +133,33 @@ describe("edge meter", () => {
     expect(meter()).toHaveAttribute("data-lean", "blue");
     expect(meter()).toHaveAccessibleName("Edge: Grizzly bear");
     expect(Number(meter().getAttribute("data-position"))).toBeLessThan(0);
+  });
+
+  const pct = (el: HTMLElement, prop: "left" | "width") => parseFloat(el.style[prop]);
+  const toEnd = () => { for (let i = 0; i < 4; i++) next(); };
+
+  it("grows toward the red label (left) when A leads: marker left of center, fill ends at center", () => {
+    show(favoredLion);
+    toEnd();
+    const marker = screen.getByTestId("edge-marker"), fill = screen.getByTestId("edge-fill");
+    expect(pct(marker, "left")).toBeLessThan(50);
+    expect(pct(fill, "left") + pct(fill, "width")).toBeCloseTo(50);
+    expect(fill).toHaveClass("edge-fill-red");
+  });
+
+  it("mirrors for B: marker right of center, fill starts at center, blue", () => {
+    show(make(-1.2, [{ name: "Size", value: -1.2, reason: "x" }], [beat("approach", "Lion"), beat("finish", "Grizzly bear")], { kind: "favored", animal: "Grizzly bear" }));
+    next();
+    const marker = screen.getByTestId("edge-marker"), fill = screen.getByTestId("edge-fill");
+    expect(pct(marker, "left")).toBeGreaterThan(50);
+    expect(pct(fill, "left")).toBeCloseTo(50);
+    expect(fill).toHaveClass("edge-fill-blue");
+  });
+
+  it("sits within the band for an even result", () => {
+    show(make(0.1, [{ name: "Size", value: 0.1, reason: "x" }], [beat("approach", "Lion"), beat("finish", null)], { kind: "even" }));
+    next();
+    expect(Math.abs(pct(screen.getByTestId("edge-marker"), "left") - 50)).toBeLessThan(5);
   });
 
   it("stays centered and dimmed, with an outcome caption, when no score exists", () => {

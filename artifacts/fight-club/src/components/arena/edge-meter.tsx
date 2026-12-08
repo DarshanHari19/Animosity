@@ -1,5 +1,5 @@
 import type { MatchupResult } from "@workspace/api-client-react";
-import { edgeAt, edgeLabel, edgeLean, factorCaption, nullScoreCaption, BAND } from "@/lib/edge-meter";
+import { edgeAt, orderFactors, edgeLabel, edgeLean, factorCaption, nullScoreCaption, BAND } from "@/lib/edge-meter";
 import type { Env } from "@/lib/arena";
 
 /**
@@ -14,11 +14,12 @@ export function EdgeMeter({ result, red, blue, env, beatCount, beatIndex, reduce
   const edge = edgeAt(scored ? result.factors : [], beatCount, beatIndex);
   const lean = scored ? edgeLean(edge.sum) : "even";
   const label = scored ? edgeLabel(edge.sum, red, blue) : "Edge: not scored";
+  const ordered = orderFactors(result.factors);
   const caption = !scored ? nullScoreCaption(result.outcome, names)
-    : edge.latest.length > 0 ? edge.latest.map((i) => factorCaption(result.factors[i]!, names)).join(" · ")
+    : edge.latest.length > 0 ? edge.latest.map((i) => factorCaption(ordered[i]!, names)).join(" · ")
       : "Waiting on the scorecard";
-  // Percent of the half-track: the marker, and the "too close" zone that the same scale gives +-BAND.
-  const marker = 50 + edge.position * 50;
+  // Percent of the track. The red corner's name is on the left, so a red lead (positive position) moves left.
+  const marker = 50 - edge.position * 50;
   const band = scored ? (BAND / edge.scale) * 50 : (BAND / 3) * 50;
 
   return (
@@ -32,9 +33,9 @@ export function EdgeMeter({ result, red, blue, env, beatCount, beatIndex, reduce
         data-position={String(Math.round(edge.position * 1000) / 1000)} data-lean={lean} data-state={scored ? "scored" : "unscored"}>
         <div className="edge-band" style={{ left: `${50 - band}%`, width: `${band * 2}%` }} />
         <div className="edge-center" />
-        <div className={`edge-fill edge-fill-${edge.position < 0 ? "blue" : "red"}`}
+        <div className={`edge-fill edge-fill-${edge.position < 0 ? "blue" : "red"}`} data-testid="edge-fill"
           style={{ left: `${Math.min(50, marker)}%`, width: `${Math.abs(marker - 50)}%` }} />
-        <div className="edge-marker" style={{ left: `${marker}%` }} />
+        <div className="edge-marker" data-testid="edge-marker" style={{ left: `${marker}%` }} />
       </div>
       <div className="edge-caption" role="status" aria-live="polite" aria-atomic="true" data-testid="edge-caption">{caption}</div>
     </div>

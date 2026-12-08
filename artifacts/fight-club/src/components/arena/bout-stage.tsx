@@ -115,7 +115,7 @@ export function BoutStage({ sel, red, blue, response, error, onRetry, reducedMot
         </section>
 
         <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 16 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 10, minWidth: 0, maxWidth: "100%" }}>
             {beats.length > 0 && <>
               <button type="button" className="icon-btn" aria-label="Previous moment" disabled={index === 0}
                 onClick={() => goTo(Math.max(0, index - 1))} data-testid="button-prev"><ChevronLeft size={22} aria-hidden="true" /></button>
@@ -129,7 +129,7 @@ export function BoutStage({ sel, red, blue, response, error, onRetry, reducedMot
                 onClick={() => { setIndex(0); setPhase("approach"); setPlaying(true); }} data-testid="button-replay"><RotateCcw size={20} aria-hidden="true" /></button>
             </>}
             {response && ((beats.length > 0 && !playing && index === last) || beats.length === 0) && (
-              <button type="button" className="btn btn-primary pop" style={{ minHeight: 50, fontSize: 17 }} onClick={onVerdict} data-testid="button-see-verdict">See the verdict</button>
+              <button type="button" className="btn btn-primary pop bout-verdict" style={{ minHeight: 50, fontSize: 17 }} onClick={onVerdict} data-testid="button-see-verdict">See the verdict</button>
             )}
           </div>
           {response && beats.length > 0 && (

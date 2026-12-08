@@ -1,5 +1,5 @@
 import type { Factor, MatchupResult } from "@workspace/api-client-react";
-import { outcomeTitle, TERRAINS, type Env } from "@/lib/arena";
+import { isScored, outcomeTitle, TERRAINS, type Env } from "@/lib/arena";
 
 /**
  * The edge meter replays the engine's own scored factors across the bout. It is presentation only:
@@ -45,8 +45,21 @@ export type EdgeState = {
   latest: number[];
 };
 
-/** Pure function of the beat index: stepping back is just calling it with a smaller index. */
-export function edgeAt(factors: readonly Factor[], beatCount: number, beatIndex: number): EdgeState {
+/**
+ * Reveal order: factors that don't move the meter (not compared, or value 0) come first, scoring factors
+ * after them, each group in engine order. So the last beat always shows what actually decided the edge.
+ */
+export function orderFactors(factors: readonly Factor[]): Factor[] {
+  const moves = (x: Factor) => isScored(x) && x.value !== 0;
+  return [...factors.filter((x) => !moves(x)), ...factors.filter(moves)];
+}
+
+/**
+ * Pure function of the beat index: stepping back is just calling it with a smaller index.
+ * `landed` and `latest` index into `orderFactors(factors)`.
+ */
+export function edgeAt(engineFactors: readonly Factor[], beatCount: number, beatIndex: number): EdgeState {
+  const factors = orderFactors(engineFactors);
   const at = Math.max(-1, Math.min(beatIndex, Math.max(0, beatCount - 1)));
   const lands = factors.map((_, i) => landingBeat(i, factors.length, beatCount));
   let running = 0;
@@ -62,6 +75,8 @@ export function edgeAt(factors: readonly Factor[], beatCount: number, beatIndex:
     revealed = i + 1;
     latestBeat = lands[i]!;
   }
+  // Reordering can change float rounding; once everything is revealed use the engine's own order and sum.
+  if (revealed === factors.length) sum = engineFactors.reduce((s, x) => s + x.value, 0);
   const landed = lands.flatMap((b, i) => (b === at ? [i] : []));
   const latest = lands.flatMap((b, i) => (b === latestBeat && i < revealed ? [i] : []));
   const position = Math.max(-1, Math.min(1, sum / widest));
