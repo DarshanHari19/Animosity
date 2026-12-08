@@ -1,3 +1,6 @@
+/** @jsxRuntime automatic */
+/** @jsxImportSource react */
+// The pragma lets the share-poster build (which loads this file outside the app bundler) compile the JSX.
 import type { Animal } from "@workspace/api-client-react";
 
 export type BodyType = "cat" | "bear" | "ape" | "heavy" | "reptile" | "shark";

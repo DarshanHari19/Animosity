@@ -10,9 +10,9 @@ export const BEAT_MS = 3000;
 export const PHASE_MS = BEAT_MS / 4;
 export const HOLD_MS = 1500;
 
-export function BoutStage({ sel, red, blue, response, error, onRetry, reducedMotion, onVerdict }: {
+export function BoutStage({ sel, red, blue, response, error, onRetry, reducedMotion, onVerdict, onChange }: {
   sel: Selection; red: Animal; blue: Animal; response: FightResponse | null; error: string | null;
-  onRetry: () => void; reducedMotion: boolean; onVerdict: () => void;
+  onRetry: () => void; reducedMotion: boolean; onVerdict: () => void; onChange: () => void;
 }) {
   const beats = response?.beats ?? [];
   const [index, setIndex] = useState(0);
@@ -56,6 +56,7 @@ export function BoutStage({ sel, red, blue, response, error, onRetry, reducedMot
               <span className="red">{red.name}</span><span className="dim" style={{ fontSize: 18, textTransform: "none" }}> vs </span><span className="blue">{blue.name}</span>
             </h1>
             <div className="muted" style={{ fontSize: 14 }}>{TERRAINS[sel.environment].name} · {MODE_COPY[sel.mode].rules}</div>
+            <button type="button" className="btn-link standalone-only" style={{ alignSelf: "flex-start", minHeight: 44, alignItems: "center" }} onClick={onChange} data-testid="button-leave-bout">Change fighters</button>
           </div>
           {beats.length > 0 && <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
             <div aria-hidden="true" style={{ display: "flex", gap: 8 }}>

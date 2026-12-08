@@ -4,6 +4,7 @@ import { Link } from "wouter";
 import { ArcadeBand } from "./arcade-band";
 import { CornerSlot } from "./corner-slot";
 import { FighterGrid } from "./fighter-grid";
+import { DailyCard } from "./daily-card";
 import {
   applyTilePick, ENVIRONMENTS, MODE_COPY, MODES, SUGGESTED_MATCHUP, TERRAINS, type Corner, type Env, type Mode, type Selection,
 } from "@/lib/arena";
@@ -23,9 +24,18 @@ function scrollTo(id: string) {
   };
 }
 
-export function PickerStage({ list, loading, error, onRetry, sel, setSel, onStart }: {
+/** A plain click opens the daily in the app; modified clicks keep the link's normal browser behaviour. */
+function openDaily(onDaily: () => void) {
+  return (e: MouseEvent) => {
+    if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    onDaily();
+  };
+}
+
+export function PickerStage({ list, loading, error, onRetry, sel, setSel, onStart, onDaily }: {
   list: Animal[]; loading: boolean; error: string | null; onRetry: () => void;
-  sel: Selection; setSel: (patch: Partial<Selection>) => void; onStart: () => void;
+  sel: Selection; setSel: (patch: Partial<Selection>) => void; onStart: () => void; onDaily: () => void;
 }) {
   const byName = (n: string) => list.find((x) => x.name === n);
   const ready = sel.a !== "" && sel.b !== "";
@@ -72,12 +82,15 @@ export function PickerStage({ list, loading, error, onRetry, sel, setSel, onStar
             <div className="display" style={{ fontWeight: 700, fontSize: "clamp(34px, 6vw, 44px)", letterSpacing: ".12em", lineHeight: 1 }} data-testid="text-brand">ANIMOSITY</div>
             <div className="muted" style={{ fontSize: 16 }}>Who's favored, and why. Every number shows its source.</div>
           </div>
-          <nav aria-label="Main" style={{ display: "flex", gap: 24, fontSize: 15, fontWeight: 500 }}>
+          <nav aria-label="Main" className="main-nav" style={{ display: "flex", flexWrap: "wrap", gap: "6px 22px", fontSize: 15, fontWeight: 500 }}>
+            <a href={`${import.meta.env.BASE_URL}daily`} onClick={openDaily(onDaily)} data-testid="link-daily">Today's bout</a>
             <a href="#how" onClick={scrollTo("how")} data-testid="link-how">How it works</a>
             <Link href="/fighters" data-testid="link-sources">Fighters &amp; sources</Link>
             <Link href="/how-it-works" data-testid="link-how-it-works-page">Full method</Link>
           </nav>
         </header>
+
+        {!loading && !error && <DailyCard list={list} onOpen={onDaily} />}
 
         <section aria-labelledby="fighters" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
           <h1 id="fighters" className="display" style={{ margin: 0, fontSize: "clamp(22px, 6vw, 28px)", fontWeight: 700 }}>Choose your fighters</h1>
