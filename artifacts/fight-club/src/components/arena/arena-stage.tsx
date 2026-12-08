@@ -1,3 +1,4 @@
+import { Fragment, type CSSProperties } from "react";
 import type { Animal, Beat } from "@workspace/api-client-react";
 import { AnimalFigure, bodyTypeFor, FIGURE_REFERENCE, figureSize } from "./animal-figure";
 import { actionLine, cubeRootScale, fitFigureScales, TERRAINS, type Env, type Mode, type Side } from "@/lib/arena";
@@ -40,6 +41,31 @@ export function phasePose(beat: Beat | null, side: Side, actorSide: Side | null,
     case "settle":
     case "hold":
       return ends ? p : { ...REST, x: Math.round(p.x * 0.35) };
+  }
+}
+
+export type Role = "actor" | "target" | "idle";
+export type Effect = { role: Role; motion: string | null; impact: boolean; ghost: boolean };
+
+/**
+ * Small per-action effects layered on the poses above (CSS transforms and opacity only). The beat's
+ * acting animal is the actor and the other figure the target. Effects play in the contact and recoil
+ * moments, so a paused step shows them. `motion` is a CSS class that the stage drops under reduced motion.
+ */
+export function effectFor(beat: Beat | null, side: Side, actorSide: Side | null, phase: Phase): Effect {
+  const none: Effect = { role: "idle", motion: null, impact: false, ghost: false };
+  if (!beat || actorSide === null) return none;
+  const actor = side === actorSide;
+  const role: Role = actor ? "actor" : "target";
+  const live = phase === "contact" || phase === "recoil";
+  switch (beat.action) {
+    case "charge": return { ...none, role, motion: actor && live ? "fx-dash" : null };
+    case "bite": return { role, motion: live ? (actor ? "fx-snap" : "fx-shake") : null, impact: !actor && live, ghost: false };
+    case "dodge": return { ...none, role, motion: actor && live ? "fx-hop" : null, ghost: actor && phase !== "approach" };
+    case "grapple": return { ...none, role, motion: live ? "fx-clinch" : null };
+    case "approach": return { ...none, role };
+    case "retreat": return { ...none, role };
+    case "finish": return { ...none, role, motion: actor && live ? "fx-snap" : null };
   }
 }
 
@@ -117,22 +143,43 @@ export function ArenaStage({ red, blue, environment, mode, beat, reducedMotion, 
         const spec = bodyTypeFor(animal);
         const croc = spec.type === "reptile" && spec.variant !== "komodo";
         const submerged = croc && floor !== "sand";
+        const fx = effectFor(beat, side, actorSide, phase);
+        const motion = !reducedMotion;
+        const facing = side === "red" ? "right" : "left";
+        const boxStyle = {
+          bottom: footFor(floor, submerged), zIndex: 2, width: `${36 * fit}%`, "--dir": side === "red" ? 1 : -1,
+        } as CSSProperties;
         return (
-          <div key={side} className={`fighter fighter-${side}${submerged ? " submerged" : ""}`} data-testid={`figure-${side}`}
-            data-scale={scale.toFixed(3)} data-motion={reducedMotion ? "reduced" : "full"} data-submerged={submerged ? "true" : "false"}
-            style={{
-              bottom: footFor(floor, submerged), zIndex: 2, width: `${36 * fit}%`,
-              transform: reducedMotion ? undefined : transformFor(pose, side),
-              opacity: reducedMotion ? undefined : pose.o,
-            }}>
-            <div className={floor === "ocean" && !reducedMotion ? "bob" : undefined} data-testid={`bob-${side}`}>
-              {submerged
-                ? <div className="croc-offset" data-testid={`croc-offset-${side}`} style={{ transform: `translateY(${CROC_SINK}%)` }}>
-                    <AnimalFigure animal={animal} facing={side === "red" ? "right" : "left"} />
-                  </div>
-                : <AnimalFigure animal={animal} facing={side === "red" ? "right" : "left"} />}
+          <Fragment key={side}>
+            {motion && fx.ghost && (
+              <div aria-hidden="true" className={`fighter fighter-${side} fx-ghost`} data-testid={`fx-ghost-${side}`} style={{ ...boxStyle, zIndex: 1 }}>
+                <AnimalFigure animal={animal} facing={facing} />
+              </div>
+            )}
+            <div className={`fighter fighter-${side}${submerged ? " submerged" : ""}${fx.role === "actor" ? " fighter-acting" : ""}`} data-testid={`figure-${side}`}
+              data-scale={scale.toFixed(3)} data-motion={reducedMotion ? "reduced" : "full"} data-submerged={submerged ? "true" : "false"}
+              data-role={fx.role} data-action={fx.role === "idle" ? undefined : beat?.action}
+              style={{
+                ...boxStyle,
+                transform: reducedMotion ? undefined : transformFor(pose, side),
+                opacity: reducedMotion ? undefined : pose.o,
+              }}>
+              {fx.impact && (
+                <svg aria-hidden="true" viewBox="0 0 24 24" className={`fx-impact fx-impact-${side}${motion ? " fx-impact-anim" : ""}`} data-testid={`fx-impact-${side}`}>
+                  <path d="M12 1l2.6 7.4L22 6l-4.6 6L23 17l-7.6-.4L12 23l-3.4-6.4L1 17l5.6-5L2 6l7.4 2.4z" fill="#E8C27A" stroke="#7A4B1E" strokeWidth="1.2" strokeLinejoin="round" />
+                </svg>
+              )}
+              <div className={motion && fx.motion ? fx.motion : undefined} data-testid={`fx-${side}`}>
+                <div className={floor === "ocean" && !reducedMotion ? "bob" : undefined} data-testid={`bob-${side}`}>
+                  {submerged
+                    ? <div className="croc-offset" data-testid={`croc-offset-${side}`} style={{ transform: `translateY(${CROC_SINK}%)` }}>
+                        <AnimalFigure animal={animal} facing={facing} />
+                      </div>
+                    : <AnimalFigure animal={animal} facing={facing} />}
+                </div>
+              </div>
             </div>
-          </div>
+          </Fragment>
         );
       })}
     </div>

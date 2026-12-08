@@ -323,3 +323,48 @@ a:hover { color: var(--bronze-hi); }
 .receipts[open] > .receipts-summary::before { transform: rotate(90deg); }
 @media (prefers-reduced-motion: reduce) { .receipts-summary::before { transition: none; } }
 .receipts-summary::-webkit-details-marker { display: none; }
+
+/* ===== Turn-based bout: turn indicator, action effects, edge meter (self-contained block) ===== */
+.turn { display: inline-flex; align-items: center; gap: 10px; align-self: flex-start; padding: 6px 14px; border-radius: 999px; background: var(--panel); border: 1px solid var(--line-3); font-family: var(--display); font-size: 16px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+.turn-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--dim); }
+.turn-red { border-color: var(--red); } .turn-red .turn-dot { background: var(--red); }
+.turn-blue { border-color: var(--blue); } .turn-blue .turn-dot { background: var(--blue); }
+.fighter-red.fighter-acting { filter: drop-shadow(0 0 10px rgba(208, 106, 62, .65)); }
+.fighter-blue.fighter-acting { filter: drop-shadow(0 0 10px rgba(111, 163, 196, .65)); }
+.fx-dash { animation: fxDash 480ms ease-out both; }
+.fx-snap { animation: fxSnap 420ms ease-out both; }
+.fx-shake { animation: fxShake 420ms linear both; }
+.fx-hop { animation: fxHop 520ms ease-out both; }
+.fx-clinch { animation: fxClinch 600ms ease-in-out both; }
+.fx-ghost { opacity: 0; pointer-events: none; filter: grayscale(.5); animation: fxGhost 900ms ease-out both; transition: none; }
+.fx-impact { position: absolute; top: 18%; width: 26px; height: 26px; z-index: 4; pointer-events: none; }
+.fx-impact-red { right: 4%; } .fx-impact-blue { left: 4%; }
+.fx-impact-anim { animation: fxImpact 420ms ease-out both; }
+/* A paused stage still plays the one-shot effect when you step to a beat. */
+.stage.paused .fx-dash, .stage.paused .fx-snap, .stage.paused .fx-shake, .stage.paused .fx-hop,
+.stage.paused .fx-clinch, .stage.paused .fx-ghost, .stage.paused .fx-impact-anim { animation-play-state: running !important; }
+@keyframes fxDash { 0% { transform: translateX(0); } 40% { transform: translateX(calc(var(--dir) * 14px)); } 100% { transform: translateX(0); } }
+@keyframes fxSnap { 0% { transform: none; } 35% { transform: translateX(calc(var(--dir) * 10px)) scale(1.06); } 100% { transform: none; } }
+@keyframes fxShake { 0%, 100% { transform: none; } 20% { transform: translateX(-5px); } 40% { transform: translateX(5px); } 60% { transform: translateX(-3px); } 80% { transform: translateX(3px); } }
+@keyframes fxHop { 0% { transform: none; } 40% { transform: translateY(-12px); } 100% { transform: none; } }
+@keyframes fxClinch { 0%, 100% { transform: none; } 50% { transform: scale(1.04) rotate(calc(var(--dir) * -2deg)); } }
+@keyframes fxGhost { 0% { opacity: .4; } 100% { opacity: 0; } }
+@keyframes fxImpact { 0% { opacity: 0; transform: scale(.3); } 40% { opacity: 1; transform: scale(1.25); } 100% { opacity: .95; transform: scale(1); } }
+
+.edge-wrap { display: flex; flex-direction: column; gap: 8px; padding: 12px 16px 14px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line); }
+.edge-ends { display: grid; grid-template-columns: 1fr auto 1fr; align-items: baseline; gap: 8px; font-size: 14px; font-weight: 700; }
+.edge-ends > :first-child { text-align: left; } .edge-ends > :last-child { text-align: right; }
+.edge-label { font-family: var(--display); font-size: 12px; letter-spacing: .14em; text-transform: uppercase; color: var(--bronze); white-space: nowrap; }
+.edge-track { position: relative; height: 16px; border-radius: 999px; background: var(--raised); border: 1px solid var(--line-3); overflow: hidden; }
+.edge-band { position: absolute; top: 0; bottom: 0; background: repeating-linear-gradient(135deg, rgba(232, 194, 122, .22) 0 4px, rgba(232, 194, 122, .08) 4px 8px); }
+.edge-center { position: absolute; top: 0; bottom: 0; left: 50%; width: 2px; margin-left: -1px; background: var(--text-2); opacity: .7; }
+.edge-fill { position: absolute; top: 3px; bottom: 3px; transition: left 450ms ease, width 450ms ease; }
+.edge-fill-red { background: var(--red); } .edge-fill-blue { background: var(--blue); }
+.edge-marker { position: absolute; top: 0; bottom: 0; width: 6px; margin-left: -3px; border-radius: 3px; background: var(--text); box-shadow: 0 0 0 1px var(--bg); transition: left 450ms ease; }
+.edge-caption { min-height: 22px; font-size: 15px; line-height: 1.4; color: var(--text-2); text-align: center; }
+.edge-dim .edge-track { opacity: .45; }
+.edge-dim .edge-marker, .edge-dim .edge-fill { display: none; }
+@media (max-width: 480px) {
+  .edge-ends { font-size: 13px; } .edge-label { font-size: 11px; letter-spacing: .08em; }
+}
+/* ===== end turn-based bout ===== */

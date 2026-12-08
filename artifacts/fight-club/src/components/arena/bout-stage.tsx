@@ -4,6 +4,8 @@ import type { Animal, FightResponse } from "@workspace/api-client-react";
 import { ArcadeBand } from "./arcade-band";
 import { ArenaStage, PHASES, type Phase } from "./arena-stage";
 import { FactLine } from "./fact-line";
+import { EdgeMeter } from "./edge-meter";
+import { TurnIndicator } from "./turn-indicator";
 import { actionTag, MODE_COPY, NARRATION_REASON, TERRAINS, type Selection } from "@/lib/arena";
 
 export const BEAT_MS = 3000;
@@ -72,8 +74,13 @@ export function BoutStage({ sel, red, blue, response, error, onRetry, reducedMot
           </div>}
         </header>
 
+        <TurnIndicator beat={beat} red={red.name} blue={blue.name} />
         <ArenaStage red={red} blue={blue} environment={sel.environment} mode={sel.mode} beat={beat} reducedMotion={reducedMotion}
           phase={phase} paused={!playing} holding={phase === "hold"} />
+        {response && beats.length > 0 && !unavailable && (
+          <EdgeMeter result={response.result} red={red.name} blue={blue.name} env={sel.environment}
+            beatCount={beats.length} beatIndex={index} reducedMotion={reducedMotion} />
+        )}
 
         <section aria-live="polite" className="panel" data-testid="panel-beat"
           style={{ display: "flex", flexDirection: "column", gap: 14, padding: 24, borderColor: "var(--line)" }}>
