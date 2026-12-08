@@ -19,7 +19,7 @@ export function CornerSlot({ side, animal, active, disabled, environment, onActi
     <div className={`slot slot-${color}`} data-active={active}>
       <button ref={mainRef} type="button" className="slot-main" aria-pressed={active} disabled={disabled}
         onClick={onActivate} data-testid={`slot-${side}`}>
-        <span className={`slot-label ${color}`}><span aria-hidden="true" className={`dot dot-${color}`} />{label}</span>
+        <span className={`slot-label ${color}`}><span aria-hidden="true" className={`dot dot-${color}`} />{label}</span>{" "}
         {animal && (
           <span aria-hidden="true" className="slot-figure" data-testid={`slot-figure-${side}`}>
             <AnimalFigure animal={animal} facing={side === "a" ? "right" : "left"} />
@@ -27,20 +27,20 @@ export function CornerSlot({ side, animal, active, disabled, environment, onActi
         )}
         <span className={`slot-name${animal ? "" : " slot-empty"}`} data-testid={`slot-name-${side}`}>
           {animal ? animal.name : "Choose a fighter"}
-        </span>
+        </span>{" "}
         {active && (
           <span aria-hidden="true" className={`slot-cue ${color}`} data-testid={`slot-cue-${side}`}>
             {animal ? "Tap a fighter to replace" : "Pick from the grid below"}
           </span>
         )}
         <span className="slot-stats">
-          <span data-testid={`text-weight-${side}`}>{animal ? formatMass(animal.mass_kg) : "—"}</span>
-          <span data-testid={`text-style-${side}`}>{animal ? STYLE_LABEL[animal.fighting_style] : "—"}</span>
+          <span data-testid={`text-weight-${side}`}>{animal ? formatMass(animal.mass_kg) : "—"}</span>{" "}
+          <span data-testid={`text-style-${side}`}>{animal ? STYLE_LABEL[animal.fighting_style] : "—"}</span>{" "}
           <span className={level ? `tone-${level.tone}` : undefined} data-testid={`text-level-${side}`}>{level ? level.label : "—"}</span>
         </span>
       </button>
       {animal && (
-        <button type="button" className="slot-clear" aria-label={`Clear ${label.toLowerCase()}`}
+        <button type="button" className="slot-clear" disabled={disabled} aria-label={`Clear ${label.toLowerCase()}`}
           onClick={() => { onClear(); mainRef.current?.focus(); }} data-testid={`button-clear-${side}`}>
           <span aria-hidden="true">×</span>
         </button>

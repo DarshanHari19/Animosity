@@ -74,6 +74,12 @@ describe("FighterCard", () => {
     expect(screen.getByTestId("stat-floors-lion")).toHaveTextContent("On land");
   });
 
+  it("stacks the Home floors label above its chips but keeps other rows label-left", () => {
+    render(<FighterCard animal={lion} />);
+    expect(screen.getByTestId("stat-floors-lion").style.gridTemplateColumns).toBe("minmax(0, 1fr)");
+    expect(screen.getByTestId("stat-weight-lion").style.gridTemplateColumns).toMatch(/^108px/);
+  });
+
   it("shows one Source line, with a 44px link when there is a URL and plain text otherwise", () => {
     const withUrl = { myth: { claim: "c", finding: "f", citation: "Erickson et al. (2012), PLoS ONE 7:e31781: https://doi.org/10.1371/journal.pone.0031781" } };
     const { rerender } = render(<FighterCard animal={lion} content={withUrl} />);

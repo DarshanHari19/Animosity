@@ -34,9 +34,9 @@ describe("fighter content", () => {
       if (c.nickname) expect(c.nickname.trim().split(/\s+/).length, name).toBeLessThanOrEqual(3);
   });
 
-  it("has sourced myths for the grizzly bear and the tiger", () => {
+  it("has a sourced myth for the grizzly bear, and none yet for the tiger, rhinoceros or orca", () => {
     expect(FIGHTER_CONTENT["Grizzly bear"]?.myth?.claim).toMatch(/975 psi/);
-    expect(FIGHTER_CONTENT["Tiger"]?.myth).toBeDefined();
+    for (const name of ["Tiger", "Rhinoceros", "Orca"]) expect(FIGHTER_CONTENT[name]?.myth, name).toBeUndefined();
   });
 
   it("carries the two myths already published on How it works", () => {

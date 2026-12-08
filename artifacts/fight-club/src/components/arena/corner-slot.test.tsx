@@ -47,4 +47,24 @@ describe("CornerSlot", () => {
     fireEvent.click(screen.getByTestId("text-weight-a"));
     expect(onActivate).not.toHaveBeenCalled();
   });
+
+  it("disables the clear control with the slot", () => {
+    const onClear = vi.fn();
+    render(<CornerSlot {...base} animal={lion} active={false} disabled onActivate={() => {}} onClear={onClear} />);
+    expect(screen.getByTestId("button-clear-a")).toBeDisabled();
+    fireEvent.click(screen.getByTestId("button-clear-a"));
+    expect(onClear).not.toHaveBeenCalled();
+  });
+
+  it("names the card button by corner and fighter, and hides the drawing from assistive tech", () => {
+    render(<CornerSlot {...base} animal={lion} active onActivate={() => {}} onClear={() => {}} />);
+    expect(screen.getByRole("button", { name: /red corner lion/i })).toBe(screen.getByTestId("slot-a"));
+    expect(screen.getByTestId("slot-figure-a")).toHaveAttribute("aria-hidden", "true");
+  });
+
+  it("returns focus to the card button after clear", () => {
+    render(<CornerSlot {...base} animal={lion} active onActivate={() => {}} onClear={() => {}} />);
+    fireEvent.click(screen.getByTestId("button-clear-a"));
+    expect(document.activeElement).toBe(screen.getByTestId("slot-a"));
+  });
 });

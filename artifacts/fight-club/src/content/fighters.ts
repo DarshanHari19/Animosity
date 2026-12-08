@@ -36,13 +36,6 @@ export const FIGHTER_CONTENT: Readonly<Record<string, FighterContent>> = {
       citation: "Christiansen & Wroe (2007), Ecology 88(2):347-358, Table 1.",
     },
   },
-  Tiger: {
-    myth: {
-      claim: "A tiger beats a bear every time.",
-      finding: "In records from one Russian reserve, bears took over tiger kills, and in some cases drove the tiger off. These are real encounters, so they are outcome data, not a prediction for this matchup.",
-      citation: "Seryodkin, Miquelle et al., WCS publication PUB15720 (2015) and Biology Bulletin (2018), as summarized in SOURCES.md.",
-    },
-  },
   Gorilla: {
     nickname: "The Silverback",
     myth: {
