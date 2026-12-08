@@ -1,6 +1,7 @@
 import { Fragment, type CSSProperties } from "react";
 import type { Animal, Beat } from "@workspace/api-client-react";
 import { AnimalFigure, bodyTypeFor, FIGURE_REFERENCE, figureSize } from "./animal-figure";
+import type { HitMark } from "@/lib/hit-marks";
 import { actionLine, cubeRootScale, fitFigureScales, TERRAINS, type Env, type Mode, type Side } from "@/lib/arena";
 
 type Pose = { x: number; y: number; r: number; o: number };
@@ -59,10 +60,10 @@ export function effectFor(beat: Beat | null, side: Side, actorSide: Side | null,
   const role: Role = actor ? "actor" : "target";
   const live = phase === "contact" || phase === "recoil";
   switch (beat.action) {
-    case "charge": return { ...none, role, motion: actor && live ? "fx-dash" : null };
-    case "bite": return { role, motion: live ? (actor ? "fx-snap" : "fx-shake") : null, impact: !actor && live, ghost: false };
+    case "charge": return { ...none, role, motion: live ? (actor ? "fx-dash" : "fx-stagger fx-flash") : null };
+    case "bite": return { role, motion: live ? (actor ? "fx-snap" : "fx-shake fx-flash") : null, impact: !actor && live, ghost: false };
     case "dodge": return { ...none, role, motion: actor && live ? "fx-hop" : null, ghost: actor && phase !== "approach" };
-    case "grapple": return { ...none, role, motion: live ? "fx-clinch" : null };
+    case "grapple": return { ...none, role, motion: live ? (actor ? "fx-clinch" : "fx-clinch fx-flash") : null };
     case "approach": return { ...none, role };
     case "retreat": return { ...none, role };
     case "finish": return { ...none, role, motion: actor && live ? "fx-snap" : null };
@@ -89,9 +90,30 @@ function footFor(floor: string, submergedCroc: boolean): string {
   return "28%";
 }
 
-export function ArenaStage({ red, blue, environment, mode, beat, reducedMotion, phase = "contact", paused = false, holding = false }: {
+const MARK_SLOTS = [{ x: 46, y: 34 }, { x: 62, y: 50 }, { x: 34, y: 52 }];
+
+/** Flat cartoon hit marks laid over a figure (the figure's own drawing is untouched). Static, so they show under reduced motion. */
+function HitMarks({ side, marks }: { side: Side; marks: HitMark[] }) {
+  if (marks.length === 0) return null;
+  return (
+    <svg aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none" className="hit-marks" data-testid={`hit-marks-${side}`}>
+      {marks.map((m, n) => {
+        const { x, y } = MARK_SLOTS[n]!;
+        return (
+          <g key={m.beat} data-testid={`hit-mark-${side}-${n}`} data-kind={m.kind} transform={`translate(${x} ${y})`}>
+            {m.kind === "scratch"
+              ? <path d="M-7 -8 L5 8 M-2 -9 L10 7 M3 -10 L14 5" stroke="#2A1F18" strokeWidth="2.4" strokeLinecap="round" fill="none" />
+              : <g fill="#E6D3A8" stroke="#8A7350" strokeWidth="1"><circle cx="-6" cy="2" r="5" /><circle cx="2" cy="-3" r="6" /><circle cx="8" cy="3" r="4.5" /></g>}
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
+
+export function ArenaStage({ red, blue, environment, mode, beat, reducedMotion, phase = "contact", paused = false, holding = false, marks = { red: [], blue: [] } }: {
   red: Animal; blue: Animal; environment: Env; mode: Mode; beat: Beat | null; reducedMotion: boolean;
-  phase?: Phase; paused?: boolean; holding?: boolean;
+  phase?: Phase; paused?: boolean; holding?: boolean; marks?: { red: HitMark[]; blue: HitMark[] };
 }) {
   const floor = TERRAINS[environment].floor;
   const [rs, bs] = cubeRootScale(red.mass_kg, blue.mass_kg);
@@ -169,6 +191,7 @@ export function ArenaStage({ red, blue, environment, mode, beat, reducedMotion, 
                   <path d="M12 1l2.6 7.4L22 6l-4.6 6L23 17l-7.6-.4L12 23l-3.4-6.4L1 17l5.6-5L2 6l7.4 2.4z" fill="#E8C27A" stroke="#7A4B1E" strokeWidth="1.2" strokeLinejoin="round" />
                 </svg>
               )}
+              <HitMarks side={side} marks={marks[side]} />
               <div className={motion && fx.motion ? fx.motion : undefined} data-testid={`fx-${side}`}>
                 <div className={floor === "ocean" && !reducedMotion ? "bob" : undefined} data-testid={`bob-${side}`}>
                   {submerged

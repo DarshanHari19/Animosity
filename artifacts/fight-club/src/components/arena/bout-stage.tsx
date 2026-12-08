@@ -4,6 +4,7 @@ import type { Animal, FightResponse } from "@workspace/api-client-react";
 import { ArcadeBand } from "./arcade-band";
 import { ArenaStage, PHASES, type Phase } from "./arena-stage";
 import { FactLine } from "./fact-line";
+import { hitMarksAt } from "@/lib/hit-marks";
 import { EdgeMeter } from "./edge-meter";
 import { TurnIndicator } from "./turn-indicator";
 import { actionTag, MODE_COPY, NARRATION_REASON, TERRAINS, type Selection } from "@/lib/arena";
@@ -76,7 +77,8 @@ export function BoutStage({ sel, red, blue, response, error, onRetry, reducedMot
 
         <TurnIndicator beat={beat} red={red.name} blue={blue.name} />
         <ArenaStage red={red} blue={blue} environment={sel.environment} mode={sel.mode} beat={beat} reducedMotion={reducedMotion}
-          phase={phase} paused={!playing} holding={phase === "hold"} />
+          phase={phase} paused={!playing} holding={phase === "hold"}
+          marks={hitMarksAt(beats, phase === "approach" ? index - 1 : index, { red: red.name, blue: blue.name })} />
         {response && beats.length > 0 && !unavailable && (
           <EdgeMeter result={response.result} red={red.name} blue={blue.name} env={sel.environment}
             beatCount={beats.length} beatIndex={index} reducedMotion={reducedMotion} />

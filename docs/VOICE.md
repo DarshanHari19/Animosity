@@ -12,6 +12,7 @@ A fight-night ring announcer. Energetic and playful, with short sentences. The a
 - Never state a number that isn't in the animal's data or the cited source.
 - No percentages.
 - No gore.
+- In the visuals, stylized hit marks, scuffs and knockdowns are fine; no blood and no wounds.
 
 ## Nicknames
 
