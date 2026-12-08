@@ -286,11 +286,11 @@ describe("Picker", () => {
   it("shows a text cue on the active slot only", async () => {
     mountHome();
     await advance();
-    expect(screen.getByTestId("slot-cue-a")).toHaveTextContent("Tap a fighter");
+    expect(screen.getByTestId("slot-cue-a")).toHaveTextContent("Pick from the grid below");
     expect(screen.queryByTestId("slot-cue-b")).not.toBeInTheDocument();
     fireEvent.click(tile("Lion"));
     expect(screen.queryByTestId("slot-cue-a")).not.toBeInTheDocument();
-    expect(screen.getByTestId("slot-cue-b")).toHaveTextContent("Tap a fighter");
+    expect(screen.getByTestId("slot-cue-b")).toHaveTextContent("Pick from the grid below");
   });
 
   it("announces picks and clears in a polite live region", async () => {

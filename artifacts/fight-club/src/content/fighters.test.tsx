@@ -34,6 +34,11 @@ describe("fighter content", () => {
       if (c.nickname) expect(c.nickname.trim().split(/\s+/).length, name).toBeLessThanOrEqual(3);
   });
 
+  it("has sourced myths for the grizzly bear and the tiger", () => {
+    expect(FIGHTER_CONTENT["Grizzly bear"]?.myth?.claim).toMatch(/975 psi/);
+    expect(FIGHTER_CONTENT["Tiger"]?.myth).toBeDefined();
+  });
+
   it("carries the two myths already published on How it works", () => {
     expect(FIGHTER_CONTENT["Lion"]?.myth?.claim).toMatch(/5,500 N/);
     expect(FIGHTER_CONTENT["Hippopotamus"]?.myth?.claim).toMatch(/1,800 psi/);

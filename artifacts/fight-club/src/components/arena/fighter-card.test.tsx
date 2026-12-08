@@ -67,6 +67,26 @@ describe("FighterCard", () => {
     expect(screen.queryByTestId("text-nickname-lion")).toBeNull();
   });
 
+  it("renders home floors as separate chips", () => {
+    const multi: Animal = { ...lion, environments: { land: "full", shallow_water: "full", deep_water: "cannot" } };
+    render(<FighterCard animal={multi} />);
+    expect(screen.getAllByTestId(/^chip-floor-lion-/)).toHaveLength(2);
+    expect(screen.getByTestId("stat-floors-lion")).toHaveTextContent("On land");
+  });
+
+  it("shows one Source line, with a 44px link when there is a URL and plain text otherwise", () => {
+    const withUrl = { myth: { claim: "c", finding: "f", citation: "Erickson et al. (2012), PLoS ONE 7:e31781: https://doi.org/10.1371/journal.pone.0031781" } };
+    const { rerender } = render(<FighterCard animal={lion} content={withUrl} />);
+    const line = screen.getByTestId("text-source-lion");
+    expect(line).toHaveTextContent(/^Source: Erickson et al\. \(2012\), PLoS ONE 7:e31781/);
+    const link = within(line).getByRole("link");
+    expect(link).toHaveAttribute("href", "https://doi.org/10.1371/journal.pone.0031781");
+    expect(link.style.minHeight).toBe("44px");
+    rerender(<FighterCard animal={lion} content={{ myth: { claim: "c", finding: "f", citation: "Plain Paper (2007), Ecology 88." } }} />);
+    expect(screen.getByTestId("text-source-lion")).toHaveTextContent("Source: Plain Paper (2007), Ecology 88.");
+    expect(within(screen.getByTestId("text-source-lion")).queryByRole("link")).toBeNull();
+  });
+
   it("renders the nickname when present", () => {
     render(<FighterCard animal={lion} content={{ nickname: "Test Name" }} />);
     expect(screen.getByTestId("text-nickname-lion")).toHaveTextContent("Test Name");
