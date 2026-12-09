@@ -57,6 +57,25 @@ describe("hit marks and reactions", () => {
     expect(screen.getByTestId("fx-blue").className).toBe("");
   });
 
+  it("puts dust puffs on the ground line and keeps scratches on the body", () => {
+    show();
+    next(); next(); // bite on blue (scratch), charge on red (scuff)
+    expect(parseFloat((marks("blue")[0] as unknown as HTMLElement).style.top)).toBeLessThan(70);
+    expect(parseFloat((marks("red")[0] as unknown as HTMLElement).style.top)).toBeGreaterThan(80);
+    for (const m of [...marks("blue"), ...marks("red")]) expect(m.getAttribute("preserveAspectRatio")).not.toBe("none");
+  });
+
+  it("shows no marks and no flash in a mirror match", () => {
+    render(<BoutStage sel={{ ...sel, b: red.name }} red={red} blue={red} response={{ ...responseFixture(), beats }} error={null} onRetry={() => {}}
+      reducedMotion={false} onVerdict={() => {}} onChange={() => {}} />);
+    fireEvent.click(screen.getByTestId("button-play-pause"));
+    next(); next(); next();
+    expect(marks("red")).toHaveLength(0);
+    expect(marks("blue")).toHaveLength(0);
+    expect(screen.getByTestId("fx-red").className).not.toMatch(/fx-flash/);
+    expect(screen.getByTestId("fx-blue").className).not.toMatch(/fx-flash/);
+  });
+
   it("shows no numbers or bars with the marks", () => {
     show();
     next(); next(); next();

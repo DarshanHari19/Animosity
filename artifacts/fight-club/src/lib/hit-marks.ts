@@ -17,6 +17,8 @@ export function hitMarksAt(
   beats: readonly Beat[], through: number, { red, blue }: { red: string; blue: string },
 ): { red: HitMark[]; blue: HitMark[] } {
   const out = { red: [] as HitMark[], blue: [] as HitMark[] };
+  // Mirror match: the narration names only the species, so who acted (and who was hit) is unknowable. Show none.
+  if (red === blue) return out;
   const end = Math.min(through, beats.length - 1);
   for (let i = 0; i <= end; i++) {
     const beat = beats[i]!;

@@ -34,6 +34,9 @@ describe("hitMarksAt", () => {
     expect(hitMarksAt(beats, -1, names)).toEqual({ red: [], blue: [] });
     expect(hitMarksAt(beats, 99, names)).toEqual(hitMarksAt(beats, 6, names));
   });
+  it("shows no marks in a mirror match, where the narration can't say which animal acted", () => {
+    expect(hitMarksAt(beats, 6, { red: "Lion", blue: "Lion" })).toEqual({ red: [], blue: [] });
+  });
   it("skips beats with no acting animal or an unknown one", () => {
     expect(hitMarksAt([b("bite", null), b("bite", "Tiger")], 1, names)).toEqual({ red: [], blue: [] });
   });

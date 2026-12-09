@@ -6,7 +6,8 @@ import { animals, responseFixture } from "@/test/fixtures";
 import type { Selection } from "@/lib/arena";
 
 const [red, blue] = animals as [typeof animals[number], typeof animals[number]];
-const sel: Selection = { a: red.name, b: blue.name, environment: "land", mode: "forced_fight" };
+// Shallows, so the synthetic "hampered" floor factor is something the engine could really output.
+const sel: Selection = { a: red.name, b: blue.name, environment: "shallow_water", mode: "forced_fight" };
 
 const beat = (action: Beat["action"], animal: string | null): Beat => ({ action, animal, text: `Fictional ${action}.`, facts_used: [] });
 
@@ -119,7 +120,7 @@ describe("edge meter", () => {
     expect(meter()).toHaveAttribute("data-lean", "red");
     expect(meter()).toHaveAccessibleName("Edge: Lion");
     next();
-    expect(caption()).toHaveTextContent("Floor: Lion hampered on land");
+    expect(caption()).toHaveTextContent("Floor: Lion hampered in shallows");
     expect(Number(meter().getAttribute("data-position"))).toBeCloseTo(0.8 / 3);
     expect(meter()).toHaveAttribute("data-lean", "red");
     prev(); prev(); prev(); prev();
@@ -167,7 +168,7 @@ describe("edge meter", () => {
     next();
     expect(meter()).toHaveAttribute("data-state", "unscored");
     expect(meter()).toHaveAttribute("data-position", "0");
-    expect(caption()).toHaveTextContent("Floor decides: Grizzly bear can't fight on land");
+    expect(caption()).toHaveTextContent("Floor decides: Grizzly bear can't fight in shallows");
     expect(meter()).toHaveAccessibleName("Edge: not scored");
   });
 
