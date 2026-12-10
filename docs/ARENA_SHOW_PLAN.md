@@ -134,6 +134,8 @@ Tests first, at least:
 - **YOU:** approve the eval before and after.
 - Jev's shadow scores are the quality monitor.
 - Rejections must not rise above staging eval 9 (2 of 75 unavailable, 89.3% first pass).
+- Detailed plan: `docs/superpowers/plans/2026-12-09-announcer.md` (Phase B there). It is high stakes (Builder, Reviewer, independent Second Reviewer).
+- Before it, the plan's Phase A adds a free, deterministic ring announcer on the frontend with no model call. Do that first.
 
 ## Phase 10+: Roster batches (high stakes each)
 
