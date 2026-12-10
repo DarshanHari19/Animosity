@@ -98,21 +98,43 @@ describe("BoutStage announcer", () => {
     expect(text).toContain("Lion");
     expect(text).not.toContain("Grizzly bear");
   });
-  it("mutes with a toggle that is remembered, and a muted bout has no banner at all", () => {
+  it("mutes with a toggle that is remembered; muted shows no banner but keeps the row so nothing moves", () => {
     show();
     const toggle = screen.getByTestId("button-announcer");
-    expect(toggle).toHaveAttribute("aria-pressed", "false");
-    fireEvent.click(toggle);
+    // One constant label; pressed means the calls are on.
+    expect(toggle).toHaveAttribute("aria-label", "Announcer calls");
     expect(toggle).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-label", "Announcer calls");
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
     expect(screen.queryByTestId("call-banner")).toBeNull();
-    expect(screen.queryByTestId("call-row")).toBeNull();
+    expect(screen.getByTestId("call-row")).toBeInTheDocument();
     expect(readAnnouncerMuted()).toBe(true);
     cleanup();
     show();
-    expect(screen.getByTestId("button-announcer")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("button-announcer")).toHaveAttribute("aria-pressed", "false");
     expect(screen.queryByTestId("call-banner")).toBeNull();
+    expect(screen.getByTestId("call-row")).toBeInTheDocument();
     fireEvent.click(screen.getByTestId("button-announcer"));
     expect(screen.getByTestId("call-banner")).toBeInTheDocument();
     expect(readAnnouncerMuted()).toBe(false);
+  });
+  it("has no call row when narration is unavailable", () => {
+    render(<BoutStage sel={sel} red={red} blue={blue} response={{ ...response, narration_status: "unavailable", beats: [] }} error={null}
+      onRetry={() => {}} reducedMotion={false} onVerdict={() => {}} onChange={() => {}} />);
+    expect(screen.queryByTestId("call-row")).toBeNull();
+    cleanup();
+    render(<BoutStage sel={sel} red={red} blue={blue} response={{ ...response, narration_status: "unavailable" }} error={null}
+      onRetry={() => {}} reducedMotion={false} onVerdict={() => {}} onChange={() => {}} />);
+    expect(screen.queryByTestId("call-row")).toBeNull();
+  });
+  it("has no call row when there are no beats", () => {
+    render(<BoutStage sel={sel} red={red} blue={blue} response={{ ...response, beats: [] }} error={null}
+      onRetry={() => {}} onVerdict={() => {}} onChange={() => {}} reducedMotion={false} />);
+    expect(screen.queryByTestId("call-row")).toBeNull();
+    cleanup();
+    render(<BoutStage sel={sel} red={red} blue={blue} response={null} error={null}
+      onRetry={() => {}} onVerdict={() => {}} onChange={() => {}} reducedMotion={false} />);
+    expect(screen.queryByTestId("call-row")).toBeNull();
   });
 });

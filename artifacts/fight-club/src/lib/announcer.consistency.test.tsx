@@ -4,8 +4,8 @@ import type { Beat } from "@workspace/api-client-react";
 import { scoreMatchup } from "../../../api-server/server/engine";
 import traits from "../../../api-server/server/traits.json";
 import { ringCall, type RingCall } from "./announcer";
-import { edgeAt, edgeLean } from "./edge-meter";
-import { ENVIRONMENTS, MODES } from "./arena";
+import { edgeAt, edgeLean, orderFactors } from "./edge-meter";
+import { ENVIRONMENTS, MODES, isScored } from "./arena";
 
 type EngineAnimal = Parameters<typeof scoreMatchup>[0];
 const roster = traits as unknown as EngineAnimal[];
@@ -73,6 +73,25 @@ describe("ring calls never contradict the engine (every ordered pair, floor and 
           // Calls only exist where the engine scored something to call, or on the opening, intro and finish beats.
           if (c.event === "factor" || c.event === "swing") expect(score, w).not.toBeNull();
         });
+        // Factor and swing calls sit exactly on the beats where a scoring factor lands (not the bell or finish beat),
+        // a swing fires iff the lean changed since the previous beat, and a call from a sided pool names the meter's side.
+        const ordered = orderFactors(factors);
+        let prevLean = edgeLean(0);
+        for (let i = 0; i < count; i++) {
+          const edge = edgeAt(factors, count, i);
+          const lean = edgeLean(edge.sum);
+          const w = `${where}, ${count} beats, beat ${i}`;
+          if (i > 0 && i < count - 1) {
+            const scoring = edge.landed.some((k) => isScored(ordered[k]) && ordered[k]!.value !== 0);
+            const c = calls[i];
+            expect(c?.event === "factor" || c?.event === "swing", w).toBe(scoring);
+            expect(c?.event === "swing", w).toBe(scoring && lean !== prevLean);
+            if (!c) { prevLean = lean; continue; }
+            if (scoring && lean !== "even") expect(c!.text.toLowerCase(), w).toContain(lean);
+            if (scoring && lean === "even" && c!.event === "factor") expect(c.text, w).not.toMatch(/\b(red|blue)\b/i);
+          }
+          prevLean = lean;
+        }
         // A favored verdict always ends on a knockdown naming the favored animal (except a mirror, which names nobody).
         if (outcome.kind === "favored" && a.name !== b.name && (outcome.animal === a.name || outcome.animal === b.name)) {
           expect(calls.at(-1)?.event, where).toBe("knockdown");
@@ -80,6 +99,10 @@ describe("ring calls never contradict the engine (every ordered pair, floor and 
         if (calls.every((c) => c === null)) seen.none += 1;
       }
     }
+  });
+
+  it("covers exactly the three floors", () => {
+    expect([...ENVIRONMENTS]).toEqual(["land", "shallow_water", "deep_water"]);
   });
 
   it("exercised every kind of call", () => {

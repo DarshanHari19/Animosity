@@ -96,7 +96,7 @@ describe("ringCall: events", () => {
     expect(one("Size")).toMatch(/size/i);
     expect(one("Bite force")).toMatch(/bite/i);
     expect(one("Environment")).toMatch(/floor/i);
-    expect(one("Mystery")).toMatch(/that one/i);
+    expect(one("Mystery")).toMatch(/another factor/i);
     expect(one("Mystery")).not.toMatch(/size|bite|floor/i);
   });
   it("says nothing about a not-compared or level factor", () => {

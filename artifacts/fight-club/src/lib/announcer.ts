@@ -26,35 +26,35 @@ export type RingCall = { event: CallEvent; text: string };
 
 /** Family words come only from the engine's exact factor names (engine.ts), never from free text. */
 const FAMILY: Record<string, string> = { Size: "size", "Bite force": "bite", Environment: "floor" };
-const GENERIC_FAMILY = "that one";
+const GENERIC_FAMILY = "another factor";
 
 // Every template is 6 words or fewer (an animal name counts as one). No numbers, no reasons the
 // engine didn't score, no gore. Tokens: {fam} {Fam} {side} {Side} {N} (the favored animal), {red} {blue}.
 const POOLS = {
   "bell-open": ["Seconds out! Fight night!", "And we're underway!", "Bell's rung! Here we go!", "It's fight night!", "Fight night! Let's go!"],
-  "bell-close": ["Final bell! Too close to call!", "Too close to call, folks!", "The bell sounds! Too close!", "Nothing between them! Final bell!", "The cards can't split them!"],
-  "intro-red": ["Red corner: {red}!", "In red, {red}!", "{red}, in the red corner!", "Representing red, {red}!", "Red corner, {red}!"],
-  "intro-blue": ["Blue corner: {blue}!", "In blue, {blue}!", "{blue}, in the blue corner!", "Representing blue, {blue}!", "Blue corner, {blue}!"],
+  "bell-close": ["Final bell! Too close to call!", "Too close to call, folks!", "The bell sounds! Too close!", "Nothing between them! Final bell!", "All even at the bell!"],
+  "intro-red": ["Red corner: {red}!", "In red, {red}!", "{red}, in the red corner!", "Representing red, {red}!", "Fighting out of red, {red}!"],
+  "intro-blue": ["Blue corner: {blue}!", "In blue, {blue}!", "{blue}, in the blue corner!", "Representing blue, {blue}!", "Fighting out of blue, {blue}!"],
   "factor-sided": [
     "{Fam} tells! Edge to {side}!", "{Fam} counts! {Side} edges ahead!", "{Fam} matters! {Side} leads!",
     "{Fam} lands! {Side} pulls ahead!", "Edge to {side}! {Fam} shows!", "{Fam} adds up! {Side} leads!",
   ],
   "factor-still": [
     "{Fam} answers! {Side} still leads!", "{Fam} pushes back! {Side} leads!", "{Fam} cuts in! {Side} holds!",
-    "{Fam} chips away! {Side} leads!", "{Fam} closes in! {Side} leads!", "Not over! {Fam} cuts in!",
+    "{Fam} chips away! {Side} leads!", "{Fam} closes in! {Side} leads!", "Not over! {Side} still leads!",
   ],
   "factor-tight": [
     "{Fam} tells! Still too close!", "{Fam} counts! Nothing in it!", "{Fam} lands! Still tight!",
     "{Fam} matters! Still level!", "{Fam} shows! Neither pulls clear!", "{Fam} registers! All square!",
   ],
   "swing-side": [
-    "Momentum swings to {side}!", "{Side} takes the lead!", "Edge to {side}! Here we go!",
+    "Momentum swings to {side}!", "{Side} takes the lead!", "Edge to {side}! Momentum shift!",
     "And {side} moves ahead!", "The tide turns! {Side} leads!", "{Side} surges in front!",
   ],
-  "swing-even": ["Back to level!", "All square again!", "Too close to call!", "The gap closes! Level again!", "Nothing in it now!", "Back in the balance!"],
+  "swing-even": ["Back to level!", "All square again!", "Neck and neck!", "The gap closes! Level again!", "Nothing in it now!", "Back in the balance!"],
   knockdown: [
-    "Knockdown! {N} takes it!", "{N} stands tall! Knockdown!", "Down it goes! {N} favored!",
-    "That's the bout! {N} favored!", "Knockdown! The card says {N}!", "Down goes the other! {N} favored!",
+    "Knockdown! {N} is favored!", "{N} stands tall! Knockdown!", "Bout's over! {N} favored!",
+    "That's the call! {N} favored!", "Knockdown! The card says {N}!", "Lights out! {N} favored!",
   ],
 } as const;
 type PoolId = keyof typeof POOLS;
