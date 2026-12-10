@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, Pause, Play, RotateCcw } from "lucide-react";
+import { ChevronLeft, ChevronRight, Megaphone, MegaphoneOff, Pause, Play, RotateCcw } from "lucide-react";
 import type { Animal, FightResponse } from "@workspace/api-client-react";
 import { ArcadeBand } from "./arcade-band";
 import { ArenaStage, PHASES, type Phase } from "./arena-stage";
 import { FactLine } from "./fact-line";
 import { hitMarksAt } from "@/lib/hit-marks";
 import { EdgeMeter } from "./edge-meter";
+import { CallBanner } from "./call-banner";
+import { ringCall } from "@/lib/announcer";
+import { readAnnouncerMuted, writeAnnouncerMuted } from "@/lib/announcer-storage";
 import { TurnIndicator } from "./turn-indicator";
 import { actionTag, MODE_COPY, NARRATION_REASON, TERRAINS, type Selection } from "@/lib/arena";
 
@@ -21,6 +24,7 @@ export function BoutStage({ sel, red, blue, response, error, onRetry, reducedMot
   const [index, setIndex] = useState(0);
   const [playing, setPlaying] = useState(true);
   const [showFacts, setShowFacts] = useState(false);
+  const [muted, setMuted] = useState(readAnnouncerMuted);
   const onVerdictRef = useRef(onVerdict);
   onVerdictRef.current = onVerdict;
   const last = beats.length - 1;
@@ -47,6 +51,12 @@ export function BoutStage({ sel, red, blue, response, error, onRetry, reducedMot
 
   const beat = beats[index] ?? null;
   const unavailable = response?.narration_status === "unavailable";
+  // The call follows the same gate as the meter and uses the same factors it shows (none when unscored).
+  const calling = !!response && beats.length > 0 && !unavailable;
+  const call = calling && !muted
+    ? ringCall({ red: red.name, blue: blue.name, environment: sel.environment, beats,
+      factors: response.result.advantage_score !== null ? response.result.factors : [], outcome: response.result.outcome, beatIndex: index })
+    : null;
   const actorClass = beat?.animal === red.name ? "red" : beat?.animal === blue.name ? "blue" : "muted";
 
   return (
@@ -76,6 +86,7 @@ export function BoutStage({ sel, red, blue, response, error, onRetry, reducedMot
         </header>
 
         <TurnIndicator beat={beat} red={red.name} blue={blue.name} />
+        {calling && <CallBanner call={call} reducedMotion={reducedMotion} />}
         <ArenaStage red={red} blue={blue} environment={sel.environment} mode={sel.mode} beat={beat} reducedMotion={reducedMotion}
           phase={phase} paused={!playing} holding={phase === "hold"}
           marks={hitMarksAt(beats, phase === "approach" ? index - 1 : index, { red: red.name, blue: blue.name })} />
@@ -127,6 +138,10 @@ export function BoutStage({ sel, red, blue, response, error, onRetry, reducedMot
               </button>
               <button type="button" className="icon-btn" aria-label="Next moment" disabled={index >= last}
                 onClick={() => goTo(Math.min(last, index + 1))} data-testid="button-next"><ChevronRight size={22} aria-hidden="true" /></button>
+              <button type="button" className="icon-btn" aria-label="Announcer calls" aria-pressed={!muted}
+                onClick={() => { writeAnnouncerMuted(!muted); setMuted(!muted); }} data-testid="button-announcer">
+                {muted ? <MegaphoneOff size={20} aria-hidden="true" /> : <Megaphone size={20} aria-hidden="true" />}
+              </button>
               <button type="button" className="icon-btn" aria-label="Replay"
                 onClick={() => { setIndex(0); setPhase("approach"); setPlaying(true); }} data-testid="button-replay"><RotateCcw size={20} aria-hidden="true" /></button>
             </>}

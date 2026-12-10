@@ -387,4 +387,11 @@ a:hover { color: var(--bronze-hi); }
   .edge-ends { font-size: 13px; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .edge-label { grid-column: 1 / -1; order: 3; text-align: center; font-size: 11px; letter-spacing: .08em; }
 }
+/* Ring announcer call: its own row above the stage, never over the figures, hit marks or meter. */
+.call-row { display: flex; justify-content: center; align-items: center; min-height: 48px; margin-bottom: -8px; }
+.call-banner { max-width: 100%; padding: 8px 18px; border-radius: 999px; background: var(--panel); border: 1px solid var(--bronze); color: var(--bronze-hi); font-family: var(--display); font-size: 17px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; text-align: center; overflow-wrap: anywhere; }
+.call-banner[data-event="knockdown"] { border-color: var(--bronze-hi); }
+@media (min-width: 768px) { .call-banner { font-size: 20px; padding: 9px 24px; } }
+/* Phone: a call can wrap to two lines, so reserve both and the layout never jumps between beats. */
+@media (max-width: 480px) { .call-row { min-height: 72px; } .call-banner { font-size: 15px; letter-spacing: .06em; border-radius: 22px; } }
 /* ===== end turn-based bout ===== */
