@@ -4,6 +4,9 @@ import type { Animal, FightResponse } from "@workspace/api-client-react";
 import { ArcadeBand } from "./arcade-band";
 import { ArenaStage, PHASES, type Phase } from "./arena-stage";
 import { FactLine } from "./fact-line";
+import { hitMarksAt } from "@/lib/hit-marks";
+import { EdgeMeter } from "./edge-meter";
+import { TurnIndicator } from "./turn-indicator";
 import { actionTag, MODE_COPY, NARRATION_REASON, TERRAINS, type Selection } from "@/lib/arena";
 
 export const BEAT_MS = 3000;
@@ -72,8 +75,14 @@ export function BoutStage({ sel, red, blue, response, error, onRetry, reducedMot
           </div>}
         </header>
 
+        <TurnIndicator beat={beat} red={red.name} blue={blue.name} />
         <ArenaStage red={red} blue={blue} environment={sel.environment} mode={sel.mode} beat={beat} reducedMotion={reducedMotion}
-          phase={phase} paused={!playing} holding={phase === "hold"} />
+          phase={phase} paused={!playing} holding={phase === "hold"}
+          marks={hitMarksAt(beats, phase === "approach" ? index - 1 : index, { red: red.name, blue: blue.name })} />
+        {response && beats.length > 0 && !unavailable && (
+          <EdgeMeter result={response.result} red={red.name} blue={blue.name} env={sel.environment}
+            beatCount={beats.length} beatIndex={index} reducedMotion={reducedMotion} />
+        )}
 
         <section aria-live="polite" className="panel" data-testid="panel-beat"
           style={{ display: "flex", flexDirection: "column", gap: 14, padding: 24, borderColor: "var(--line)" }}>
@@ -108,7 +117,7 @@ export function BoutStage({ sel, red, blue, response, error, onRetry, reducedMot
         </section>
 
         <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 16 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 10, minWidth: 0, maxWidth: "100%" }}>
             {beats.length > 0 && <>
               <button type="button" className="icon-btn" aria-label="Previous moment" disabled={index === 0}
                 onClick={() => goTo(Math.max(0, index - 1))} data-testid="button-prev"><ChevronLeft size={22} aria-hidden="true" /></button>
@@ -122,7 +131,7 @@ export function BoutStage({ sel, red, blue, response, error, onRetry, reducedMot
                 onClick={() => { setIndex(0); setPhase("approach"); setPlaying(true); }} data-testid="button-replay"><RotateCcw size={20} aria-hidden="true" /></button>
             </>}
             {response && ((beats.length > 0 && !playing && index === last) || beats.length === 0) && (
-              <button type="button" className="btn btn-primary pop" style={{ minHeight: 50, fontSize: 17 }} onClick={onVerdict} data-testid="button-see-verdict">See the verdict</button>
+              <button type="button" className="btn btn-primary pop bout-verdict" style={{ minHeight: 50, fontSize: 17 }} onClick={onVerdict} data-testid="button-see-verdict">See the verdict</button>
             )}
           </div>
           {response && beats.length > 0 && (
