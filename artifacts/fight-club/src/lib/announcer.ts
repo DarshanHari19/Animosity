@@ -48,7 +48,7 @@ const POOLS = {
     "{Fam} matters! Still level!", "{Fam} shows! Neither pulls clear!", "{Fam} registers! All square!",
   ],
   "swing-side": [
-    "Momentum swings to {side}!", "{Side} takes the lead!", "Lead change! Edge to {side}!",
+    "Momentum swings to {side}!", "{Side} takes the lead!", "Edge to {side}! Here we go!",
     "And {side} moves ahead!", "The tide turns! {Side} leads!", "{Side} surges in front!",
   ],
   "swing-even": ["Back to level!", "All square again!", "Too close to call!", "The gap closes! Level again!", "Nothing in it now!", "Back in the balance!"],
