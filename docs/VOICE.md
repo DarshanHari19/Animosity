@@ -29,3 +29,19 @@ A claim people actually repeat, plus what the cited source says. One sentence ea
 - Don't: "The lion's speed wins it." (speed is not scored).
 - Don't: "Its teeth decide the fight." (an unscored reason).
 - Don't: "Wins about 7 times out of 10." (a percentage-style claim the engine never made).
+
+## Ring calls (the free announcer)
+
+Short calls over the stage during the bout, from `ringCall` in `artifacts/fight-club/src/lib/announcer.ts`. No model, no randomness: the same bout reads the same every time. Each call is 6 words or fewer, uses no digits, and corners are called by color (red, blue) except the knockdown, which names the engine's favored animal. The announcer is a decorative banner: hidden from screen readers, muted with a remembered toggle.
+
+Events, at most one call per beat (a quiet beat gets none):
+
+- `bell`: the opening call on the first beat, and the closing "too close to call" call when the verdict is even.
+- `intro`: names the red and blue corners on the first quiet beats.
+- `factor`: a meter-moving factor lands. Family word from the engine's exact names only (Size, Bite force, Environment); an unknown name gets "That one". Names a side only if the meter shows that lean on that beat.
+- `swing`: the meter lean changes between red, blue and even.
+- `knockdown`: the finish beat of a favored verdict, naming the favored animal. None for even, no engagement, no contest or indeterminate outcomes, or a mirror match.
+
+Examples: "Seconds out! Fight night!", "Size tells! Edge to red!", "Blue takes the lead!", "Knockdown! Lion takes it!", "Final bell! Too close to call!".
+
+Never in a call: a reason the engine did not score (speed, teeth, claws, strength, experience), a number or percentage, gore, a winner before the finish beat, or any hint of which animal acted in a mirror match.
