@@ -6,6 +6,7 @@ import Home from "./home";
 import { figureSize } from "@/components/arena/animal-figure";
 import { slug } from "@/components/arena/fighter-card";
 import { animals, deferred, jsonResponse, responseFixture } from "../test/fixtures";
+import { parseTransform, sixFigureError } from "../test/css";
 
 // Keep these picker and bout tests independent of the real clock and the real daily schedule: a daily
 // whose animals aren't in the fixture roster never shows the Today's bout card. Daily behavior is
@@ -575,8 +576,8 @@ describe("Bout playback", () => {
     fireEvent.click(screen.getByRole("button", { name: "Pause" }));
     for (let i = 0; i < 4; i++) fireEvent.click(screen.getByRole("button", { name: "Next moment" }));
     const [win, lose] = animal === "Lion" ? ["red", "blue"] as const : ["blue", "red"] as const;
-    expect(figure(win).style.transform).toBe(win === "red" ? "translate(110px, 0px) rotate(-3deg)" : "translate(-110px, 0px) rotate(3deg)");
-    expect(figure(lose).style.transform).toBe(lose === "red" ? "translate(-10px, 18px) rotate(-78deg)" : "translate(10px, 18px) rotate(78deg)");
+    expect(parseTransform(figure(win).style.transform)).toEqual(win === "red" ? { x: 110, y: 0, rotate: -3 } : { x: -110, y: 0, rotate: 3 });
+    expect(parseTransform(figure(lose).style.transform)).toEqual(lose === "red" ? { x: -10, y: 18, rotate: -78 } : { x: 10, y: 18, rotate: 78 });
     expect(screen.getByTestId("text-action-banner")).toHaveTextContent(`${animal.toUpperCase()} FINISHES IT`);
   });
 
@@ -586,8 +587,8 @@ describe("Bout playback", () => {
     fireEvent.click(screen.getByRole("button", { name: "Pause" }));
     for (let i = 0; i < 4; i++) fireEvent.click(screen.getByRole("button", { name: "Next moment" }));
     expect(screen.getByTestId("text-beat-actor")).toHaveTextContent("No winner");
-    expect(figure("red").style.transform).toBe("translate(0px, 0px) rotate(0deg)");
-    expect(figure("blue").style.transform).toBe("translate(0px, 0px) rotate(0deg)");
+    expect(parseTransform(figure("red").style.transform)).toEqual({ x: 0, y: 0, rotate: 0 });
+    expect(parseTransform(figure("blue").style.transform)).toEqual({ x: 0, y: 0, rotate: 0 });
   });
 
   it("turns off movement under prefers-reduced-motion while text still advances", async () => {
@@ -609,7 +610,7 @@ describe("Bout playback", () => {
     await toBout();
     await advance(3750); // charge beat, contact phase
     expect(screen.getByTestId("arena-stage").dataset.phase).toBe("contact");
-    expect(figure("blue").style.transform).toBe("translate(-130px, 0px) rotate(4deg)");
+    expect(parseTransform(figure("blue").style.transform)).toEqual({ x: -130, y: 0, rotate: 4 });
     expect(figure("blue").dataset.motion).toBe("full");
   });
 
@@ -627,9 +628,12 @@ describe("Bout playback", () => {
     await advance();
     const red = figure("red"), blue = figure("blue");
     const drawn = (name: string) => figureSize({ name, primary_weapon: "bite" });
-    const visible = (parseFloat(red.style.width) * drawn("African bush elephant"))
-      / (parseFloat(blue.style.width) * drawn("Komodo dragon"));
-    expect(visible).toBeCloseTo(Math.cbrt(6000 / 66), 8);
+    const redWidth = parseFloat(red.style.width), blueWidth = parseFloat(blue.style.width);
+    const visible = (redWidth * drawn("African bush elephant")) / (blueWidth * drawn("Komodo dragon"));
+    // A CSS number may be kept to six significant digits (jsdom 31, browsers): allow that rounding on each width, no more.
+    const expected = Math.cbrt(6000 / 66);
+    const rounding = sixFigureError(redWidth) / redWidth + sixFigureError(blueWidth) / blueWidth;
+    expect(Math.abs(visible - expected)).toBeLessThanOrEqual(expected * rounding);
     expect(blue.style.minWidth).toBe("");
     expect(red.style.maxWidth).toBe("");
   });
