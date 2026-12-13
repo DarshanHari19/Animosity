@@ -3,10 +3,10 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Animal, FightInputEnvironment, FightInputMode, FightResponse } from "@workspace/api-client-react";
 import Home from "./home";
-import { figureSize } from "@/components/arena/animal-figure";
+import { FIGURE_REFERENCE, figureSize } from "@/components/arena/animal-figure";
 import { slug } from "@/components/arena/fighter-card";
 import { animals, deferred, jsonResponse, responseFixture } from "../test/fixtures";
-import { parseTransform, sixFigureError } from "../test/css";
+import { isSixFigureRounding, parseTransform, sixFigureError } from "../test/css";
 
 // Keep these picker and bout tests independent of the real clock and the real daily schedule: a daily
 // whose animals aren't in the fixture roster never shows the Today's bout card. Daily behavior is
@@ -629,6 +629,13 @@ describe("Bout playback", () => {
     const red = figure("red"), blue = figure("blue");
     const drawn = (name: string) => figureSize({ name, primary_weapon: "bite" });
     const redWidth = parseFloat(red.style.width), blueWidth = parseFloat(blue.style.width);
+    // Each width on its own, against a value worked out here from the mass ratio: the drawing with the
+    // larger reference-scaled size is capped at the 36% box, and the other keeps its proportion to it.
+    const raw = [FIGURE_REFERENCE / drawn("African bush elephant"), Math.cbrt(66 / 6000) * FIGURE_REFERENCE / drawn("Komodo dragon")];
+    const top = Math.max(1, ...raw);
+    const [wantRed, wantBlue] = raw.map((r) => (36 * r) / top) as [number, number];
+    expect(redWidth, `red width, want ${wantRed}`).toSatisfy((w: number) => isSixFigureRounding(w, wantRed));
+    expect(blueWidth, `blue width, want ${wantBlue}`).toSatisfy((w: number) => isSixFigureRounding(w, wantBlue));
     const visible = (redWidth * drawn("African bush elephant")) / (blueWidth * drawn("Komodo dragon"));
     // A CSS number may be kept to six significant digits (jsdom 31, browsers): allow that rounding on each width, no more.
     const expected = Math.cbrt(6000 / 66);

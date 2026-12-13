@@ -4,7 +4,7 @@
  * `minmax(0px, 1fr)`). Anything unexpected throws rather than being skipped over.
  */
 
-const NUMBER = String.raw`-?(?:\d+\.?\d*|\.\d+)`;
+const NUMBER = String.raw`-?(?:\d+(?:\.\d+)?|\.\d+)`;
 /** A px length; zero may be written without its unit. */
 const PX = String.raw`(?:${NUMBER}px|0)`;
 
@@ -40,4 +40,9 @@ export function parseGridTracks(css: string): GridTrack[] {
  */
 export function sixFigureError(value: number): number {
   return value === 0 ? 0 : 0.5 * 10 ** (Math.floor(Math.log10(Math.abs(value))) - 5);
+}
+
+/** Whether `actual` is `expected`, either in full or rounded to six significant digits. */
+export function isSixFigureRounding(actual: number, expected: number): boolean {
+  return Math.abs(actual - expected) <= sixFigureError(expected);
 }
