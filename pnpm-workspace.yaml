@@ -8,7 +8,7 @@ autoInstallPeers: false
 
 catalog:
   '@tailwindcss/vite': ^4.3.5
-  '@tanstack/react-query': ^5.108.4
+  '@tanstack/react-query': ^5.108.6
   '@types/node': ^25.3.3
   '@types/react': ^19.3.3
   '@types/react-dom': ^19.2.0
@@ -20,7 +20,7 @@ catalog:
   lucide-react: ^0.545.0
   react: 19.3.1
   react-dom: 19.3.1
-  tailwind-merge: ^3.7.1
+  tailwind-merge: ^3.7.3
   tailwindcss: ^4.3.5
   tsx: 4.23.15
   vite: ^7.3.8
