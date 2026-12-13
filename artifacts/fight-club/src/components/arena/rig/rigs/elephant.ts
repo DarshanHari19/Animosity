@@ -1,0 +1,137 @@
+import { edged, facet, farCopy, poly } from "../shapes";
+import type { Rig } from "../types";
+
+const foreUpper = [
+  poly("base", "138,74 166,72 172,90 168,112 142,113"),
+  facet("light", "146,78 162,76 166,90 158,104 156,86"),
+  facet("shade", "138,74 146,78 148,112 142,113"),
+  facet("shade", "168,82 172,90 168,112 160,112 166,94"),
+];
+const foreLower = [
+  poly("base", "142,104 168,104 168,122 172,136 138,136 142,122"),
+  facet("shade", "142,104 149,105 148,136 138,136 142,122"),
+  facet("cream", "146,136 147,130 152,130 154,136"),
+  facet("cream", "156,136 157,129 162,129 164,136"),
+  facet("cream", "165,136 166,130 169,130 171,136"),
+];
+const hindThigh = [
+  poly("base", "32,64 58,54 74,70 70,110 44,112 34,90"),
+  facet("light", "40,66 56,60 68,72 56,76"),
+  facet("shade", "32,64 40,72 46,112 44,112 34,90"),
+  facet("shade", "70,66 74,70 70,110 62,111 68,90"),
+];
+const hindLower = [
+  poly("base", "43,102 69,102 66,122 70,136 38,136 44,121"),
+  facet("shade", "43,102 50,103 49,136 38,136 44,121"),
+  facet("cream", "54,136 55,130 60,130 62,136"),
+  facet("cream", "63,136 64,131 68,131 70,136"),
+];
+
+export const ELEPHANT: Rig = {
+  species: "African bush elephant",
+  family: "heavy",
+  palette: {
+    base: "#8C9BBE", shade: "#5E6B90", light: "#B7C4E0", far: "#505C7E", farShade: "#3A4463",
+    accent: "#9A7096", accentDark: "#6C4A70", cream: "#FFF0C8", ink: "#141522", mouth: "#5A1620", eye: "#FFD85A",
+  },
+  joints: [
+    { id: "body", parent: null, pivot: [104, 72] },
+    { id: "neck", parent: "body", pivot: [154, 58] },
+    { id: "head", parent: "neck", pivot: [172, 56] },
+    { id: "jaw", parent: "head", pivot: [184, 78] },
+    { id: "ear", parent: "head", pivot: [170, 36] },
+    { id: "trunk1", parent: "head", pivot: [204, 64] },
+    { id: "trunk2", parent: "trunk1", pivot: [216, 90] },
+    { id: "trunk3", parent: "trunk2", pivot: [216, 112] },
+    { id: "tail1", parent: "body", pivot: [32, 52] },
+    { id: "tail2", parent: "tail1", pivot: [18, 72] },
+    { id: "nf1", parent: "body", pivot: [153, 82] },
+    { id: "nf2", parent: "nf1", pivot: [155, 109] },
+    { id: "nh1", parent: "body", pivot: [53, 76] },
+    { id: "nh2", parent: "nh1", pivot: [56, 107] },
+    { id: "ff1", parent: "body", pivot: [129, 80] },
+    { id: "ff2", parent: "ff1", pivot: [131, 107] },
+    { id: "fh1", parent: "body", pivot: [83, 74] },
+    { id: "fh2", parent: "fh1", pivot: [86, 105] },
+  ],
+  parts: [
+    { joint: "ff1", layer: "far", shapes: farCopy(foreUpper, -24, -2) },
+    { joint: "ff2", layer: "far", shapes: farCopy(foreLower, -24, -2) },
+    { joint: "fh1", layer: "far", shapes: farCopy(hindThigh, 30, -2) },
+    { joint: "fh2", layer: "far", shapes: farCopy(hindLower, 30, -2) },
+    // Far tusk, peeking past the trunk.
+    { joint: "head", layer: "far", shapes: [poly("shade", "202,70 218,82 232,80 242,66 242,82 232,92 214,91 198,80")] },
+
+    { joint: "tail1", layer: "back", shapes: [poly("base", "34,46 36,56 22,76 13,70")] },
+    { joint: "tail2", layer: "back", shapes: [
+      poly("shade", "14,68 22,73 18,94 12,92"),
+      poly("ink", "11,89 20,90 24,104 18,99 14,108 11,99 6,103"),
+    ] },
+
+    { joint: "body", layer: "main", shapes: [
+      poly("base", "26,54 42,32 70,20 100,24 126,18 150,28 170,48 172,82 158,102 128,111 96,108 62,111 38,101 24,80"),
+      facet("light", "38,40 68,24 100,28 126,22 146,31 134,42 110,35 82,38 54,44 34,56"),
+      facet("shade", "38,90 62,99 96,96 128,100 158,90 164,93 158,102 128,111 96,108 62,111 38,101"),
+    ] },
+
+    { joint: "neck", layer: "main", shapes: [poly("base", "142,34 174,32 188,76 160,98 144,80")] },
+
+    { joint: "head", layer: "main", shapes: [
+      poly("mouth", "186,72 206,74 200,84 188,84", { bind: ["head", "head", "jaw", "jaw"], detail: true }),
+    ] },
+    { joint: "jaw", layer: "main", shapes: [edged("shade", "183,73 204,79 200,92 191,95 184,88", { detail: false })] },
+
+    // Trunk: three overlapping segments, drawn behind the face that roots it.
+    { joint: "trunk3", layer: "main", shapes: [
+      edged("base", "208,108 225,108 226,121 232,126 238,121 239,131 231,136 218,132 208,122", { detail: false }),
+      facet("shade", "209,116 225,118 225,121 210,120"),
+      facet("light", "219,110 223,110 224,121 220,122"),
+    ] },
+    { joint: "trunk2", layer: "main", shapes: [
+      edged("base", "207,84 226,86 225,113 208,115", { detail: false }),
+      facet("shade", "208,93 226,95 226,98 208,96"),
+      facet("shade", "208,104 225,106 225,109 208,107"),
+      facet("light", "217,87 222,88 222,111 218,112"),
+    ] },
+    { joint: "trunk1", layer: "main", shapes: [
+      edged("base", "194,52 212,48 224,70 227,92 207,95 202,74", { detail: false }),
+      facet("shade", "206,70 224,73 225,77 207,74"),
+      facet("shade", "208,82 226,85 226,88 208,86"),
+      facet("light", "210,56 215,54 222,72 217,72"),
+    ] },
+
+    { joint: "head", layer: "main", shapes: [
+      edged("base", "156,32 174,18 192,18 206,28 213,44 212,62 202,78 188,82 174,78 162,60", { detail: false }),
+      facet("light", "175,22 191,21 204,31 208,40 196,35 181,32"),
+      facet("shade", "174,78 188,82 202,78 204,66 192,72 178,66"),
+      facet("ink", "186,37 207,44 205,49 187,43", { eyes: "open" }),
+      facet("eye", "191,45 203,49 200,54 192,52", { eyes: "open" }),
+      facet("ink", "197,47 200,48 199,53 196,52", { eyes: "open" }),
+      facet("ink", "190,41 193,40 204,52 201,53", { eyes: "dazed" }),
+      facet("ink", "201,40 204,42 193,54 190,52", { eyes: "dazed" }),
+      // Near tusk sweeps forward and up past the trunk: the striking point.
+      edged("cream", "196,73 207,82 219,87 231,84 240,76 248,62 248,78 240,92 227,99 211,97 195,84", { detail: false }),
+      facet("light", "198,75 209,84 221,89 232,86 224,92 210,90"),
+    ] },
+
+    // The great African ear: crown to below the jaw, with a ragged trailing edge.
+    { joint: "ear", layer: "main", shapes: [
+      edged("base", "150,26 172,22 184,38 181,58 186,74 176,94 164,112 153,99 142,101 140,86 130,72 134,62 128,48 136,34", { detail: false }),
+      facet("shade", "150,34 170,31 176,42 173,60 176,74 168,90 162,100 154,90 144,90 143,80 136,68 140,58 136,48 142,38"),
+      facet("accent", "154,42 168,39 170,52 166,68 168,80 160,90 154,80 146,76 146,64 144,52"),
+      facet("accentDark", "154,42 156,58 154,70 160,90 154,80 146,76 146,64 144,52"),
+      facet("light", "150,28 170,25 178,36 170,30 152,31 140,38"),
+    ] },
+
+    { joint: "nh1", layer: "main", shapes: hindThigh },
+    { joint: "nh2", layer: "main", shapes: hindLower },
+    { joint: "nf1", layer: "main", shapes: foreUpper },
+    { joint: "nf2", layer: "main", shapes: foreLower },
+  ],
+  weapon: { joint: "head", at: [246, 68] },
+  feet: {
+    front: [{ joint: "nf2", at: [155, 136] }, { joint: "ff2", at: [131, 134] }],
+    hind: [{ joint: "nh2", at: [54, 136] }, { joint: "fh2", at: [84, 134] }],
+  },
+  aim: "neck",
+};
