@@ -1,21 +1,21 @@
 import { act, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { totalMs } from "./clock";
+import { BEAT_MS, PHASE_MS, totalMs } from "./clock";
 import { crank } from "./crank";
+import { buildBout, soloBout } from "./bout";
 import { getClip } from "./clips";
 import { jointMatrices, samplePose } from "./pose";
 import { createPlayhead } from "./playhead";
 import { RigFigure } from "./rig-figure";
 import { RigStage } from "./rig-stage";
 import { RIGS } from "./rigs";
-import { soloSegments } from "./timeline";
 import type { Species } from "./types";
 
 vi.mock("./rig.css", () => ({}));
 
 const fighter = (name: Species, mass_kg: number) => ({ name, mass_kg });
 const props = {
-  red: fighter("Lion", 188), blue: fighter("Saltwater crocodile", 408), segments: soloSegments("bite", "red"), seed: 3,
+  red: fighter("Lion", 188), blue: fighter("Saltwater crocodile", 408), bout: soloBout("bite", "red"),
 } as const;
 const jaw = () => screen.getByTestId("rig-stage").querySelector('[data-side="red"] [data-joint="jaw"]')!.getAttribute("transform")!;
 const drawn = () => screen.getByTestId("rig-scene").innerHTML;
@@ -111,5 +111,23 @@ describe("RigStage", () => {
     act(() => playhead.play());
     advance(clock, totalMs(1) + 100);
     expect(onDone).toHaveBeenCalledTimes(1);
+  });
+
+  it("marks a figure from the contact of the beat that hit it, using the live rule", () => {
+    const clock = crank();
+    const playhead = createPlayhead(2, { driver: clock.driver });
+    const hit = { action: "bite", animal: "Lion", text: "x", facts_used: [] as string[] } as const;
+    const bout = buildBout({
+      beats: [hit, { ...hit, action: "retreat" }], outcome: { kind: "even" }, mode: "forced_fight", environment: "land",
+      red: "Lion", blue: "Saltwater crocodile",
+    });
+    render(<RigStage {...props} bout={bout} playhead={playhead} reducedMotion={false} />);
+    const shown = (side: string) => screen.getByTestId("rig-stage").querySelectorAll(`[data-side="${side}"] [data-mark]:not([display])`).length;
+    act(() => playhead.seek(100));
+    expect([shown("red"), shown("blue")]).toEqual([0, 0]);
+    act(() => playhead.seek(PHASE_MS));
+    expect([shown("red"), shown("blue")]).toEqual([0, 1]);
+    act(() => playhead.seek(BEAT_MS + 100));
+    expect(shown("blue")).toBe(1);
   });
 });

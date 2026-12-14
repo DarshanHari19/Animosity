@@ -1,15 +1,15 @@
 // Real framer-motion on purpose: mocked tests missed both lifecycle crashes.
 import { act, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
+import { soloBout } from "./bout";
 import { totalMs } from "./clock";
 import { createPlayhead } from "./playhead";
 import { RigStage } from "./rig-stage";
 import { SPECIES } from "./rigs";
-import { soloSegments } from "./timeline";
 import type { Species } from "./types";
 
 const fighter = (name: Species) => ({ name, mass_kg: 200 });
-const segments = soloSegments("bite", "red");
+const bout = soloBout("bite", "red");
 const sleep = (ms: number) => act(() => new Promise<void>((r) => setTimeout(r, ms)));
 const rigOf = (side: string) => screen.getByTestId("rig-stage").querySelector(`[data-side="${side}"] [data-rig]`)!.getAttribute("data-rig");
 
@@ -17,7 +17,7 @@ describe("switching species", () => {
   it("survives every transition on either side and draws the new rig", () => {
     const head = createPlayhead(1);
     const stage = (red: Species, blue: Species) =>
-      <RigStage red={fighter(red)} blue={fighter(blue)} segments={segments} seed={3} playhead={head} reducedMotion={false} />;
+      <RigStage red={fighter(red)} blue={fighter(blue)} bout={bout} playhead={head} reducedMotion={false} />;
     const { rerender } = render(stage("Lion", "Lion"));
     for (const from of SPECIES) for (const to of SPECIES) {
       for (const side of ["red", "blue"] as const) {
@@ -33,7 +33,7 @@ describe("switching species", () => {
 
 describe("playback cleanup", () => {
   const stage = (head: ReturnType<typeof createPlayhead>) =>
-    <RigStage red={fighter("Lion")} blue={fighter("Saltwater crocodile")} segments={segments} seed={3} playhead={head} reducedMotion={false} />;
+    <RigStage red={fighter("Lion")} blue={fighter("Saltwater crocodile")} bout={bout} playhead={head} reducedMotion={false} />;
   const drawn = () => screen.getByTestId("rig-scene").innerHTML;
 
   it("shows a scrub made while playing, and pausing holds it", async () => {

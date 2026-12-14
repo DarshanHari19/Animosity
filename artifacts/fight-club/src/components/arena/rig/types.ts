@@ -30,17 +30,26 @@ export type Shape = {
 export type Part = { joint: string; layer: Layer; shapes: Shape[] };
 export type Anchor = { joint: string; at: Vec };
 
+/** Degrees each joint turns for one degree of aim. */
+export type AimWeights = Record<string, number>;
+/** A strike: the anchors that do it (first one leads), the target regions it is meant for, and how to pitch to reach. */
+export type Contact = { strike: string[]; onto: string[]; aim: AimWeights };
+export type Attack = "charge" | "bite" | "grapple" | "finish";
+export type MarkKind = "scratch" | "scuff";
+
 export type Rig = {
   species: Species;
   family: Family;
   joints: Joint[];
   parts: Part[];
   palette: Record<Color, string>;
-  /** The striking point, and the feet that raise dust. */
-  weapon: Anchor;
+  /** Named points bound to joints: weapons, target regions and hit-mark slots. */
+  anchors: Record<string, Anchor>;
+  contacts: Record<Attack, Contact>;
+  /** Where the kth hit mark of a kind sits. */
+  marks: Record<MarkKind, string[]>;
+  /** The feet that raise dust. */
   feet: { front: Anchor[]; hind: Anchor[] };
-  /** Joints that may pitch a little further so the weapon reaches a shorter target. */
-  aim: string;
 };
 
 export type Ease = "linear" | "in" | "out" | "inOut" | "snap";
@@ -71,5 +80,15 @@ export type Clip = {
   keys: Key[];
 };
 
+/** A clip in a rig's repertoire. */
 export type ActionName =
-  | "approach" | "charge" | "bite" | "dodge" | "grapple" | "retreat" | "finish" | "knockdown" | "hit";
+  | "approach" | "charge" | "bite" | "dodge" | "grapple" | "retreat" | "finish" | "knockdown" | "hit"
+  | "grappled" | "threat" | "flee";
+
+/** What a beat does on screen. `drive_off` and `breakoff` are the endings without a knockdown. */
+export type Move =
+  | "approach" | "charge" | "bite" | "dodge" | "grapple" | "retreat" | "finish" | "knockdown" | "drive_off" | "breakoff";
+export type Role = "actor" | "target";
+
+/** One beat to act out. A null actor means the narration cannot say who: both act, and nobody wins it. */
+export type SegmentSpec = { action: Move; actor: Side | null; both?: boolean; seed?: number };

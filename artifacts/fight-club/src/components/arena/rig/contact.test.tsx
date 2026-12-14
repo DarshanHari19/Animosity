@@ -1,0 +1,128 @@
+// Every check reads the rendered SVG, over time, so it cannot pass on a single lucky instant.
+import { act, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import traits from "../../../../../api-server/server/traits.json";
+import { soloBout } from "./bout";
+import { getClip } from "./clips";
+import { BEAT_MS, PHASE_MS } from "./clock";
+import { heightOf, overlapDepth, renderedAnchor, renderedPolygons, signedSeparation } from "./dom";
+import { createPlayhead } from "./playhead";
+import { RigStage } from "./rig-stage";
+import { RIGS, SPECIES } from "./rigs";
+import type { Side, Species } from "./types";
+
+vi.mock("./rig.css", () => ({}));
+
+const mass = (name: Species) => (traits as unknown as { name: string; mass_kg: number }[]).find((a) => a.name === name)!.mass_kg;
+const SIZES = [{ width: 358, height: 340 }, { width: 920, height: 440 }];
+const PAIRS = SPECIES.flatMap((a) => SPECIES.map((b) => [a, b] as const));
+const ATTACKS = ["charge", "bite", "grapple", "finish"] as const;
+
+afterEach(() => vi.restoreAllMocks());
+
+type Case = { red: Species; blue: Species; actor: Side; size: (typeof SIZES)[number] };
+
+function* cases(): Generator<Case> {
+  for (const size of SIZES) for (const [red, blue] of PAIRS) for (const actor of ["red", "blue"] as const) yield { red, blue, actor, size };
+}
+
+function mount({ red, blue, size }: Case, action: (typeof ATTACKS)[number] | "dodge", actor: Side) {
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(size.width);
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(size.height);
+  const head = createPlayhead(1);
+  const view = render(<RigStage red={{ name: red, mass_kg: mass(red) }} blue={{ name: blue, mass_kg: mass(blue) }}
+    bout={soloBout(action, actor)} playhead={head} reducedMotion={false} />);
+  const stage = screen.getByTestId("rig-stage");
+  return { view, stage, at: (ms: number) => act(() => head.seek(ms)) };
+}
+
+const label = (c: Case, action: string) => `${c.red} v ${c.blue}, ${c.actor} ${action}, ${c.size.width}`;
+const other = (s: Side): Side => (s === "red" ? "blue" : "red");
+
+describe("rigs", () => {
+  it("name their anchors, put each on a joint they have, and give every attack a contact pair", () => {
+    for (const species of SPECIES) {
+      const rig = RIGS[species];
+      const joints = new Set(rig.joints.map((j) => j.id));
+      for (const [name, anchor] of Object.entries(rig.anchors)) expect(joints.has(anchor.joint), `${species} ${name}`).toBe(true);
+      for (const action of ATTACKS) {
+        const pair = rig.contacts[action];
+        expect(pair.strike.length, `${species} ${action}`).toBeGreaterThan(0);
+        for (const name of [...pair.strike, ...pair.onto]) expect(rig.anchors[name], `${species} ${action} ${name}`).toBeDefined();
+        for (const joint of Object.keys(pair.aim)) expect(joints.has(joint), `${species} ${action} aims ${joint}`).toBe(true);
+      }
+    }
+    expect(RIGS["African bush elephant"].contacts.charge.strike).toEqual(["tusk"]);
+    expect(RIGS["African bush elephant"].contacts.grapple.strike).toEqual(["trunk"]);
+    expect(RIGS.Lion.contacts.bite.strike).toEqual(["jaw"]);
+    expect(RIGS.Lion.contacts.grapple.strike).toEqual(["paw_r", "paw_l"]);
+  });
+
+  it("give the target of a grapple its own clip, not the attacker's", () => {
+    for (const species of SPECIES) {
+      const held = getClip(species, "grapple", "target");
+      expect(held).not.toBe(getClip(species, "grapple"));
+      expect(Math.min(...held.keys.map((k) => k.root?.sy ?? 1)), species).toBeGreaterThan(0);
+    }
+  });
+});
+
+// Thousands of rendered poses: seconds, not milliseconds.
+describe("contact, from rendered positions", { timeout: 60_000 }, () => {
+  it("meets the target's intended region, on the surface and not buried", () => {
+    const faults: string[] = [];
+    for (const c of cases()) for (const action of ATTACKS) {
+      const { stage, at, view } = mount(c, action, c.actor);
+      at(PHASE_MS);
+      const attacker = c[c.actor], victim = c[other(c.actor)];
+      const body = renderedPolygons(stage, other(c.actor));
+      const height = heightOf(body);
+      const pair = RIGS[attacker].contacts[action];
+      const tip = renderedAnchor(stage, c.actor, attacker, pair.strike[0]!);
+      const gap = signedSeparation(tip, body);
+      if (gap > 4 || gap < -Math.max(6, height * 0.08)) faults.push(`${label(c, action)}: separation ${gap.toFixed(1)}`);
+      const near = Math.min(...pair.onto.map((name) => {
+        const [x, y] = renderedAnchor(stage, other(c.actor), victim, name);
+        return Math.hypot(tip[0] - x, tip[1] - y);
+      }));
+      if (near > Math.max(16, height * 0.4)) faults.push(`${label(c, action)}: ${near.toFixed(0)}px from any intended region`);
+      const bodies = overlapDepth(renderedPolygons(stage, c.actor, "body"), renderedPolygons(stage, other(c.actor), "body"));
+      if (bodies > 4) faults.push(`${label(c, action)}: torsos overlap by ${bodies.toFixed(0)}px`);
+      view.unmount();
+    }
+    expect(faults).toEqual([]);
+  });
+
+  it("keeps hold through the grapple", () => {
+    const faults: string[] = [];
+    for (const c of cases()) {
+      const { stage, at, view } = mount(c, "grapple", c.actor);
+      const strike = RIGS[c[c.actor]].contacts.grapple.strike[0]!;
+      for (let ms = PHASE_MS; ms <= 3 * PHASE_MS; ms += 150) {
+        at(ms);
+        const body = renderedPolygons(stage, other(c.actor));
+        const gap = signedSeparation(renderedAnchor(stage, c.actor, c[c.actor], strike), body);
+        if (gap > 6 || gap < -Math.max(8, heightOf(body) * 0.1)) faults.push(`${label(c, "grapple")} at ${ms}: ${gap.toFixed(1)}`);
+      }
+      view.unmount();
+    }
+    expect(faults).toEqual([]);
+  });
+
+  it("leaves real clearance on a dodge, the whole way through", () => {
+    const faults: string[] = [];
+    for (const c of cases()) {
+      const { stage, at, view } = mount(c, "dodge", c.actor);
+      const attacker = other(c.actor);
+      const strike = RIGS[c[attacker]].contacts.charge.strike[0]!;
+      for (let ms = 0; ms <= BEAT_MS; ms += 50) {
+        at(ms);
+        const gap = signedSeparation(renderedAnchor(stage, attacker, c[attacker], strike), renderedPolygons(stage, c.actor));
+        const need = Math.abs(ms - PHASE_MS) <= 100 ? 8 : 2;
+        if (gap < need) { faults.push(`${label(c, "dodge")} at ${ms}: ${gap.toFixed(1)}`); break; }
+      }
+      view.unmount();
+    }
+    expect(faults).toEqual([]);
+  });
+});

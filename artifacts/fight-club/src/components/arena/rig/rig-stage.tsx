@@ -4,13 +4,15 @@
  */
 import { memo, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { actionLine } from "@/lib/arena";
+import type { HitMark } from "@/lib/hit-marks";
 import { ArenaBackdrop } from "./arena-backdrop";
+import { marksAt, type Bout } from "./bout";
 import type { Playhead, Snapshot } from "./playhead";
 import { apply } from "./pose";
 import { matrixAttr, paintRig, pointsAttr, RigArt } from "./rig-art";
 import { RIGS } from "./rigs";
 import { fighterMatrices, layoutScene, toStage, type Fighter, type Scene } from "./scene";
-import { buildTimeline, frameAt, heldFrame, type Frame, type SegmentSpec } from "./timeline";
+import { buildTimeline, frameAt, heldFrame, type Frame, type Segment } from "./timeline";
 import type { Side, Species } from "./types";
 import "./rig.css";
 
@@ -88,7 +90,7 @@ const Fighters = memo(function Fighters({ scene }: { scene: Scene }) {
   return <>
     {SIDES.map((side) => <ellipse key={side} data-shadow={side} cy={scene.groundY + 2} ry="5" fill="#140B06" />)}
     {SIDES.map((side) => (
-      <g key={`${side}:${scene[side].species}`} data-side={side}><RigArt rig={RIGS[scene[side].species]} /></g>
+      <g key={`${side}:${scene[side].species}`} data-side={side}><RigArt rig={RIGS[scene[side].species]} marks /></g>
     ))}
   </>;
 });
@@ -111,8 +113,30 @@ const Effects = memo(function Effects() {
 /** The animal to draw and its live mass, which sets its size on stage. */
 export type StageFighter = { name: Species; mass_kg: number };
 
-export function RigStage({ red, blue, segments, seed, playhead, reducedMotion }: {
-  red: StageFighter; blue: StageFighter; segments: readonly SegmentSpec[]; seed: number; playhead: Playhead; reducedMotion: boolean;
+/** Shows the first n slots of each kind of mark, n being how many of that kind the figure has taken. */
+function paintMarks(node: Element, side: Side, marks: HitMark[]) {
+  const counts = { scratch: 0, scuff: 0 };
+  for (const mark of marks) counts[mark.kind]++;
+  node.querySelectorAll(`[data-side="${side}"] [data-mark]`).forEach((el) => {
+    const shown = Number(el.getAttribute("data-slot")) < counts[el.getAttribute("data-mark") as HitMark["kind"]];
+    if (shown) el.removeAttribute("display");
+    else el.setAttribute("display", "none");
+  });
+}
+
+/** The line across the top of the stage. */
+function bannerFor(scene: Scene, segment: Segment): string {
+  const name = (side: Side) => scene[side].species.toUpperCase();
+  const actor = segment.actor, victim = actor === "blue" ? "red" : "blue";
+  if (segment.action === "knockdown") return `${name(victim)} GOES DOWN`;
+  if (segment.action === "drive_off") return `${name(actor ?? "red")} DRIVES ${name(victim)} OFF`;
+  if (segment.action === "breakoff") return "BOTH BREAK OFF";
+  if (!actor) return `BOTH ${segment.action.toUpperCase()}`;
+  return actionLine({ animal: scene[actor].species, action: segment.action, text: "", facts_used: [] });
+}
+
+export function RigStage({ red, blue, bout, playhead, reducedMotion }: {
+  red: StageFighter; blue: StageFighter; bout: Bout; playhead: Playhead; reducedMotion: boolean;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const svg = useRef<SVGSVGElement>(null);
@@ -136,21 +160,21 @@ export function RigStage({ red, blue, segments, seed, playhead, reducedMotion }:
     () => layoutScene(size, { species: red.name, mass: red.mass_kg }, { species: blue.name, mass: blue.mass_kg }),
     [size, red.name, red.mass_kg, blue.name, blue.mass_kg],
   );
-  const timeline = useMemo(() => buildTimeline(scene, [...segments], seed), [scene, segments, seed]);
+  const timeline = useMemo(() => buildTimeline(scene, bout.segments, 1), [scene, bout]);
 
   useLayoutEffect(() => {
-    const show = ({ ms, beat }: Snapshot) => {
+    const show = ({ ms, beat, marksThrough }: Snapshot) => {
       paint(svg.current!, timeline.scene, reducedMotion ? heldFrame(timeline, ms) : frameAt(timeline, ms));
+      const marks = marksAt(bout, marksThrough);
+      for (const side of SIDES) paintMarks(svg.current!, side, marks[side]);
       setBeat(beat);
     };
     show(playhead.read());
     return playhead.subscribe(show);
-  }, [timeline, reducedMotion, playhead]);
+  }, [timeline, bout, reducedMotion, playhead]);
 
   const segment = timeline.segments[Math.min(beat, timeline.segments.length - 1)];
-  const label = !segment ? null : segment.action === "knockdown"
-    ? `${scene[segment.actor === "red" ? "blue" : "red"].species.toUpperCase()} GOES DOWN`
-    : actionLine({ animal: scene[segment.actor].species, action: segment.action, text: "", facts_used: [] });
+  const label = segment ? bannerFor(scene, segment) : null;
 
   return (
     <div ref={box} className="rl-stage" data-testid="rig-stage" data-motion={reducedMotion ? "reduced" : "full"} data-action={segment?.action}>

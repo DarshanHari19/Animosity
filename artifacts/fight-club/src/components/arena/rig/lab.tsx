@@ -2,6 +2,7 @@
 import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useReducedMotion } from "@/hooks/use-reduced-motion";
 import { AnimalFigure } from "../animal-figure";
+import { soloBout } from "./bout";
 import { ACTIONS, getClip } from "./clips";
 import { samplePose } from "./pose";
 import { RigFigure } from "./rig-figure";
@@ -12,7 +13,7 @@ import { FULL_BOUT, soloSegments, type SegmentSpec } from "./timeline";
 import type { ActionName, Side, Species } from "./types";
 
 type Solo = SegmentSpec["action"];
-const SOLO_ACTIONS = ACTIONS.filter((a): a is Solo => a !== "hit");
+const SOLO_ACTIONS = ACTIONS.filter((a): a is Extract<ActionName, Solo> => !["hit", "grappled", "threat", "flee"].includes(a));
 const WEAPON: Record<Species, string> = { Lion: "bite", "Saltwater crocodile": "bite", "African bush elephant": "tusks" };
 
 /** The frame that says what an action is: the wind-up, the contact, the held end, or the top of the jump. */
@@ -86,6 +87,7 @@ export default function RigLab() {
   const [speed, setSpeed] = useState(1);
   // A new bout gets a new clock; resizing, rotating and reduced motion all keep it.
   const playhead = useMemo(() => createPlayhead(bout.segments.length), [bout]);
+  const stageBout = useMemo(() => ({ ...soloBout("approach", "red"), segments: bout.segments }), [bout]);
   useEffect(() => playhead.setSpeed(speed), [playhead, speed]);
   useEffect(() => {
     if (bout.autoplay) playhead.restart();
@@ -121,7 +123,7 @@ export default function RigLab() {
       </div>
 
       <RigStage red={{ name: red, mass_kg: MASS[red] }} blue={{ name: blue, mass_kg: MASS[blue] }}
-        segments={bout.segments} seed={bout.run + 5} playhead={playhead} reducedMotion={reduced} />
+        bout={stageBout} playhead={playhead} reducedMotion={reduced} />
 
       <div className="rl-controls">
         <button type="button" className="rl-main" data-testid="play-full" onClick={() => play("full bout")}>Full bout</button>

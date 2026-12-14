@@ -3,7 +3,7 @@ import { BEAT_MS, HOLD_MS, PHASE_MS, totalMs } from "./clock";
 import { getClip } from "./clips";
 import { GROUND, samplePose } from "./pose";
 import { SPECIES } from "./rigs";
-import { fighterPolygons, layoutScene, segmentDistance, toStage, weaponPoint } from "./scene";
+import { anchorPoint, fighterPolygons, layoutScene, toStage } from "./scene";
 import { buildTimeline, clipTime, CONTACT_MS, FULL_BOUT, frameAt, heldFrame, soloSegments } from "./timeline";
 import type { Side, Species } from "./types";
 
@@ -49,27 +49,11 @@ describe("layoutScene", () => {
 });
 
 describe("contact", () => {
-  it("touches the target for every pair, both actors, every hit action, phone and desktop", () => {
-    const misses: string[] = [];
-    for (const size of [PHONE, WIDE]) for (const [a, b] of PAIRS) for (const actor of ["red", "blue"] as const) {
-      for (const action of ["charge", "bite", "grapple", "finish"] as const) {
-        const tl = buildTimeline(scene(a, b, size), soloSegments(action, actor), 7);
-        const seg = tl.segments[0]!;
-        const f = frameAt(tl, seg.start + CONTACT_MS);
-        const tip = weaponPoint(tl.scene, actor, f.fighters[actor]);
-        const gap = segmentDistance(tip, fighterPolygons(tl.scene, other(actor), f.fighters[other(actor)]));
-        if (gap > 4) misses.push(`${a} v ${b} ${actor} ${action} ${size.width}: ${gap.toFixed(1)}px`);
-        expect(f.fx.burst, `${a} ${b} ${action}`).not.toBeNull();
-      }
-    }
-    expect(misses).toEqual([]);
-  });
-
   it("puts the burst on the striking point", () => {
     const tl = buildTimeline(scene("African bush elephant", "Lion"), soloSegments("charge", "red"), 3);
     const seg = tl.segments[0]!;
     const f = frameAt(tl, seg.start + CONTACT_MS);
-    const tip = weaponPoint(tl.scene, "red", f.fighters.red);
+    const tip = anchorPoint(tl.scene, "red", f.fighters.red, "tusk");
     expect(Math.hypot(f.fx.burst!.x - tip[0], f.fx.burst!.y - tip[1])).toBeLessThan(6);
   });
 
@@ -171,7 +155,7 @@ describe("full bout", () => {
     for (const [a, b] of PAIRS) {
       const tl = buildTimeline(scene(a, b), FULL_BOUT, 4);
       const end = frameAt(tl, tl.total);
-      const actor = FULL_BOUT.at(-1)!.actor;
+      const actor = FULL_BOUT.at(-1)!.actor!;
       const down = end.fighters[other(actor)];
       expect(down.pose.eyes).toBe("dazed");
       const pts = fighterPolygons(tl.scene, other(actor), down).flat();

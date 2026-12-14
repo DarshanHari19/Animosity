@@ -2,7 +2,7 @@
 import { cubeRootScale } from "@/lib/arena";
 import { apply, bounds, GROUND, jointMatrices, neutralPose, posedPolygons, rigExtent, type Matrices } from "./pose";
 import { RIGS } from "./rigs";
-import type { Pose, Side, Species, Vec } from "./types";
+import type { AimWeights, Contact, Pose, Side, Species, Vec } from "./types";
 
 export type Size = { width: number; height: number };
 export type Placement = {
@@ -18,8 +18,8 @@ export type Placement = {
 };
 export type Scene = Size & { groundY: number; red: Placement; blue: Placement };
 
-/** One fighter at one instant: its pose, forward travel in pixels and any extra neck pitch to reach. */
-export type Fighter = { pose: Pose; dx: number; aim: number };
+/** One fighter at one instant: its pose, forward travel in pixels and any extra pitch to reach. */
+export type Fighter = { pose: Pose; dx: number; aim: number; aimWith?: AimWeights };
 
 /** Largest share of the stage one figure may cover, what the two may cover together, and where the feet go. */
 const MAX_WIDTH = 0.58;
@@ -59,8 +59,10 @@ export function toStage(p: Placement, [x, y]: Vec, dx = 0): Vec {
 
 export function fighterMatrices(scene: Scene, side: Side, f: Fighter): Matrices {
   const rig = RIGS[scene[side].species];
-  const pose = f.aim ? { ...f.pose, j: { ...f.pose.j, [rig.aim]: (f.pose.j[rig.aim] ?? 0) + f.aim } } : f.pose;
-  return jointMatrices(rig, pose);
+  if (!f.aim) return jointMatrices(rig, f.pose);
+  const j = { ...f.pose.j };
+  for (const [joint, weight] of Object.entries(f.aimWith ?? { neck: 1 })) j[joint] = (j[joint] ?? 0) + f.aim * weight;
+  return jointMatrices(rig, { ...f.pose, j });
 }
 
 export function fighterPolygons(scene: Scene, side: Side, f: Fighter): Vec[][] {
@@ -69,10 +71,16 @@ export function fighterPolygons(scene: Scene, side: Side, f: Fighter): Vec[][] {
   return posedPolygons(RIGS[p.species], f.pose, m).map((poly) => poly.map((pt) => toStage(p, pt, f.dx)));
 }
 
-export function weaponPoint(scene: Scene, side: Side, f: Fighter): Vec {
+/** A named anchor of one fighter, in stage pixels. */
+export function anchorPoint(scene: Scene, side: Side, f: Fighter, name: string, m: Matrices = fighterMatrices(scene, side, f)): Vec {
   const p = scene[side];
-  const { joint, at } = RIGS[p.species].weapon;
-  return toStage(p, apply(fighterMatrices(scene, side, f)[joint]!, at), f.dx);
+  const { joint, at } = RIGS[p.species].anchors[name]!;
+  return toStage(p, apply(m[joint]!, at), f.dx);
+}
+
+/** The strike anchor with the aim joint pitched: what a contact pair moves. */
+function strikePoint(scene: Scene, side: Side, f: Fighter, pair: Contact, aim: number): Vec {
+  return anchorPoint(scene, side, { ...f, aim, aimWith: pair.aim }, pair.strike[0]!);
 }
 
 function inside([x, y]: Vec, poly: Vec[]): boolean {
@@ -84,19 +92,21 @@ function inside([x, y]: Vec, poly: Vec[]): boolean {
   return hit;
 }
 
-/** 0 inside any polygon, else the distance to the nearest edge. */
-export function segmentDistance(point: Vec, polys: Vec[][]): number {
-  let best = Infinity;
+/** Positive: the gap to the nearest polygon. Negative: how deep inside one the point is. */
+export function signedDistance(point: Vec, polys: Vec[][]): number {
+  let gap = Infinity, depth = 0;
   for (const poly of polys) {
-    if (inside(point, poly)) return 0;
+    let near = Infinity;
     for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
       const [ax, ay] = poly[j]!, [bx, by] = poly[i]!;
       const len = (bx - ax) ** 2 + (by - ay) ** 2;
       const u = len ? Math.min(1, Math.max(0, ((point[0] - ax) * (bx - ax) + (point[1] - ay) * (by - ay)) / len)) : 0;
-      best = Math.min(best, Math.hypot(point[0] - ax - u * (bx - ax), point[1] - ay - u * (by - ay)));
+      near = Math.min(near, Math.hypot(point[0] - ax - u * (bx - ax), point[1] - ay - u * (by - ay)));
     }
+    if (inside(point, poly)) depth = Math.max(depth, near);
+    else gap = Math.min(gap, near);
   }
-  return best;
+  return depth > 0 ? -depth : gap;
 }
 
 /** The x where a horizontal line at `y` first meets the polygons, coming from the `dir` = +1 (left) side. */
@@ -113,42 +123,42 @@ function frontEdge(polys: Vec[][], y: number, dir: 1 | -1): number | null {
   return best;
 }
 
-export type Contact = {
-  /** Forward travel that brings the striking point onto the target. */
+/** How far a strike sinks into the surface it meets, in pixels. */
+const BITE_IN = 2;
+
+export type Seat = {
+  /** Extra forward travel that puts the strike anchor on the target. */
   dx: number;
-  /** Extra neck pitch needed to reach a shorter target. */
+  /** Extra pitch of the aim joint. */
   aim: number;
 };
 
-/** How far the actor must travel, and how far to dip its head, for its weapon to meet the target. */
-export function solveContact(scene: Scene, actor: Side, actorPose: Pose, target: Fighter): Contact {
+/**
+ * Seats the leading strike anchor on the target's surface, as close to one of the intended regions as the
+ * pitch of the aim joint allows. `from` is the pitch in use a moment ago, to keep a held grip steady.
+ */
+export function seat(scene: Scene, actor: Side, fighter: Fighter, target: Fighter, pair: Contact, from = 0): Seat {
   const other: Side = actor === "red" ? "blue" : "red";
   const { dir } = scene[actor];
+  const matrices = fighterMatrices(scene, other, target);
   const polys = fighterPolygons(scene, other, target);
   const b = bounds(polys.flat());
-  const height = b.maxY - b.minY;
-  const low = b.maxY - Math.min(3, height * 0.1), high = b.minY + height * 0.18;
-  const tipAt = (aim: number) => weaponPoint(scene, actor, { pose: actorPose, dx: 0, aim });
+  const zones = pair.onto.map((name) => anchorPoint(scene, other, target, name, matrices));
 
-  let aim = 0, miss = Infinity;
-  for (let step = 0; step <= 30; step++) {
-    // Smallest pitch first: 0, +2, -2, +4, ... downward pitch may go further than upward.
-    for (const angle of step ? [step * 2, -step * 2] : [0]) {
-      if (angle < -24) continue;
-      const y = tipAt(angle)[1];
-      const off = Math.max(0, high - y, y - low);
-      if (off < miss - 0.01) { miss = off; aim = angle; }
+  let best: (Seat & { score: number }) | null = null;
+  // Downward pitch may go further than upward.
+  for (let aim = -30; aim <= 90; aim += 3) {
+    const tip = strikePoint(scene, actor, fighter, pair, aim);
+    // Above or below the whole target, only the nearest height that reaches it can be hit.
+    const y = Math.min(Math.max(tip[1], b.minY + 1), b.maxY - 2);
+    let edge: number | null = null;
+    for (let off = 0; edge === null && off <= b.maxY - b.minY; off += 1) {
+      edge = frontEdge(polys, y - off, dir) ?? frontEdge(polys, y + off, dir);
     }
-    if (miss === 0) break;
+    if (edge === null) continue;
+    const near = Math.min(...zones.map(([zx, zy]) => Math.hypot(edge - zx, y - zy)));
+    const score = near + Math.abs(tip[1] - y) * 4 + Math.abs(aim) * 0.2 + Math.abs(aim - from) * 0.5;
+    if (!best || score < best.score) best = { dx: (edge - tip[0]) * dir + BITE_IN, aim, score };
   }
-
-  const tip = tipAt(aim);
-  const want = Math.min(Math.max(tip[1], b.minY + 1), low);
-  // A gap between legs or under a chin has no edge at this exact height, so look just around it.
-  let edge: number | null = null;
-  for (let off = 0; edge === null && off <= height; off += 1) {
-    edge = frontEdge(polys, want - off, dir) ?? frontEdge(polys, want + off, dir);
-  }
-  const x = edge ?? (dir === 1 ? b.minX : b.maxX);
-  return { dx: (x - tip[0]) * dir + 1.5, aim };
+  return best ? { dx: best.dx, aim: best.aim } : { dx: 0, aim: 0 };
 }

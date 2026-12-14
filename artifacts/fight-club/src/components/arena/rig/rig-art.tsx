@@ -4,7 +4,7 @@
  */
 import { memo } from "react";
 import { jointMatrices, neutralPose, shapePoints, type Matrices } from "./pose";
-import type { Eyes, Layer, Pose, Rig, Shape } from "./types";
+import type { Eyes, Layer, MarkKind, Pose, Rig, Shape, Vec } from "./types";
 
 const LAYERS: Layer[] = ["far", "back", "main", "near"];
 /** Outline widths in screen pixels, so tiny and huge animals get the same crisp line. */
@@ -33,7 +33,26 @@ function ShapeEl({ rig, joint, shape, matrices, eyes, outline, id }: {
   );
 }
 
-export const RigArt = memo(function RigArt({ rig, pose }: { rig: Rig; pose?: Pose }) {
+/** Scratch and scuff shapes drawn around their anchor. They stay hidden until the stage shows them. */
+const MARKS: Record<MarkKind, { fill: string; shapes: Vec[][] }> = {
+  scratch: { fill: "#2A140C", shapes: [-7, 0, 7].map((x): Vec[] => [[x - 3, -8], [x, -7], [x + 4, 8], [x + 1, 7]]) },
+  scuff: { fill: "#E6D3A8", shapes: [[[-10, 0], [-6, -4], [1, -3], [2, 2], [-6, 4]], [[0, 1], [5, -5], [10, -2], [9, 3], [3, 4]]] },
+};
+
+function Marks({ rig, matrices }: { rig: Rig; matrices: Matrices }) {
+  return (Object.keys(MARKS) as MarkKind[]).flatMap((kind) => rig.marks[kind].map((name, slot) => {
+    const { joint, at } = rig.anchors[name]!;
+    return (
+      <g key={`${kind}${slot}`} data-mark={kind} data-slot={slot} data-joint={joint} transform={matrixAttr(matrices[joint]!)} display="none">
+        {MARKS[kind].shapes.map((shape, i) => (
+          <polygon key={i} points={pointsAttr(shape.map(([x, y]) => [at[0] + x, at[1] + y]))} fill={MARKS[kind].fill} />
+        ))}
+      </g>
+    );
+  }));
+}
+
+export const RigArt = memo(function RigArt({ rig, pose, marks = false }: { rig: Rig; pose?: Pose; marks?: boolean }) {
   const p = pose ?? neutralPose();
   const m = jointMatrices(rig, p);
   return (
@@ -41,7 +60,7 @@ export const RigArt = memo(function RigArt({ rig, pose }: { rig: Rig; pose?: Pos
       {LAYERS.map((layer) => (
         <g key={layer} data-layer={layer}>
           {[true, false].map((outline) => (
-            <g key={String(outline)}>
+            <g key={String(outline)} data-pass={outline ? "outline" : "fill"}>
               {rig.parts.map((part, pi) => part.layer !== layer ? null : part.shapes.map((shape, si) => {
                 if (outline && shape.detail) return null;
                 const el = <ShapeEl rig={rig} joint={part.joint} shape={shape} matrices={m} eyes={p.eyes} outline={outline} id={`${pi}.${si}`} />;
@@ -53,6 +72,7 @@ export const RigArt = memo(function RigArt({ rig, pose }: { rig: Rig; pose?: Pos
           ))}
         </g>
       ))}
+      {marks && <Marks rig={rig} matrices={m} />}
     </g>
   );
 });
