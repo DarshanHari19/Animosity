@@ -1,6 +1,5 @@
-import { render, screen } from "@testing-library/react";
-import { animate } from "framer-motion";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { act, render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
 import { getClip } from "./clips";
 import { jointMatrices, samplePose } from "./pose";
 import { RigFigure } from "./rig-figure";
@@ -8,14 +7,10 @@ import { RigStage } from "./rig-stage";
 import { RIGS } from "./rigs";
 import { soloSegments } from "./timeline";
 
-const controls = { stop: vi.fn(), pause: vi.fn(), play: vi.fn(), time: 0, speed: 1 };
-vi.mock("framer-motion", () => ({ animate: vi.fn(() => controls) }));
 vi.mock("./rig.css", () => ({}));
 
 const props = { red: "Lion", blue: "Saltwater crocodile", segments: soloSegments("bite", "red"), seed: 3, playing: true } as const;
 const jaw = () => screen.getByTestId("rig-stage").querySelector('[data-side="red"] [data-joint="jaw"]')!.getAttribute("transform")!;
-
-beforeEach(() => vi.mocked(animate).mockClear());
 
 describe("RigFigure", () => {
   it("draws every joint of the rig at the given pose", () => {
@@ -34,32 +29,36 @@ describe("RigFigure", () => {
   });
 });
 
+// Real framer-motion: a mocked `animate` is how both lifecycle crashes got through.
 describe("RigStage", () => {
-  it("drives the whole timeline with one Motion animation and repaints from it", () => {
-    render(<RigStage {...props} reducedMotion={false} />);
-    expect(animate).toHaveBeenCalledTimes(1);
-    const [from, to, options] = vi.mocked(animate).mock.calls[0] as unknown as [number, number, {
-      duration: number; ease: string; onUpdate: (ms: number) => void;
-    }];
-    expect(from).toBe(0);
-    expect(options.duration).toBeCloseTo(to / 1000);
-    expect(options.ease).toBe("linear");
+  const sleep = (ms: number) => act(() => new Promise<void>((r) => setTimeout(r, ms)));
+
+  it("plays the timeline from the start and repaints from it", async () => {
+    const seen: number[] = [];
+    render(<RigStage {...props} reducedMotion={false} onProgress={(ms) => seen.push(ms)} />);
     const before = jaw();
-    options.onUpdate(300);
+    await sleep(250);
+    expect(seen[0]).toBe(0);
+    expect(seen.at(-1)).toBeGreaterThan(150);
+    expect(seen.at(-1)).toBeLessThan(600);
     expect(jaw()).not.toBe(before);
   });
 
-  it("stops the animation when it unmounts", () => {
-    const { unmount } = render(<RigStage {...props} reducedMotion={false} />);
-    controls.stop.mockClear();
+  it("stops the animation when it unmounts", async () => {
+    const onProgress = vi.fn();
+    const { unmount } = render(<RigStage {...props} reducedMotion={false} onProgress={onProgress} />);
+    await sleep(60);
     unmount();
-    expect(controls.stop).toHaveBeenCalled();
+    const calls = onProgress.mock.calls.length;
+    await sleep(60);
+    expect(onProgress.mock.calls.length).toBe(calls);
   });
 
-  it("never animates under reduced motion and holds the contact pose", () => {
+  it("never animates under reduced motion and holds the contact pose", async () => {
     render(<RigStage {...props} reducedMotion />);
-    expect(animate).not.toHaveBeenCalled();
     const held = jaw();
+    await sleep(120);
+    expect(jaw()).toBe(held);
     expect(screen.getByTestId("rig-stage").getAttribute("data-motion")).toBe("reduced");
     expect(screen.getByTestId("rig-scene").getAttribute("transform")).toBe("translate(0 0)");
     const burst = screen.getByTestId("rig-stage").querySelector('[data-fx="burst"]')!;

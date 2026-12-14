@@ -58,6 +58,7 @@ export const RigArt = memo(function RigArt({ rig, pose }: { rig: Rig; pose?: Pos
 });
 
 type Targets = {
+  rig: Rig;
   joints: [Element, string][];
   eyes: [Element, string][];
   skins: [Element, { joint: string; shape: Shape }][];
@@ -66,6 +67,7 @@ const targets = new WeakMap<Element, Targets>();
 
 function collect(node: Element, rig: Rig): Targets {
   return {
+    rig,
     joints: [...node.querySelectorAll("[data-joint]")].map((el) => [el, el.getAttribute("data-joint")!]),
     eyes: [...node.querySelectorAll("[data-eyes]")].map((el) => [el, el.getAttribute("data-eyes")!]),
     skins: [...node.querySelectorAll("[data-skin]")].map((el) => {
@@ -79,7 +81,8 @@ function collect(node: Element, rig: Rig): Targets {
 /** Writes a pose straight to the DOM: the per-frame path, with no React render. */
 export function paintRig(node: Element, rig: Rig, m: Matrices, eyes: Eyes) {
   let found = targets.get(node);
-  if (!found) targets.set(node, (found = collect(node, rig)));
+  // A node reused for another animal holds the old animal's elements and joint names.
+  if (!found || found.rig !== rig) targets.set(node, (found = collect(node, rig)));
   for (const [el, joint] of found.joints) el.setAttribute("transform", matrixAttr(m[joint]!));
   for (const [el, state] of found.eyes) {
     if (state === eyes) el.removeAttribute("display");

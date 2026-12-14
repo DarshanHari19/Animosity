@@ -2,7 +2,7 @@
  * The playable arena. One Motion animation is the clock; each tick asks the pure timeline for a frame
  * and writes it to the SVG. React only re-renders when the stage size, the fighters or the beat change.
  */
-import { animate } from "framer-motion";
+import { animateValue } from "framer-motion";
 import { memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { actionLine } from "@/lib/arena";
 import { ArenaBackdrop } from "./arena-backdrop";
@@ -91,7 +91,7 @@ const Fighters = memo(function Fighters({ scene }: { scene: Scene }) {
   return <>
     {SIDES.map((side) => <ellipse key={side} data-shadow={side} cy={scene.groundY + 2} ry="5" fill="#140B06" />)}
     {SIDES.map((side) => (
-      <g key={side} data-side={side}><RigArt rig={RIGS[scene[side].species]} /></g>
+      <g key={`${side}:${scene[side].species}`} data-side={side}><RigArt rig={RIGS[scene[side].species]} /></g>
     ))}
   </>;
 });
@@ -122,6 +122,8 @@ export function RigStage({ red, blue, segments, seed, playing, reducedMotion, sp
   const [size, setSize] = useState(FALLBACK_SIZE);
   const [beat, setBeat] = useState(0);
   const time = useRef(0);
+  const [restart, setRestart] = useState(0);
+  const halt = useRef<() => void>(() => {});
   const callbacks = useRef({ onDone, onProgress });
   callbacks.current = { onDone, onProgress };
 
@@ -185,17 +187,28 @@ export function RigStage({ red, blue, segments, seed, playing, reducedMotion, sp
     }
     if (time.current >= timeline.total) time.current = 0;
     const from = time.current;
-    const controls = animate(from, timeline.total, {
-      duration: (timeline.total - from) / 1000,
+    // Cleanup retires the callbacks before stopping, so a late tick can't repaint or touch a detached stage.
+    let live = true;
+    const controls = animateValue({
+      keyframes: [from, timeline.total],
+      duration: timeline.total - from,
       ease: "linear",
-      onUpdate: show,
-      onComplete: () => callbacks.current.onDone?.(),
+      onUpdate: (ms) => { if (live) show(ms); },
+      onComplete: () => { if (live) callbacks.current.onDone?.(); },
     });
     controls.speed = speed;
-    return () => controls.stop();
-  }, [timeline, playing, reducedMotion, show, speed]);
+    halt.current = () => { live = false; controls.stop(); };
+    return () => halt.current();
+  }, [timeline, playing, reducedMotion, show, speed, restart]);
 
-  useImperativeHandle(seekRef, () => ({ seek: (ms) => { if (!reducedMotion) show(ms); } }), [reducedMotion, show]);
+  useImperativeHandle(seekRef, () => ({
+    seek: (ms) => {
+      if (reducedMotion) return;
+      halt.current();
+      show(ms);
+      setRestart((n) => n + 1);
+    },
+  }), [reducedMotion, show]);
 
   const segment = timeline.segments[Math.min(beat, timeline.segments.length - 1)]!;
   const actor = scene[segment.actor].species;
