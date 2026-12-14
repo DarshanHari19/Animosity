@@ -66,6 +66,8 @@ export type Clip = {
   name: string;
   duration: number;
   contact: { t: number; kind: ContactKind };
+  /** The clip time where the follow-through is over and the way home starts. */
+  recover: number;
   keys: Key[];
 };
 

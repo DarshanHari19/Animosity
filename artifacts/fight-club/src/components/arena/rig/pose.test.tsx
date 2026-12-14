@@ -5,7 +5,7 @@ import { RIGS, SPECIES } from "./rigs";
 import type { Clip, Rig } from "./types";
 
 const clip: Clip = {
-  name: "t", duration: 1000, contact: { t: 600, kind: "hit" },
+  name: "t", duration: 1000, contact: { t: 600, kind: "hit" }, recover: 700,
   keys: [
     { t: 0 },
     { t: 500, ease: "linear", root: { advance: 1, sx: 2 }, j: { jaw: 40 } },

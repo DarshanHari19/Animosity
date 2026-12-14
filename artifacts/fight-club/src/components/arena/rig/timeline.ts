@@ -1,7 +1,10 @@
 /**
- * One presentation clock for both fighters and every effect. A timeline is built once from a scene,
- * a list of segments and a seed; `frameAt` is then a pure function of time.
+ * What both fighters and every effect are doing at any time of a bout. A timeline is built once from a
+ * scene, one segment per beat and a seed; `frameAt` is then a pure function of the playhead's time.
+ * Each beat fills one live-bout slot (see clock.ts): wind-up in the approach, contact at 750 ms,
+ * follow-through through contact and recoil, the way home in the settle.
  */
+import { BEAT_MS, PHASE_MS, readClock, totalMs } from "./clock";
 import { getClip } from "./clips";
 import { burstPoints, dashLines, dustPuffs, DUST_LIFE, rng, shakeAt, type Line, type Offset, type Puff } from "./effects";
 import { apply, bounds, samplePose } from "./pose";
@@ -23,17 +26,46 @@ export const FULL_BOUT: SegmentSpec[] = [
 export const soloSegments = (action: SegmentSpec["action"], actor: Side): SegmentSpec[] => [{ action, actor }];
 
 const HITS = new Set<ActionName>(["charge", "bite", "grapple", "finish"]);
-const GAP = 120;
 /** A grapple is met halfway: the actor covers this share of the distance. */
 const GRAPPLE_SHARE = 0.6;
 
-type Track = { clip: Clip | null; offset: number; stance: number; reach: number; aim: number };
+/** When the blow lands, in every beat. */
+export const CONTACT_MS = PHASE_MS;
+const SETTLE_MS = BEAT_MS - PHASE_MS;
+
+/**
+ * Clip time at `wall` ms into a beat, with the clip's `anchor` (its contact) pinned to CONTACT_MS and held
+ * there for the hit-stop. Wind-ups play at their own speed unless they are too long for the approach.
+ */
+export function clipTime(clip: Clip, wall: number, hitStop: number, anchor = clip.contact.t): number {
+  const lead = Math.min(anchor, CONTACT_MS);
+  if (wall <= CONTACT_MS) return Math.max(0, wall - (CONTACT_MS - lead)) * (anchor / lead);
+  const freeze = CONTACT_MS + hitStop;
+  if (wall <= freeze) return anchor;
+  const recover = Math.max(clip.recover, anchor);
+  if (wall <= SETTLE_MS) {
+    const rate = Math.max(1, (recover - anchor) / (SETTLE_MS - freeze));
+    return Math.min(recover, anchor + (wall - freeze) * rate);
+  }
+  const from = clipTime(clip, SETTLE_MS, hitStop, anchor);
+  return Math.min(clip.duration, from + (wall - SETTLE_MS) * Math.max(1, (clip.duration - from) / (BEAT_MS - SETTLE_MS)));
+}
+
+/** The beat time at which a clip time is first reached. */
+function wallAt(time: (wall: number) => number, t: number): number {
+  let lo = 0, hi = BEAT_MS;
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1;
+    if (time(mid) >= t) hi = mid;
+    else lo = mid;
+  }
+  return hi;
+}
+
+type Track = { clip: Clip | null; time: (wall: number) => number; stance: number; reach: number; aim: number };
 type DustEvent = { t: number; side: Side; feet: Vec[]; seed: number; size: number };
 export type Segment = SegmentSpec & {
   start: number;
-  length: number;
-  /** Segment-local time of the contact event, and how long the clock freezes there. */
-  contact: number;
   hitStop: number;
   tracks: Record<Side, Track>;
   seed: number;
@@ -61,10 +93,10 @@ export function animTime(wall: number, contact: number, hitStop: number): number
   return wall <= contact + hitStop ? contact : wall - hitStop;
 }
 
-/** The fighter a track describes at a segment-local animation time, kept inside its own back wall. */
-function fighterAt(scene: Scene, side: Side, track: Track, time: number): Fighter {
+/** The fighter a track describes at a time within the beat, kept inside its own back wall. */
+function fighterAt(scene: Scene, side: Side, track: Track, wall: number): Fighter {
   const placement = scene[side];
-  const pose = track.clip ? samplePose(track.clip, time - track.offset) : samplePose(getClip(placement.species, "hit"), 0);
+  const pose = track.clip ? samplePose(track.clip, track.time(wall)) : samplePose(getClip(placement.species, "hit"), 0);
   const dx = track.stance + pose.root.advance * track.reach + pose.root.shift * placement.scale;
   const fighter: Fighter = { pose, dx, aim: track.aim * clamp(pose.root.advance, 0, 1) };
   const b = bounds(fighterPolygons(scene, side, fighter).flat());
@@ -88,97 +120,86 @@ function feetOf(scene: Scene, side: Side, fighter: Fighter, which: "front" | "hi
 function buildSegment(scene: Scene, spec: SegmentSpec, stance: Record<Side, number>, seed: number): Segment {
   const actor = spec.actor, target = other(actor);
   const species = { actor: scene[actor].species, target: scene[target].species };
-  const track = (side: Side, clip: Clip | null, offset = 0): Track =>
-    ({ clip, offset, stance: stance[side], reach: 0, aim: 0 });
+  const action = spec.action;
+  const hitStop = HITS.has(action) ? Math.round(45 + rng(seed)() * 30) : 0;
+  const still = (side: Side): Track => ({ clip: null, time: () => 0, stance: stance[side], reach: 0, aim: 0 });
+  /** Its contact (or `anchor`) lands on the beat's contact moment. */
+  const drive = (side: Side, clip: Clip, anchor = clip.contact.t): Track =>
+    ({ ...still(side), clip, time: (wall) => clipTime(clip, wall, hitStop, anchor) });
+  /** Starts when the blow has landed and the freeze is over. */
+  const react = (side: Side, clip: Clip): Track =>
+    ({ ...still(side), clip, time: (wall) => Math.max(0, wall - CONTACT_MS - hitStop) });
   // Travel for approach is a share of the space between the two, not of a solved contact.
   const open = () => Math.max(0, gapBetween(scene, stance));
 
-  let actorTrack: Track, targetTrack: Track, contact: number;
-  const action = spec.action;
+  let actorTrack: Track, targetTrack: Track;
   if (action === "knockdown") {
-    const fall = getClip(species.target, "knockdown");
-    actorTrack = track(actor, null);
-    targetTrack = track(target, fall);
-    contact = fall.contact.t;
+    actorTrack = still(actor);
+    targetTrack = drive(target, getClip(species.target, "knockdown"));
   } else {
     const clip = getClip(species.actor, action);
-    actorTrack = track(actor, clip);
-    targetTrack = track(target, null);
-    contact = clip.contact.t;
+    actorTrack = drive(actor, clip);
+    targetTrack = still(target);
 
     if (action === "approach") {
       actorTrack.reach = open() * (spec.both ? 0.5 : 0.75);
-      if (spec.both) {
-        const theirs = getClip(species.target, "approach");
-        targetTrack = { ...track(target, theirs), reach: actorTrack.reach };
-      }
+      if (spec.both) targetTrack = { ...drive(target, getClip(species.target, "approach")), reach: actorTrack.reach };
     } else if (action === "dodge") {
+      // The dodger is highest exactly as the attack arrives.
       const attack = getClip(species.target, "charge");
-      const apex = apexOf(clip);
-      actorTrack.offset = Math.max(0, attack.contact.t - apex);
-      contact = apex + actorTrack.offset;
-      targetTrack = track(target, attack, Math.max(0, apex - attack.contact.t));
+      actorTrack = drive(actor, clip, apexOf(clip));
+      targetTrack = drive(target, attack);
       const at = { pose: samplePose(clip, 0), dx: stance[actor], aim: 0 };
       const found = solveContact(scene, target, samplePose(attack, attack.contact.t), at);
       targetTrack.reach = found.dx - stance[target];
       targetTrack.aim = found.aim;
     } else if (HITS.has(action)) {
-      const actorPose = samplePose(clip, contact);
+      const actorPose = samplePose(clip, clip.contact.t);
       const grapple = action === "grapple" ? getClip(species.target, "grapple") : null;
       const targetPose = grapple ? samplePose(grapple, grapple.contact.t) : samplePose(getClip(species.target, "hit"), 0);
       const found = solveContact(scene, actor, actorPose, { pose: targetPose, dx: stance[target], aim: 0 });
       const travel = found.dx - stance[actor] - actorPose.root.shift * scene[actor].scale;
       actorTrack.aim = found.aim;
       if (grapple) {
-        // Whoever locks on sooner waits, so neither clip starts partway through.
-        contact = Math.max(clip.contact.t, grapple.contact.t);
-        actorTrack.offset = contact - clip.contact.t;
         actorTrack.reach = travel * GRAPPLE_SHARE;
-        targetTrack = { ...track(target, grapple, contact - grapple.contact.t), reach: travel * (1 - GRAPPLE_SHARE) };
+        targetTrack = { ...drive(target, grapple), reach: travel * (1 - GRAPPLE_SHARE) };
       } else {
         actorTrack.reach = travel;
-        const reaction = getClip(species.target, action === "finish" ? "knockdown" : "hit");
-        targetTrack = track(target, reaction, contact);
+        targetTrack = react(target, getClip(species.target, action === "finish" ? "knockdown" : "hit"));
       }
     }
   }
 
-  const hitStop = HITS.has(action) ? Math.round(45 + rng(seed)() * 30) : 0;
   const tracks = { [actor]: actorTrack, [target]: targetTrack } as Record<Side, Track>;
-  const end = (t: Track) => (t.clip ? t.offset + t.clip.duration : 0);
-  const length = Math.max(end(actorTrack), end(targetTrack), contact + 300) + hitStop;
-  const segment: Segment = {
-    ...spec, start: 0, length, contact, hitStop, tracks, seed, dust: [], impact: null,
-  };
+  const segment: Segment = { ...spec, start: 0, hitStop, tracks, seed, dust: [], impact: null };
 
   const size = (side: Side) => clamp(scene[side].scale * 2.4, 0.95, 1.9);
   const dust = (t: number, side: Side, which: "front" | "hind" | "all") => {
-    const fighter = fighterAt(scene, side, tracks[side], animTime(t, contact, hitStop));
+    const fighter = fighterAt(scene, side, tracks[side], t);
     segment.dust.push({ t, side, feet: feetOf(scene, side, fighter, which), seed: seed + segment.dust.length * 31 + 7, size: size(side) });
   };
+  /** When a side's clip reaches `t`, or its contact. */
+  const when = (side: Side, t = tracks[side].clip!.contact.t) => wallAt(tracks[side].time, t);
   if (action === "approach") {
-    dust(contact, actor, "front");
-    if (spec.both) dust(contact, target, "front");
+    dust(when(actor), actor, "front");
+    if (spec.both) dust(when(target), target, "front");
   } else if (action === "retreat") {
-    dust(220, actor, "hind");
-    dust(contact, actor, "front");
+    dust(when(actor, 220), actor, "hind");
+    dust(when(actor), actor, "front");
   } else if (action === "charge" || action === "finish") {
-    dust(actorTrack.clip!.keys[1]!.t, actor, "hind");
-    dust(contact + hitStop, actor, "all");
+    dust(when(actor, actorTrack.clip!.keys[1]!.t), actor, "hind");
+    dust(CONTACT_MS + hitStop, actor, "all");
   } else if (action === "bite" || action === "grapple") {
-    dust(contact, actor, "front");
+    dust(CONTACT_MS, actor, "front");
   } else if (action === "dodge") {
-    dust(actorTrack.offset + actorTrack.clip!.keys[1]!.t, actor, "hind");
-    dust(actorTrack.offset + actorTrack.clip!.contact.t, actor, "all");
-    dust(targetTrack.offset + targetTrack.clip!.contact.t, target, "front");
+    dust(when(actor, actorTrack.clip!.keys[1]!.t), actor, "hind");
+    dust(when(actor), actor, "all");
+    dust(CONTACT_MS, target, "front");
   }
-  if (action === "finish" || action === "knockdown") {
-    const fall = targetTrack.clip!;
-    dust(targetTrack.offset + fall.contact.t + hitStop, target, "all");
-  }
+  if (action === "finish" || action === "knockdown") dust(when(target) + hitStop, target, "all");
 
   if (HITS.has(action)) {
-    const fighter = fighterAt(scene, actor, actorTrack, contact);
+    const fighter = fighterAt(scene, actor, actorTrack, CONTACT_MS);
     const [x, y] = weaponPoint(scene, actor, fighter);
     segment.impact = { x, y };
   }
@@ -202,17 +223,15 @@ export function buildTimeline(scene: Scene, specs: SegmentSpec[], seed: number):
   if (specs.length === 1 && specs[0]!.action === "retreat") {
     stance[specs[0]!.actor] = Math.max(0, gapBetween(scene, stance)) * 0.7;
   }
-  let at = 0;
   specs.forEach((spec, i) => {
     const segment = buildSegment(scene, spec, stance, seed * 101 + i * 17 + 1);
-    segment.start = at;
-    at += segment.length + (i < specs.length - 1 ? GAP : 0);
+    segment.start = i * BEAT_MS;
     for (const side of ["red", "blue"] as const) {
-      stance[side] = fighterAt(scene, side, segment.tracks[side], segment.length).dx;
+      stance[side] = fighterAt(scene, side, segment.tracks[side], BEAT_MS).dx;
     }
     segments.push(segment);
   });
-  return { scene, segments, total: at };
+  return { scene, segments, total: totalMs(specs.length) };
 }
 
 const NO_FX = (): Fx => ({ burst: null, accent: null, dashes: [], dust: [], stars: [], shake: { x: 0, y: 0 } });
@@ -245,24 +264,24 @@ function starsFor(tl: Timeline, side: Side, fighter: Fighter, time: number): Fx[
   });
 }
 
-function segmentAt(tl: Timeline, t: number): Segment {
-  let found = tl.segments[0]!;
-  for (const s of tl.segments) if (s.start <= t) found = s;
-  return found;
+function fightersAt(tl: Timeline, seg: Segment, wall: number): Record<Side, Fighter> {
+  return { red: fighterAt(tl.scene, "red", seg.tracks.red, wall), blue: fighterAt(tl.scene, "blue", seg.tracks.blue, wall) };
 }
 
-function fightersAt(tl: Timeline, seg: Segment, wall: number): Record<Side, Fighter> {
-  const a = animTime(wall, seg.contact, seg.hitStop);
-  return { red: fighterAt(tl.scene, "red", seg.tracks.red, a), blue: fighterAt(tl.scene, "blue", seg.tracks.blue, a) };
+/** Both fighters standing at their corners: a bout with nothing to play. */
+function idleFrame(tl: Timeline): Frame {
+  const stand = (side: Side): Fighter => ({ pose: samplePose(getClip(tl.scene[side].species, "hit"), 0), dx: 0, aim: 0 });
+  return { fighters: { red: stand("red"), blue: stand("blue") }, fx: NO_FX() };
 }
 
 export function frameAt(tl: Timeline, time: number): Frame {
+  if (!tl.segments.length) return idleFrame(tl);
   const t = clamp(time, 0, tl.total);
-  const seg = segmentAt(tl, t);
-  const wall = Math.min(t - seg.start, seg.length);
+  const seg = tl.segments[readClock(t, tl.segments.length).beat]!;
+  const wall = Math.min(t - seg.start, BEAT_MS);
   const fighters = fightersAt(tl, seg, wall);
   const fx = NO_FX();
-  const age = wall - seg.contact;
+  const age = wall - CONTACT_MS;
   const dir = tl.scene[seg.actor].dir;
 
   fx.burst = burstFor(tl, seg, age);
@@ -271,11 +290,8 @@ export function frameAt(tl: Timeline, time: number): Frame {
 
   // Speed dashes trail whoever is lunging: the attacker, and a dodger on the way out.
   const lunges: [Side, number][] = [];
-  if (seg.action === "charge" || seg.action === "finish") lunges.push([seg.actor, seg.contact]);
-  if (seg.action === "dodge") {
-    const attacker = other(seg.actor);
-    lunges.push([attacker, seg.tracks[attacker].offset + seg.tracks[attacker].clip!.contact.t], [seg.actor, seg.contact]);
-  }
+  if (seg.action === "charge" || seg.action === "finish") lunges.push([seg.actor, CONTACT_MS]);
+  if (seg.action === "dodge") lunges.push([other(seg.actor), CONTACT_MS], [seg.actor, CONTACT_MS]);
   for (const [side, peak] of lunges) {
     const since = wall - (peak - 220);
     if (since < 0 || since > 270) continue;
@@ -295,7 +311,7 @@ export function frameAt(tl: Timeline, time: number): Frame {
   if (seg.action === "finish" || seg.action === "knockdown") {
     const target = other(seg.actor);
     const fall = seg.tracks[target];
-    const landed = wall - (fall.offset + fall.clip!.contact.t + seg.hitStop);
+    const landed = wall - (wallAt(fall.time, fall.clip!.contact.t) + seg.hitStop);
     if (landed >= 0) {
       fx.stars = starsFor(tl, target, fighters[target], Math.min(landed, 900));
       // The body hitting the sand is its own, smaller jolt.
@@ -305,17 +321,22 @@ export function frameAt(tl: Timeline, time: number): Frame {
   return { fighters, fx };
 }
 
-/** The held still shown instead of motion: the contact pose, or the end pose where the ending is the point. */
-export function reducedFrame(tl: Timeline, index: number): Frame {
-  const seg = tl.segments[clamp(index, 0, tl.segments.length - 1)]!;
-  const atEnd = !HITS.has(seg.action) && seg.action !== "dodge";
-  const showEnd = atEnd || seg.action === "finish";
-  const wall = showEnd ? seg.length : seg.contact;
+/**
+ * The held still shown instead of motion, from the same clock: standing through the approach, the
+ * contact pose through contact and recoil, the settled pose after. A fall is shown from the recoil on.
+ */
+export function heldFrame(tl: Timeline, time: number): Frame {
+  if (!tl.segments.length) return idleFrame(tl);
+  const { beat, phase } = readClock(time, tl.segments.length);
+  const seg = tl.segments[beat]!;
+  const fall = seg.action === "finish" || seg.action === "knockdown";
+  const blow = HITS.has(seg.action) || seg.action === "dodge";
+  const wall = phase === "approach" ? 0
+    : blow && (phase === "contact" || (!fall && phase === "recoil")) ? CONTACT_MS
+    : BEAT_MS;
   const fighters = fightersAt(tl, seg, wall);
   const fx = NO_FX();
-  if (!showEnd) fx.burst = burstFor(tl, seg, 90);
-  if (seg.action === "finish" || seg.action === "knockdown") {
-    fx.stars = starsFor(tl, other(seg.actor), fighters[other(seg.actor)], 900);
-  }
+  if (wall === CONTACT_MS) fx.burst = burstFor(tl, seg, 90);
+  if (fall && wall === BEAT_MS) fx.stars = starsFor(tl, other(seg.actor), fighters[other(seg.actor)], 900);
   return { fighters, fx };
 }

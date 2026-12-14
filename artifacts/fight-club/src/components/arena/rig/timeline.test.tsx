@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
+import { BEAT_MS, HOLD_MS, PHASE_MS, totalMs } from "./clock";
 import { getClip } from "./clips";
-import { GROUND } from "./pose";
+import { GROUND, samplePose } from "./pose";
 import { SPECIES } from "./rigs";
 import { fighterPolygons, layoutScene, segmentDistance, toStage, weaponPoint } from "./scene";
-import { animTime, buildTimeline, FULL_BOUT, frameAt, reducedFrame, soloSegments } from "./timeline";
+import { buildTimeline, clipTime, CONTACT_MS, FULL_BOUT, frameAt, heldFrame, soloSegments } from "./timeline";
 import type { Side, Species } from "./types";
 
 const MASS: Record<Species, number> = { Lion: 188, "Saltwater crocodile": 408, "African bush elephant": 6000 };
@@ -54,7 +55,7 @@ describe("contact", () => {
       for (const action of ["charge", "bite", "grapple", "finish"] as const) {
         const tl = buildTimeline(scene(a, b, size), soloSegments(action, actor), 7);
         const seg = tl.segments[0]!;
-        const f = frameAt(tl, seg.start + seg.contact);
+        const f = frameAt(tl, seg.start + CONTACT_MS);
         const tip = weaponPoint(tl.scene, actor, f.fighters[actor]);
         const gap = segmentDistance(tip, fighterPolygons(tl.scene, other(actor), f.fighters[other(actor)]));
         if (gap > 4) misses.push(`${a} v ${b} ${actor} ${action} ${size.width}: ${gap.toFixed(1)}px`);
@@ -67,7 +68,7 @@ describe("contact", () => {
   it("puts the burst on the striking point", () => {
     const tl = buildTimeline(scene("African bush elephant", "Lion"), soloSegments("charge", "red"), 3);
     const seg = tl.segments[0]!;
-    const f = frameAt(tl, seg.start + seg.contact);
+    const f = frameAt(tl, seg.start + CONTACT_MS);
     const tip = weaponPoint(tl.scene, "red", f.fighters.red);
     expect(Math.hypot(f.fx.burst!.x - tip[0], f.fx.burst!.y - tip[1])).toBeLessThan(6);
   });
@@ -75,18 +76,48 @@ describe("contact", () => {
   it("is a miss when dodged: no burst, and the dodger is airborne as the attack arrives", () => {
     const tl = buildTimeline(scene("Lion", "Saltwater crocodile"), soloSegments("dodge", "red"), 3);
     const seg = tl.segments[0]!;
-    for (let t = 0; t <= seg.length; t += 25) expect(frameAt(tl, t).fx.burst).toBeNull();
-    const attack = frameAt(tl, seg.start + seg.tracks.blue.offset + getClip("Saltwater crocodile", "charge").contact.t);
+    for (let t = 0; t <= BEAT_MS; t += 25) expect(frameAt(tl, t).fx.burst).toBeNull();
+    const attack = frameAt(tl, seg.start + CONTACT_MS);
     expect(attack.fighters.red.pose.root.lift).toBeGreaterThan(10);
   });
 });
 
 describe("clock and hit-stop", () => {
-  it("freezes animation time for the hit-stop and then resumes", () => {
-    expect(animTime(100, 500, 60)).toBe(100);
-    expect(animTime(500, 500, 60)).toBe(500);
-    expect(animTime(540, 500, 60)).toBe(500);
-    expect(animTime(600, 500, 60)).toBe(540);
+  it("gives every beat one live-bout slot, with contact at the start of the contact phase", () => {
+    const tl = buildTimeline(scene("Lion", "Saltwater crocodile"), FULL_BOUT, 2);
+    expect(tl.segments.map((s) => s.start)).toEqual(FULL_BOUT.map((_, i) => i * BEAT_MS));
+    expect(tl.total).toBe(totalMs(FULL_BOUT.length));
+    expect(CONTACT_MS).toBe(PHASE_MS);
+  });
+
+  it("is idle with no beats", () => {
+    const tl = buildTimeline(scene("Lion", "Lion"), [], 2);
+    expect(tl.total).toBe(0);
+    const f = frameAt(tl, 500);
+    expect(f.fighters.red.pose).toEqual(f.fighters.blue.pose);
+    expect(f.fx.burst).toBeNull();
+    expect(heldFrame(tl, 500)).toEqual(f);
+  });
+
+  it("fits every clip inside the phases: contact at 750 ms, hit-stop, then home by the end of the beat", () => {
+    for (const species of SPECIES) for (const action of ["charge", "bite", "grapple", "finish", "approach", "retreat"] as const) {
+      const clip = getClip(species, action);
+      const at = (wall: number) => clipTime(clip, wall, 60);
+      const label = `${species} ${action}`;
+      expect(at(0), label).toBe(0);
+      expect(at(CONTACT_MS), label).toBeCloseTo(clip.contact.t);
+      expect(at(CONTACT_MS + 59), label).toBeCloseTo(clip.contact.t);
+      expect(at(BEAT_MS), label).toBeCloseTo(clip.duration);
+      expect(at(4 * PHASE_MS - PHASE_MS), label).toBeLessThanOrEqual(clip.recover);
+      for (let wall = 1; wall <= BEAT_MS; wall += 7) expect(at(wall), `${label} ${wall}`).toBeGreaterThanOrEqual(at(wall - 1));
+      expect(clip.recover, label).toBeGreaterThanOrEqual(clip.contact.t);
+      expect(clip.recover, label).toBeLessThanOrEqual(clip.duration);
+    }
+  });
+
+  it("holds the last beat through the verdict hold", () => {
+    const tl = buildTimeline(scene("Lion", "Saltwater crocodile"), FULL_BOUT, 2);
+    expect(frameAt(tl, tl.total - HOLD_MS)).toEqual(frameAt(tl, tl.total));
   });
 
   it("gives hit segments a seeded 45 to 75 ms hit-stop and misses none", () => {
@@ -104,8 +135,8 @@ describe("clock and hit-stop", () => {
   it("holds both fighters still through the hit-stop", () => {
     const tl = buildTimeline(scene("Lion", "Saltwater crocodile"), soloSegments("bite", "red"), 2);
     const seg = tl.segments[0]!;
-    const a = frameAt(tl, seg.start + seg.contact);
-    const b = frameAt(tl, seg.start + seg.contact + seg.hitStop - 1);
+    const a = frameAt(tl, seg.start + CONTACT_MS);
+    const b = frameAt(tl, seg.start + CONTACT_MS + seg.hitStop - 1);
     expect(b.fighters).toEqual(a.fighters);
   });
 
@@ -153,23 +184,38 @@ describe("full bout", () => {
   });
 });
 
-describe("reduced motion", () => {
+describe("held poses under reduced motion", () => {
   const tl = buildTimeline(scene("Lion", "Saltwater crocodile"), FULL_BOUT, 4);
-
-  it("holds the contact pose of each hit with a static mark and no shake, dust or dashes", () => {
-    const bite = tl.segments.findIndex((s) => s.action === "bite");
-    const f = reducedFrame(tl, bite);
-    const live = frameAt(tl, tl.segments[bite]!.start + tl.segments[bite]!.contact);
-    expect(f.fighters).toEqual(live.fighters);
+  const bite = tl.segments.findIndex((s) => s.action === "bite");
+  const start = tl.segments[bite]!.start;
+  const still = (f: ReturnType<typeof heldFrame>) => {
     expect(f.fx.shake).toEqual({ x: 0, y: 0 });
     expect(f.fx.dust).toEqual([]);
     expect(f.fx.dashes).toEqual([]);
-    expect(f.fx.burst).not.toBeNull();
+  };
+
+  it("samples one held pose per moment from the same clock", () => {
+    const approach = heldFrame(tl, start + 10);
+    expect(heldFrame(tl, start + PHASE_MS - 1)).toEqual(approach);
+    expect(approach.fighters).toEqual(frameAt(tl, start).fighters);
+    expect(approach.fx.burst).toBeNull();
+
+    const contact = heldFrame(tl, start + PHASE_MS);
+    expect(heldFrame(tl, start + 3 * PHASE_MS - 1)).toEqual(contact);
+    expect(contact.fighters).toEqual(frameAt(tl, start + CONTACT_MS).fighters);
+    expect(contact.fx.burst).not.toBeNull();
+
+    const settle = heldFrame(tl, start + 3 * PHASE_MS);
+    expect(settle.fighters).toEqual(frameAt(tl, start + BEAT_MS - 1).fighters);
+    [approach, contact, settle].forEach(still);
   });
 
-  it("holds the end pose for the finish", () => {
-    const f = reducedFrame(tl, tl.segments.length - 1);
-    expect(f.fighters).toEqual(frameAt(tl, tl.total).fighters);
-    expect(f.fx.shake).toEqual({ x: 0, y: 0 });
+  it("shows the fallen loser from the finish's recoil to the verdict", () => {
+    const finish = tl.segments.at(-1)!.start;
+    const down = heldFrame(tl, finish + 2 * PHASE_MS);
+    expect(down.fighters).toEqual(frameAt(tl, tl.total).fighters);
+    expect(down.fx.stars.length).toBeGreaterThan(0);
+    expect(heldFrame(tl, tl.total)).toEqual(down);
+    still(down);
   });
 });

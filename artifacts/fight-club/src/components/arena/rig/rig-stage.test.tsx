@@ -1,16 +1,28 @@
 import { act, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { totalMs } from "./clock";
+import { crank } from "./crank";
 import { getClip } from "./clips";
 import { jointMatrices, samplePose } from "./pose";
+import { createPlayhead } from "./playhead";
 import { RigFigure } from "./rig-figure";
 import { RigStage } from "./rig-stage";
 import { RIGS } from "./rigs";
 import { soloSegments } from "./timeline";
+import type { Species } from "./types";
 
 vi.mock("./rig.css", () => ({}));
 
-const props = { red: "Lion", blue: "Saltwater crocodile", segments: soloSegments("bite", "red"), seed: 3, playing: true } as const;
+const fighter = (name: Species, mass_kg: number) => ({ name, mass_kg });
+const props = {
+  red: fighter("Lion", 188), blue: fighter("Saltwater crocodile", 408), segments: soloSegments("bite", "red"), seed: 3,
+} as const;
 const jaw = () => screen.getByTestId("rig-stage").querySelector('[data-side="red"] [data-joint="jaw"]')!.getAttribute("transform")!;
+const drawn = () => screen.getByTestId("rig-scene").innerHTML;
+const figure = (side: string) => screen.getByTestId("rig-stage").querySelector(`[data-side="${side}"]`)!.getAttribute("transform")!;
+const scaleOf = (side: string) => Math.abs(Number(figure(side).slice(7).split(" ")[0]));
+
+afterEach(() => vi.unstubAllGlobals());
 
 describe("RigFigure", () => {
   it("draws every joint of the rig at the given pose", () => {
@@ -29,40 +41,75 @@ describe("RigFigure", () => {
   });
 });
 
-// Real framer-motion: a mocked `animate` is how both lifecycle crashes got through.
 describe("RigStage", () => {
-  const sleep = (ms: number) => act(() => new Promise<void>((r) => setTimeout(r, ms)));
+  const mount = (extra: Partial<Parameters<typeof RigStage>[0]> = {}) => {
+    const clock = crank();
+    const onDone = vi.fn();
+    const playhead = createPlayhead(1, { driver: clock.driver, onDone });
+    const ui = (more: Partial<Parameters<typeof RigStage>[0]> = {}) =>
+      <RigStage {...props} playhead={playhead} reducedMotion={false} {...extra} {...more} />;
+    const view = render(ui());
+    return { ...view, ui, clock, playhead, onDone };
+  };
+  const advance = (clock: ReturnType<typeof crank>, ms: number) => act(() => clock.advance(ms));
 
-  it("plays the timeline from the start and repaints from it", async () => {
-    const seen: number[] = [];
-    render(<RigStage {...props} reducedMotion={false} onProgress={(ms) => seen.push(ms)} />);
+  it("paints whatever the playhead says, playing or scrubbed", () => {
+    const { clock, playhead } = mount();
     const before = jaw();
-    await sleep(250);
-    expect(seen[0]).toBe(0);
-    expect(seen.at(-1)).toBeGreaterThan(150);
-    expect(seen.at(-1)).toBeLessThan(600);
+    act(() => playhead.play());
+    advance(clock, 500);
     expect(jaw()).not.toBe(before);
+    act(() => { playhead.pause(); playhead.seek(0); });
+    expect(jaw()).toBe(before);
   });
 
-  it("stops the animation when it unmounts", async () => {
-    const onProgress = vi.fn();
-    const { unmount } = render(<RigStage {...props} reducedMotion={false} onProgress={onProgress} />);
-    await sleep(60);
-    unmount();
-    const calls = onProgress.mock.calls.length;
-    await sleep(60);
-    expect(onProgress.mock.calls.length).toBe(calls);
+  it("sizes the animals from the masses it is given", () => {
+    const { rerender, ui } = mount();
+    const before = scaleOf("red") / scaleOf("blue");
+    rerender(ui({ red: fighter("Lion", 4000) }));
+    expect(scaleOf("red") / scaleOf("blue")).toBeGreaterThan(before * 1.5);
   });
 
-  it("never animates under reduced motion and holds the contact pose", async () => {
-    render(<RigStage {...props} reducedMotion />);
-    const held = jaw();
-    await sleep(120);
-    expect(jaw()).toBe(held);
+  it("keeps the playhead across a resize and a rotation", () => {
+    let fire = () => {};
+    let width = 358, height = 340;
+    vi.stubGlobal("ResizeObserver", class { constructor(cb: () => void) { fire = cb; } observe() {} disconnect() {} });
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(() => width);
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(() => height);
+    const { clock, playhead } = mount();
+    act(() => playhead.play());
+    advance(clock, 900);
+    const at = playhead.read().ms;
+    const phone = figure("red");
+    act(() => { width = 920; height = 440; fire(); });
+    expect(playhead.read()).toMatchObject({ ms: at, playing: true });
+    expect(figure("red")).not.toBe(phone);
+    advance(clock, 200);
+    expect(playhead.read().ms).toBeGreaterThan(at);
+    vi.restoreAllMocks();
+  });
+
+  it("keeps the playhead when reduced motion is switched, and holds a still per moment", () => {
+    const { clock, playhead, rerender, ui } = mount();
+    act(() => playhead.play());
+    advance(clock, 800);
+    const at = playhead.read().ms;
+    rerender(ui({ reducedMotion: true }));
+    expect(playhead.read().ms).toBe(at);
     expect(screen.getByTestId("rig-stage").getAttribute("data-motion")).toBe("reduced");
     expect(screen.getByTestId("rig-scene").getAttribute("transform")).toBe("translate(0 0)");
-    const burst = screen.getByTestId("rig-stage").querySelector('[data-fx="burst"]')!;
-    expect(burst.getAttribute("points")).not.toBe("");
-    expect(held).toContain("matrix(");
+    expect(screen.getByTestId("rig-stage").querySelector('[data-fx="burst"]')!.getAttribute("points")).not.toBe("");
+    const held = drawn();
+    advance(clock, 1200);
+    expect(drawn()).toBe(held);
+    rerender(ui({ reducedMotion: false }));
+    expect(playhead.read().ms).toBeGreaterThan(1900);
+  });
+
+  it("still finishes the bout under reduced motion", () => {
+    const { clock, playhead, onDone } = mount({ reducedMotion: true });
+    act(() => playhead.play());
+    advance(clock, totalMs(1) + 100);
+    expect(onDone).toHaveBeenCalledTimes(1);
   });
 });

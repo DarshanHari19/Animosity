@@ -1,22 +1,19 @@
 /**
- * The playable arena. One Motion animation is the clock; each tick asks the pure timeline for a frame
- * and writes it to the SVG. React only re-renders when the stage size, the fighters or the beat change.
+ * The playable arena. It owns no clock: on each playhead reading it asks the pure timeline for a frame and
+ * writes it to the SVG. React only re-renders when the stage size, the fighters or the beat change.
  */
-import { animateValue } from "framer-motion";
-import { memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { actionLine } from "@/lib/arena";
 import { ArenaBackdrop } from "./arena-backdrop";
+import type { Playhead, Snapshot } from "./playhead";
 import { apply } from "./pose";
 import { matrixAttr, paintRig, pointsAttr, RigArt } from "./rig-art";
 import { RIGS } from "./rigs";
 import { fighterMatrices, layoutScene, toStage, type Fighter, type Scene } from "./scene";
-import { buildTimeline, frameAt, reducedFrame, type Frame, type SegmentSpec, type Timeline } from "./timeline";
+import { buildTimeline, frameAt, heldFrame, type Frame, type SegmentSpec } from "./timeline";
 import type { Side, Species } from "./types";
 import "./rig.css";
 
-/** Body masses, matching traits.json. Used only for on-screen scale. */
-export const RIG_MASS: Record<Species, number> = { Lion: 188, "Saltwater crocodile": 408, "African bush elephant": 6000 };
-const REDUCED_HOLD_MS = 1100;
 const SIDES: Side[] = ["red", "blue"];
 const FALLBACK_SIZE = { width: 358, height: 340 };
 const DASHES = 16, DUST = 48, STARS = 3;
@@ -111,21 +108,16 @@ const Effects = memo(function Effects() {
   );
 });
 
-export type RigStageHandle = { seek: (ms: number) => void };
+/** The animal to draw and its live mass, which sets its size on stage. */
+export type StageFighter = { name: Species; mass_kg: number };
 
-export function RigStage({ red, blue, segments, seed, playing, reducedMotion, speed = 1, onDone, onProgress, seekRef }: {
-  red: Species; blue: Species; segments: readonly SegmentSpec[]; seed: number; playing: boolean; reducedMotion: boolean;
-  speed?: number; onDone?: () => void; onProgress?: (ms: number, total: number) => void; seekRef?: React.RefObject<RigStageHandle | null>;
+export function RigStage({ red, blue, segments, seed, playhead, reducedMotion }: {
+  red: StageFighter; blue: StageFighter; segments: readonly SegmentSpec[]; seed: number; playhead: Playhead; reducedMotion: boolean;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const svg = useRef<SVGSVGElement>(null);
   const [size, setSize] = useState(FALLBACK_SIZE);
-  const [beat, setBeat] = useState(0);
-  const time = useRef(0);
-  const [restart, setRestart] = useState(0);
-  const halt = useRef<() => void>(() => {});
-  const callbacks = useRef({ onDone, onProgress });
-  callbacks.current = { onDone, onProgress };
+  const [beat, setBeat] = useState(() => playhead.read().beat);
 
   useLayoutEffect(() => {
     const el = box.current!;
@@ -141,84 +133,28 @@ export function RigStage({ red, blue, segments, seed, playing, reducedMotion, sp
   }, []);
 
   const scene = useMemo(
-    () => layoutScene(size, { species: red, mass: RIG_MASS[red] }, { species: blue, mass: RIG_MASS[blue] }),
-    [size, red, blue],
+    () => layoutScene(size, { species: red.name, mass: red.mass_kg }, { species: blue.name, mass: blue.mass_kg }),
+    [size, red.name, red.mass_kg, blue.name, blue.mass_kg],
   );
-  const timeline: Timeline = useMemo(() => buildTimeline(scene, [...segments], seed), [scene, segments, seed]);
+  const timeline = useMemo(() => buildTimeline(scene, [...segments], seed), [scene, segments, seed]);
 
-  const show = useCallback((ms: number) => {
-    time.current = ms;
-    paint(svg.current!, timeline.scene, frameAt(timeline, ms));
-    let k = 0;
-    timeline.segments.forEach((s, i) => { if (s.start <= ms) k = i; });
-    setBeat(k);
-    callbacks.current.onProgress?.(ms, timeline.total);
-  }, [timeline]);
-
-  // A new bout starts from the top.
   useLayoutEffect(() => {
-    time.current = 0;
-    setBeat(0);
-    if (reducedMotion) paint(svg.current!, timeline.scene, reducedFrame(timeline, 0));
-    else show(0);
-  }, [timeline, reducedMotion, show]);
+    const show = ({ ms, beat }: Snapshot) => {
+      paint(svg.current!, timeline.scene, reducedMotion ? heldFrame(timeline, ms) : frameAt(timeline, ms));
+      setBeat(beat);
+    };
+    show(playhead.read());
+    return playhead.subscribe(show);
+  }, [timeline, reducedMotion, playhead]);
 
-  useEffect(() => {
-    if (!playing) return;
-    if (reducedMotion) {
-      // Held stills, one per beat. Nothing moves between them.
-      let k = 0;
-      const step = () => {
-        paint(svg.current!, timeline.scene, reducedFrame(timeline, k));
-        setBeat(k);
-      };
-      step();
-      if (timeline.segments.length === 1) return;
-      const timer = window.setInterval(() => {
-        if (k >= timeline.segments.length - 1) {
-          window.clearInterval(timer);
-          callbacks.current.onDone?.();
-          return;
-        }
-        k++;
-        step();
-      }, REDUCED_HOLD_MS);
-      return () => window.clearInterval(timer);
-    }
-    if (time.current >= timeline.total) time.current = 0;
-    const from = time.current;
-    // Cleanup retires the callbacks before stopping, so a late tick can't repaint or touch a detached stage.
-    let live = true;
-    const controls = animateValue({
-      keyframes: [from, timeline.total],
-      duration: timeline.total - from,
-      ease: "linear",
-      onUpdate: (ms) => { if (live) show(ms); },
-      onComplete: () => { if (live) callbacks.current.onDone?.(); },
-    });
-    controls.speed = speed;
-    halt.current = () => { live = false; controls.stop(); };
-    return () => halt.current();
-  }, [timeline, playing, reducedMotion, show, speed, restart]);
-
-  useImperativeHandle(seekRef, () => ({
-    seek: (ms) => {
-      if (reducedMotion) return;
-      halt.current();
-      show(ms);
-      setRestart((n) => n + 1);
-    },
-  }), [reducedMotion, show]);
-
-  const segment = timeline.segments[Math.min(beat, timeline.segments.length - 1)]!;
-  const actor = scene[segment.actor].species;
-  const label = segment.action === "knockdown"
+  const segment = timeline.segments[Math.min(beat, timeline.segments.length - 1)];
+  const label = !segment ? null : segment.action === "knockdown"
     ? `${scene[segment.actor === "red" ? "blue" : "red"].species.toUpperCase()} GOES DOWN`
-    : actionLine({ animal: actor, action: segment.action, text: "", facts_used: [] });
+    : actionLine({ animal: scene[segment.actor].species, action: segment.action, text: "", facts_used: [] });
 
   return (
-    <div ref={box} className="rl-stage" data-testid="rig-stage" data-motion={reducedMotion ? "reduced" : "full"} data-action={segment.action}>
-      <svg ref={svg} viewBox={`0 0 ${size.width} ${size.height}`} width="100%" height="100%" role="img" aria-label={`${red} against ${blue}`}>
+    <div ref={box} className="rl-stage" data-testid="rig-stage" data-motion={reducedMotion ? "reduced" : "full"} data-action={segment?.action}>
+      <svg ref={svg} viewBox={`0 0 ${size.width} ${size.height}`} width="100%" height="100%" role="img" aria-label={`${red.name} against ${blue.name}`}>
         <g data-testid="rig-scene">
           <ArenaBackdrop width={size.width} height={size.height} groundY={scene.groundY} />
           <Fighters scene={scene} />
@@ -226,7 +162,7 @@ export function RigStage({ red, blue, segments, seed, playing, reducedMotion, sp
         </g>
       </svg>
       {/* Outside the shaking layer: interface never moves. */}
-      <div className="rl-banner" data-testid="rig-banner">{label}</div>
+      {label && <div className="rl-banner" data-testid="rig-banner">{label}</div>}
     </div>
   );
 }

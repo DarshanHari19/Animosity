@@ -1,23 +1,30 @@
-// Real framer-motion on purpose: the mocked tests missed both lifecycle crashes.
+// Real framer-motion on purpose: mocked tests missed both lifecycle crashes.
 import { act, render, screen } from "@testing-library/react";
-import { createRef } from "react";
 import { describe, expect, it, vi } from "vitest";
-import { RigStage, type RigStageHandle } from "./rig-stage";
+import { totalMs } from "./clock";
+import { createPlayhead } from "./playhead";
+import { RigStage } from "./rig-stage";
 import { SPECIES } from "./rigs";
 import { soloSegments } from "./timeline";
+import type { Species } from "./types";
 
+const fighter = (name: Species) => ({ name, mass_kg: 200 });
 const segments = soloSegments("bite", "red");
-const base = { red: "Lion", blue: "Saltwater crocodile", segments, seed: 3, reducedMotion: false } as const;
 const sleep = (ms: number) => act(() => new Promise<void>((r) => setTimeout(r, ms)));
 const rigOf = (side: string) => screen.getByTestId("rig-stage").querySelector(`[data-side="${side}"] [data-rig]`)!.getAttribute("data-rig");
 
 describe("switching species", () => {
   it("survives every transition on either side and draws the new rig", () => {
-    const { rerender } = render(<RigStage {...base} playing={false} />);
+    const head = createPlayhead(1);
+    const stage = (red: Species, blue: Species) =>
+      <RigStage red={fighter(red)} blue={fighter(blue)} segments={segments} seed={3} playhead={head} reducedMotion={false} />;
+    const { rerender } = render(stage("Lion", "Lion"));
     for (const from of SPECIES) for (const to of SPECIES) {
       for (const side of ["red", "blue"] as const) {
-        rerender(<RigStage {...base} playing={false} {...{ [side]: from }} />);
-        rerender(<RigStage {...base} playing={false} {...{ [side]: to }} />);
+        const pair = (s: Species) => (side === "red" ? stage(s, "Lion") : stage("Lion", s));
+        rerender(pair(from));
+        rerender(pair(to));
+        act(() => head.seek(800));
         expect(rigOf(side), `${side} ${from} -> ${to}`).toBe(to);
       }
     }
@@ -25,30 +32,35 @@ describe("switching species", () => {
 });
 
 describe("playback cleanup", () => {
-  it("keeps a scrub made while playing", async () => {
-    const seek = createRef<RigStageHandle>();
-    const seen: number[] = [];
-    const props = { ...base, seekRef: seek, onProgress: (ms: number) => seen.push(ms) };
-    const { rerender } = render(<RigStage {...props} playing />);
+  const stage = (head: ReturnType<typeof createPlayhead>) =>
+    <RigStage red={fighter("Lion")} blue={fighter("Saltwater crocodile")} segments={segments} seed={3} playhead={head} reducedMotion={false} />;
+  const drawn = () => screen.getByTestId("rig-scene").innerHTML;
+
+  it("shows a scrub made while playing, and pausing holds it", async () => {
+    const head = createPlayhead(1);
+    render(stage(head));
+    act(() => head.play());
     await sleep(80);
-    act(() => seek.current!.seek(800));
-    rerender(<RigStage {...props} playing={false} />);
+    act(() => { head.seek(800); head.pause(); });
+    const held = drawn();
     await sleep(80);
-    expect(seen.at(-1)).toBe(800);
+    expect(head.read().ms).toBe(800);
+    expect(drawn()).toBe(held);
   });
 
   it("does not touch a detached stage when unmounted mid-playback", async () => {
     const errors = vi.fn();
     window.addEventListener("error", errors);
-    const progress = vi.fn();
-    const { unmount } = render(<RigStage {...base} playing onProgress={progress} />);
+    const head = createPlayhead(1);
+    const { unmount } = render(stage(head));
+    act(() => head.play());
     await sleep(80);
-    expect(progress.mock.calls.length).toBeGreaterThan(1);
     unmount();
-    const after = progress.mock.calls.length;
     await sleep(80);
     window.removeEventListener("error", errors);
-    expect(progress.mock.calls.length).toBe(after);
+    expect(head.read().ms).toBeGreaterThan(100);
+    expect(head.read().ms).toBeLessThan(totalMs(1));
     expect(errors).not.toHaveBeenCalled();
+    head.pause();
   });
 });
