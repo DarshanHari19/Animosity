@@ -98,12 +98,6 @@ export type Frame = { fighters: Record<Side, Fighter>; fx: Fx };
 const other = (s: Side): Side => (s === "red" ? "blue" : "red");
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
-/** Animation time under a hit-stop: it holds at the contact time, then resumes. */
-export function animTime(wall: number, contact: number, hitStop: number): number {
-  if (wall <= contact) return wall;
-  return wall <= contact + hitStop ? contact : wall - hitStop;
-}
-
 /** The fighter a track describes at a time within the beat, kept inside its own back wall. */
 function fighterAt(scene: Scene, side: Side, track: Track, wall: number): Fighter {
   const placement = scene[side];
