@@ -1,3 +1,5 @@
+/** @jsxRuntime automatic */
+/** @jsxImportSource react */
 /**
  * The SVG for one rig. Each layer is drawn twice: once as a thick ink silhouette, then filled, so a
  * layer has one clean outline and no seams where its joints overlap.

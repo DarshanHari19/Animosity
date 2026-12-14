@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { createElement } from "react";
+import { createElement, type ComponentType } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import satori from "satori";
 import { initWasm, Resvg } from "@resvg/resvg-wasm";
@@ -15,14 +15,19 @@ import type { Env } from "./src/lib/arena";
  */
 const require = createRequire(import.meta.url);
 
-const figureCache = new Map<string, string>();
+/** Anything that draws one animal in the 240 x 140 frame. Posters ship with the app's own drawing. */
+export type PosterFigure = ComponentType<{ animal: PosterAnimal; facing: "left" | "right" }>;
+
+const figureCaches = new WeakMap<PosterFigure, Map<string, string>>();
 
 /** The app's own drawing as a standalone SVG data URI (the app's CSS and sizing styles do not apply inside an image). */
-export function figureDataUri(animal: PosterAnimal, facing: "left" | "right"): string {
+export function figureDataUri(animal: PosterAnimal, facing: "left" | "right", figure: PosterFigure = AnimalFigure): string {
+  let figureCache = figureCaches.get(figure);
+  if (!figureCache) figureCaches.set(figure, (figureCache = new Map()));
   const key = `${animal.name}|${facing}`;
   let uri = figureCache.get(key);
   if (uri === undefined) {
-    const markup = renderToStaticMarkup(createElement(AnimalFigure, { animal, facing }))
+    const markup = renderToStaticMarkup(createElement(figure, { animal, facing }))
       .replace(/ style="[^"]*"/, "")
       .replace("<svg ", '<svg xmlns="http://www.w3.org/2000/svg" width="240" height="140" ');
     uri = `data:image/svg+xml;base64,${Buffer.from(markup).toString("base64")}`;
@@ -49,14 +54,14 @@ export type PosterRenderer = {
   png(copy: PosterCopy, pair: { red: PosterAnimal; blue: PosterAnimal; environment: Env }): Promise<Uint8Array>;
 };
 
-export async function createPosterRenderer(): Promise<PosterRenderer> {
+export async function createPosterRenderer({ figure }: { figure?: PosterFigure } = {}): Promise<PosterRenderer> {
   await ensureWasm();
   const loaded = fonts();
   return {
     async png(copy, { red, blue, environment }) {
       const tree = posterTree(copy, {
         red, blue, environment,
-        figures: { red: figureDataUri(red, "right"), blue: figureDataUri(blue, "left") },
+        figures: { red: figureDataUri(red, "right", figure), blue: figureDataUri(blue, "left", figure) },
       });
       const svg = await satori(tree as unknown as Parameters<typeof satori>[0], { width: POSTER_WIDTH, height: POSTER_HEIGHT, fonts: loaded });
       // resvg-wasm memory lives outside the JS heap: free the instance and its image explicitly.
