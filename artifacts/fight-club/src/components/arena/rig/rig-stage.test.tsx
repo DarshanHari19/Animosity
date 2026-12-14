@@ -130,4 +130,36 @@ describe("RigStage", () => {
     act(() => playhead.seek(BEAT_MS + 100));
     expect(shown("blue")).toBe(1);
   });
+
+  describe("per-tick cost", () => {
+    it("writes nothing to the drawing when the moment hasn't changed", () => {
+      const { playhead } = mount();
+      act(() => playhead.seek(500));
+      const writes = vi.spyOn(Element.prototype, "setAttribute");
+      act(() => playhead.seek(500));
+      expect(writes.mock.calls).toEqual([]);
+      writes.mockRestore();
+    });
+
+    it("moves joints with few writes and never searches the drawing again", () => {
+      const { clock, playhead } = mount();
+      act(() => playhead.play());
+      advance(clock, 300);
+      const writes = vi.spyOn(Element.prototype, "setAttribute");
+      const searches = [vi.spyOn(Element.prototype, "querySelector"), vi.spyOn(Element.prototype, "querySelectorAll")];
+      let most = 0, moved = 0;
+      for (let tick = 0; tick < 100; tick++) {
+        writes.mockClear();
+        advance(clock, 16);
+        const transforms = writes.mock.calls.filter(([name]) => name === "transform").length;
+        most = Math.max(most, transforms);
+        moved += transforms;
+      }
+      // One group per joint per pass, give or take the fill runs: not one per painted shape (which was ~190).
+      expect(most).toBeLessThan(110);
+      expect(moved).toBeGreaterThan(0);
+      for (const search of searches) expect(search).not.toHaveBeenCalled();
+      vi.restoreAllMocks();
+    });
+  });
 });

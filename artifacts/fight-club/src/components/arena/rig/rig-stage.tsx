@@ -9,7 +9,7 @@ import { ArenaBackdrop } from "./arena-backdrop";
 import { marksAt, type Bout } from "./bout";
 import type { Playhead, Snapshot } from "./playhead";
 import { apply } from "./pose";
-import { matrixAttr, paintRig, pointsAttr, RigArt } from "./rig-art";
+import { matrixAttr, paintRig, pointsAttr, RigArt, show, write } from "./rig-art";
 import { RIGS } from "./rigs";
 import { fighterMatrices, layoutScene, toStage, type Fighter, type Scene } from "./scene";
 import { buildTimeline, frameAt, heldFrame, type Frame, type Segment } from "./timeline";
@@ -22,21 +22,45 @@ const DASHES = 16, DUST = 48, STARS = 3;
 
 const points = (p: [number, number][]) => pointsAttr(p);
 
-function paintFighter(node: Element, scene: Scene, side: Side, fighter: Fighter) {
+/** The elements a tick writes to, found once per drawing. */
+type Nodes = {
+  scene: Element;
+  figure: Record<Side, Element>;
+  shadow: Record<Side, Element>;
+  marks: Record<Side, Element[]>;
+  burst: Element; core: Element; accent: Element;
+  dash: Element[]; dust: Element[]; star: Element[];
+};
+
+function collectNodes(svg: Element): Nodes {
+  const one = (selector: string) => svg.querySelector(selector)!;
+  const all = (selector: string) => [...svg.querySelectorAll(selector)];
+  const sides = <T,>(of: (side: Side) => T) => ({ red: of("red"), blue: of("blue") });
+  return {
+    scene: one('[data-testid="rig-scene"]'),
+    figure: sides((side) => one(`[data-side="${side}"]`)),
+    shadow: sides((side) => one(`[data-shadow="${side}"]`)),
+    marks: sides((side) => all(`[data-side="${side}"] [data-mark]`)),
+    burst: one('[data-fx="burst"]'), core: one('[data-fx="burst-core"]'), accent: one('[data-fx="accent"]'),
+    dash: all('[data-fx="dash"]'), dust: all('[data-fx="dust"]'), star: all('[data-fx="star"]'),
+  };
+}
+
+function paintFighter(nodes: Nodes, scene: Scene, side: Side, fighter: Fighter) {
   const p = scene[side];
   const rig = RIGS[p.species];
   const m = fighterMatrices(scene, side, fighter);
   const [x, y] = toStage(p, [0, 0], fighter.dx);
-  const fig = node.querySelector(`[data-side="${side}"]`)!;
-  fig.setAttribute("transform", matrixAttr([p.dir * p.scale, 0, 0, p.scale, x, y]));
+  const fig = nodes.figure[side];
+  write(fig, "transform", matrixAttr([p.dir * p.scale, 0, 0, p.scale, x, y]));
   paintRig(fig, rig, m, fighter.pose.eyes);
   // The contact shadow follows the body and shrinks as it leaves the ground.
   const [cx] = toStage(p, apply(m.body!, rig.joints[0]!.pivot), fighter.dx);
   const air = Math.max(0, 1 - fighter.pose.root.lift / 90);
-  const shadow = node.querySelector(`[data-shadow="${side}"]`)!;
-  shadow.setAttribute("cx", cx.toFixed(1));
-  shadow.setAttribute("rx", (p.extent[0] * p.scale * 0.42 * (0.55 + 0.45 * air)).toFixed(1));
-  shadow.setAttribute("opacity", (0.42 * air).toFixed(2));
+  const shadow = nodes.shadow[side];
+  write(shadow, "cx", cx.toFixed(1));
+  write(shadow, "rx", (p.extent[0] * p.scale * 0.42 * (0.55 + 0.45 * air)).toFixed(1));
+  write(shadow, "opacity", (0.42 * air).toFixed(2));
 }
 
 const star = (x: number, y: number, r: number): [number, number][] => Array.from({ length: 10 }, (_, i) => {
@@ -45,44 +69,41 @@ const star = (x: number, y: number, r: number): [number, number][] => Array.from
   return [x + Math.cos(a) * reach, y + Math.sin(a) * reach];
 });
 
-function paint(node: Element, scene: Scene, frame: Frame) {
-  for (const side of SIDES) paintFighter(node, scene, side, frame.fighters[side]);
+function paint(nodes: Nodes, scene: Scene, frame: Frame) {
+  for (const side of SIDES) paintFighter(nodes, scene, side, frame.fighters[side]);
   const { fx } = frame;
-  const all = (name: string) => node.querySelectorAll(`[data-fx="${name}"]`);
-  const one = (name: string) => node.querySelector(`[data-fx="${name}"]`)!;
 
-  node.querySelector('[data-testid="rig-scene"]')!.setAttribute("transform",
-    `translate(${Math.round(fx.shake.x * 100) / 100} ${Math.round(fx.shake.y * 100) / 100})`);
+  write(nodes.scene, "transform", `translate(${Math.round(fx.shake.x * 100) / 100} ${Math.round(fx.shake.y * 100) / 100})`);
 
   const fade = fx.burst ? Math.min(1, (260 - fx.burst.age) / 110) : 0;
-  for (const [name, pts] of [["burst", fx.burst?.points], ["burst-core", fx.burst?.inner]] as const) {
-    one(name).setAttribute("points", pts ? points(pts) : "");
-    one(name).setAttribute("opacity", fade.toFixed(2));
+  for (const [el, pts] of [[nodes.burst, fx.burst?.points], [nodes.core, fx.burst?.inner]] as const) {
+    write(el, "points", pts ? points(pts) : "");
+    write(el, "opacity", fade.toFixed(2));
   }
   // The single accent: a cream slash along the striking edge.
   const a = fx.accent;
-  one("accent").setAttribute("points", a ? points([
+  write(nodes.accent, "points", a ? points([
     [a.x - a.dir * a.r * 0.5, a.y - a.r * 1.35], [a.x + a.dir * a.r * 0.18, a.y - a.r * 0.1],
     [a.x + a.dir * a.r * 0.45, a.y + a.r * 1.2], [a.x - a.dir * a.r * 0.14, a.y + a.r * 0.08],
   ]) : "");
 
-  all("dash").forEach((el, i) => {
+  nodes.dash.forEach((el, i) => {
     const d = fx.dashes[i];
     // A tapered wedge: thick at the mover, a point at the tail.
-    el.setAttribute("points", d ? points([[d.x1, d.y1 - d.width / 2], [d.x1, d.y1 + d.width / 2], [d.x2, d.y2]]) : "");
-    el.setAttribute("opacity", d ? d.opacity.toFixed(2) : "0");
+    write(el, "points", d ? points([[d.x1, d.y1 - d.width / 2], [d.x1, d.y1 + d.width / 2], [d.x2, d.y2]]) : "");
+    write(el, "opacity", d ? d.opacity.toFixed(2) : "0");
   });
-  all("dust").forEach((el, i) => {
+  nodes.dust.forEach((el, i) => {
     const d = fx.dust[i];
-    el.setAttribute("points", d ? points(Array.from({ length: 6 }, (_, k) => {
+    write(el, "points", d ? points(Array.from({ length: 6 }, (_, k) => {
       const t = (k * Math.PI) / 3 + i;
       return [d.x + Math.cos(t) * d.r, d.y + Math.sin(t) * d.r * 0.8] as [number, number];
     })) : "");
-    el.setAttribute("opacity", d ? d.opacity.toFixed(2) : "0");
+    write(el, "opacity", d ? d.opacity.toFixed(2) : "0");
   });
-  all("star").forEach((el, i) => {
+  nodes.star.forEach((el, i) => {
     const s = fx.stars[i];
-    el.setAttribute("points", s ? points(star(s.x, s.y, s.r)) : "");
+    write(el, "points", s ? points(star(s.x, s.y, s.r)) : "");
   });
 }
 
@@ -134,14 +155,10 @@ const Effects = memo(function Effects({ wet }: { wet: boolean }) {
 export type StageFighter = { name: Species; mass_kg: number };
 
 /** Shows the first n slots of each kind of mark, n being how many of that kind the figure has taken. */
-function paintMarks(node: Element, side: Side, marks: HitMark[]) {
+function paintMarks(drawn: Element[], marks: HitMark[]) {
   const counts = { scratch: 0, scuff: 0 };
   for (const mark of marks) counts[mark.kind]++;
-  node.querySelectorAll(`[data-side="${side}"] [data-mark]`).forEach((el) => {
-    const shown = Number(el.getAttribute("data-slot")) < counts[el.getAttribute("data-mark") as HitMark["kind"]];
-    if (shown) el.removeAttribute("display");
-    else el.setAttribute("display", "none");
-  });
+  for (const el of drawn) show(el, Number(el.getAttribute("data-slot")) < counts[el.getAttribute("data-mark") as HitMark["kind"]]);
 }
 
 /** The line across the top of the stage. */
@@ -183,14 +200,15 @@ export function RigStage({ red, blue, bout, playhead, reducedMotion }: {
   const timeline = useMemo(() => buildTimeline(scene, bout.segments, 1), [scene, bout]);
 
   useLayoutEffect(() => {
-    const show = ({ ms, beat, marksThrough }: Snapshot) => {
-      paint(svg.current!, timeline.scene, reducedMotion ? heldFrame(timeline, ms) : frameAt(timeline, ms));
+    const nodes = collectNodes(svg.current!);
+    const draw = ({ ms, beat, marksThrough }: Snapshot) => {
+      paint(nodes, timeline.scene, reducedMotion ? heldFrame(timeline, ms) : frameAt(timeline, ms));
       const marks = marksAt(bout, marksThrough);
-      for (const side of SIDES) paintMarks(svg.current!, side, marks[side]);
+      for (const side of SIDES) paintMarks(nodes.marks[side], marks[side]);
       setBeat(beat);
     };
-    show(playhead.read());
-    return playhead.subscribe(show);
+    draw(playhead.read());
+    return playhead.subscribe(draw);
   }, [timeline, bout, reducedMotion, playhead]);
 
   const segment = timeline.segments[Math.min(beat, timeline.segments.length - 1)];

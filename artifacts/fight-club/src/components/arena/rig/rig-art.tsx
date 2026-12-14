@@ -4,7 +4,7 @@
  * The SVG for one rig. Each layer is drawn twice: once as a thick ink silhouette, then filled, so a
  * layer has one clean outline and no seams where its joints overlap.
  */
-import { memo } from "react";
+import { memo, type ReactNode } from "react";
 import { jointMatrices, neutralPose, shapePoints, type Matrices } from "./pose";
 import type { Eyes, Layer, MarkKind, Pose, Rig, Shape, Vec } from "./types";
 
@@ -54,6 +54,30 @@ function Marks({ rig, matrices }: { rig: Rig; matrices: Matrices }) {
   }));
 }
 
+type Group = { joint: string | null; key: string; els: ReactNode[] };
+
+/**
+ * One pass of one layer, in groups that each take a single transform. The silhouette is all one ink, so
+ * its shapes gather by joint in any order; fills only merge with their neighbours, to keep their stacking.
+ */
+function groupsFor(rig: Rig, layer: Layer, outline: boolean, matrices: Matrices, eyes: Eyes): Group[] {
+  const groups: Group[] = [];
+  rig.parts.forEach((part, pi) => {
+    if (part.layer !== layer) return;
+    part.shapes.forEach((shape, si) => {
+      if (outline && shape.detail) return;
+      const key = `${pi}.${si}`;
+      const el = <ShapeEl key={key} rig={rig} joint={part.joint} shape={shape} matrices={matrices} eyes={eyes} outline={outline} id={key} />;
+      // Stretched skin carries its own coordinates, outside any joint.
+      if (shape.bind) { groups.push({ joint: null, key, els: [el] }); return; }
+      const home = outline ? groups.find((g) => g.joint === part.joint) : groups[groups.length - 1];
+      if (home && home.joint === part.joint) home.els.push(el);
+      else groups.push({ joint: part.joint, key, els: [el] });
+    });
+  });
+  return groups;
+}
+
 export const RigArt = memo(function RigArt({ rig, pose, marks = false }: { rig: Rig; pose?: Pose; marks?: boolean }) {
   const p = pose ?? neutralPose();
   const m = jointMatrices(rig, p);
@@ -63,13 +87,9 @@ export const RigArt = memo(function RigArt({ rig, pose, marks = false }: { rig: 
         <g key={layer} data-layer={layer}>
           {[true, false].map((outline) => (
             <g key={String(outline)} data-pass={outline ? "outline" : "fill"}>
-              {rig.parts.map((part, pi) => part.layer !== layer ? null : part.shapes.map((shape, si) => {
-                if (outline && shape.detail) return null;
-                const el = <ShapeEl rig={rig} joint={part.joint} shape={shape} matrices={m} eyes={p.eyes} outline={outline} id={`${pi}.${si}`} />;
-                return shape.bind
-                  ? <g key={`${pi}.${si}`}>{el}</g>
-                  : <g key={`${pi}.${si}`} data-joint={part.joint} transform={matrixAttr(m[part.joint]!)}>{el}</g>;
-              }))}
+              {groupsFor(rig, layer, outline, m, p.eyes).map(({ joint, key, els }) => joint === null
+                ? <g key={key}>{els}</g>
+                : <g key={key} data-joint={joint} transform={matrixAttr(m[joint]!)}>{els}</g>)}
             </g>
           ))}
         </g>
@@ -100,15 +120,24 @@ function collect(node: Element, rig: Rig): Targets {
   };
 }
 
+/** Sets an attribute only when it differs: an unmoved part costs the browser nothing. */
+export function write(el: Element, name: string, value: string) {
+  if (el.getAttribute(name) !== value) el.setAttribute(name, value);
+}
+
+/** Shows or hides a drawn element, again without touching what is already right. */
+export function show(el: Element, visible: boolean) {
+  if (!visible) write(el, "display", "none");
+  else if (el.hasAttribute("display")) el.removeAttribute("display");
+}
+
 /** Writes a pose straight to the DOM: the per-frame path, with no React render. */
 export function paintRig(node: Element, rig: Rig, m: Matrices, eyes: Eyes) {
   let found = targets.get(node);
   // A node reused for another animal holds the old animal's elements and joint names.
   if (!found || found.rig !== rig) targets.set(node, (found = collect(node, rig)));
-  for (const [el, joint] of found.joints) el.setAttribute("transform", matrixAttr(m[joint]!));
-  for (const [el, state] of found.eyes) {
-    if (state === eyes) el.removeAttribute("display");
-    else el.setAttribute("display", "none");
-  }
-  for (const [el, { joint, shape }] of found.skins) el.setAttribute("points", pointsAttr(shapePoints(shape, joint, m)));
+  const attrs: Record<string, string> = {};
+  for (const [el, joint] of found.joints) write(el, "transform", (attrs[joint] ??= matrixAttr(m[joint]!)));
+  for (const [el, state] of found.eyes) show(el, state === eyes);
+  for (const [el, { joint, shape }] of found.skins) write(el, "points", pointsAttr(shapePoints(shape, joint, m)));
 }
