@@ -39,3 +39,7 @@
 .rl-sheet figure, .rl-compare figure { background: linear-gradient(#2e201a 0 62%, #bc8f55 62%); border-radius: 8px; padding: 6px 4px 4px; }
 .rl-sheet figcaption, .rl-compare figcaption { color: #1b0f08; font-weight: 700; }
 .rl-compare { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px; }
+.rl-note { margin: 0; color: #b9a88f; font-size: 13px; }
+.rl-story p { margin: 6px 0 0; color: #f1e6d3; font-size: 17px; line-height: 1.45; }
+.rl-meta { display: flex; gap: 12px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.1em; color: #b9a88f; }
+.rl-story .rl-verdict { color: #e0b66c; font-weight: 700; }

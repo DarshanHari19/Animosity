@@ -3,9 +3,9 @@
  * verdict and never changes it: a knockdown happens only on an eligible finish.
  */
 import type { Beat } from "@workspace/api-client-react";
-import type { Env, Mode } from "@/lib/arena";
+import { TERRAINS, type Env, type Mode } from "@/lib/arena";
 import { hitMarksAt, type HitMark } from "@/lib/hit-marks";
-import type { Move, SegmentSpec, Side } from "./types";
+import type { Move, SegmentSpec, Side, Terrain } from "./types";
 
 export type BoutInput = {
   beats: readonly Beat[];
@@ -16,7 +16,7 @@ export type BoutInput = {
   blue: string;
 };
 
-export type Bout = { segments: readonly SegmentSpec[]; beats: readonly Beat[]; names: { red: string; blue: string } };
+export type Bout = { segments: readonly SegmentSpec[]; beats: readonly Beat[]; names: { red: string; blue: string }; terrain: Terrain };
 
 /** FNV-1a: stable across sessions, so the same bout always throws the same sparks. */
 function hash(text: string): number {
@@ -39,7 +39,7 @@ export function buildBout({ beats, outcome, mode, environment, red, blue }: Bout
     if (!won) return { action: "breakoff", actor: null, seed };
     return { action: mode === "forced_fight" ? "finish" : "drive_off", actor, seed };
   });
-  return { segments, beats, names: { red, blue } };
+  return { segments, beats, names: { red, blue }, terrain: TERRAINS[environment].floor };
 }
 
 /** The hit marks showing once beat `through` has landed: exactly the live bout's rule. */
@@ -48,5 +48,5 @@ export function marksAt(bout: Bout, through: number): { red: HitMark[]; blue: Hi
 }
 
 /** One move on its own, for the lab's buttons and for tests. */
-export const soloBout = (action: Move, actor: Side | null): Bout =>
-  ({ segments: [{ action, actor }], beats: [], names: { red: "red", blue: "blue" } });
+export const soloBout = (action: Move, actor: Side | null, terrain: Terrain = "sand"): Bout =>
+  ({ segments: [{ action, actor }], beats: [], names: { red: "red", blue: "blue" }, terrain });

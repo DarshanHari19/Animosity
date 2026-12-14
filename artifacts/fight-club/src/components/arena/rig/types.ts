@@ -1,7 +1,9 @@
 /** Rigged arcade figures: shared types. Presentation only; nothing here reads or changes a verdict. */
 
-export type Species = "Lion" | "Saltwater crocodile" | "African bush elephant";
-export type Family = "feline" | "reptile" | "heavy";
+export type Species = "Lion" | "Saltwater crocodile" | "African bush elephant" | "Orca";
+/** The arena floor, as named by TERRAINS. */
+export type Terrain = "sand" | "shallows" | "ocean";
+export type Family = "feline" | "reptile" | "heavy" | "swimmer";
 export type Side = "red" | "blue";
 export type Vec = [number, number];
 
@@ -44,12 +46,19 @@ export type Rig = {
   parts: Part[];
   palette: Record<Color, string>;
   /** Named points bound to joints: weapons, target regions and hit-mark slots. */
+  /** Parts that bend rather than bear weight, parents first. `bend` is the turn that raises the part. */
+  limp: { joint: string; bend: 1 | -1; without?: string }[];
   anchors: Record<string, Anchor>;
   contacts: Record<Attack, Contact>;
   /** Where the kth hit mark of a kind sits. */
   marks: Record<MarkKind, string[]>;
-  /** The feet that raise dust. */
+  /** The feet or fins that raise dust on sand and splashes in water. */
   feet: { front: Anchor[]; hind: Anchor[] };
+  /**
+   * Afloat, the `swim` anchor rides `draft` art units under the surface. A swimmer floats in the shallows
+   * too; anything else wades there and floats only in deep water.
+   */
+  float: { draft: number; swimmer: boolean };
 };
 
 export type Ease = "linear" | "in" | "out" | "inOut" | "snap";

@@ -89,7 +89,7 @@ const FELINE: Record<ActionName, Clip> = {
   knockdown: clip("knockdown", 1400, 720, "ground", 1400, [
     { t: 0 },
     { t: 120, ease: "out", root: { shift: -10, rot: -10 }, j: { ...legs([-28, 32], [8], [-20, 20]), neck: -20, head: -18, jaw: 26, tail1: 22 } },
-    { t: 420, ease: "out", root: { shift: -24, lift: 34, rot: -96 }, j: { ...legs([-62, 42], [-42, 42], [-42, 32], [-30, 32]), neck: -10, head: -6, jaw: 30, tail1: 30, tail2: 16 }, eyes: "dazed" },
+    { t: 420, ease: "out", root: { shift: -24, lift: 20, rot: -96, sx: 0.8 }, j: { ...legs([-62, 42], [-42, 42], [-42, 32], [-30, 32]), neck: -10, head: -6, jaw: 30, tail1: 30, tail2: 16 }, eyes: "dazed" },
     { t: 720, ease: "in", root: { shift: -34, rot: -180 }, j: { ...legs([-36, 52], [-32, 48], [12, 32], [16, 22]), neck: 4, head: 8, jaw: 18, tail1: -14, tail2: -10 }, eyes: "dazed" },
     { t: 880, ease: "out", root: { shift: -37, lift: 8, rot: -180 }, j: { ...legs([-48, 40], [-20, 36], [2, 22], [24, 14]), neck: -4, jaw: 24, tail1: -4 }, eyes: "dazed" },
     { t: 1040, ease: "in", root: { shift: -38, rot: -180 }, j: { ...legs([-26, 58], [-38, 52], [18, 30], [10, 26]), neck: 8, head: 10, jaw: 22, tail1: -16, tail2: -10 }, eyes: "dazed" },
@@ -295,8 +295,8 @@ const HEAVY: Record<ActionName, Clip> = {
   ]),
   finish: clip("finish", 2000, 950, "hit", 1200, [
     { t: 0 },
-    { t: 420, root: { rot: -20 }, j: { ...legs([-50, 74], [8, -8], [-30, 52], [4]), neck: -14, head: -12, jaw: 22, tail1: 34, tail2: 16 } },
-    { t: 660, root: { advance: 0.36, lift: 4, rot: -25 }, j: { ...legs([-64, 80], [12, -12], [-44, 62], [8]), neck: -16, head: -14, jaw: 24, tail1: 40 } },
+    { t: 420, root: { rot: -11 }, j: { ...legs([-50, 74], [8, -8], [-30, 52], [4]), neck: -14, head: -12, jaw: 22, tail1: 34, tail2: 16 } },
+    { t: 660, root: { advance: 0.36, lift: 2, rot: -14 }, j: { ...legs([-64, 80], [12, -12], [-44, 62], [8]), neck: -16, head: -14, jaw: 24, tail1: 40 } },
     { t: 950, ease: "in", root: { advance: 1, rot: 6, sx: 1.03, sy: 0.95 }, j: { ...legs([-14, 4], [14], [-6], [8]), neck: 8, head: 6, jaw: 10, tail1: 10 } },
     { t: 1200, root: { advance: 1 }, j: { ...legs([-12, 2], [10]), neck: 4, head: 2 } },
     { t: 1600, root: { advance: 0.55, lift: 3 }, j: { ...legs([14], [-12, 18], [-12, 18], [10]) } },
@@ -347,7 +347,118 @@ const HEAVY: Record<ActionName, Clip> = {
   ]),
 };
 
-const FAMILY: Record<Family, Record<ActionName, Clip>> = { feline: FELINE, reptile: REPTILE, heavy: HEAVY };
+/**
+ * The orca's family: no legs, so everything is the tail beating, the fins and the body's pitch.
+ * A negative lift dives; a positive one breaches.
+ */
+function wave(amp: number, phase: number): Record<string, number> {
+  return { tail1: amp * Math.sin(phase), tail2: amp * 1.3 * Math.sin(phase - 1), tail3: amp * 1.5 * Math.sin(phase - 2), fin: amp * 0.6 * Math.cos(phase), farfin: amp * 0.6 * Math.cos(phase) };
+}
+
+const SWIMMER: Record<ActionName, Clip> = {
+  approach: clip("approach", 1200, 900, "plant", 1200, [
+    { t: 0 },
+    { t: 240, root: { advance: 0.1 }, j: wave(14, 0.8) },
+    { t: 480, root: { advance: 0.23 }, j: wave(14, 2.6) },
+    { t: 720, root: { advance: 0.37 }, j: wave(14, 4.4) },
+    { t: 900, root: { advance: 0.45 }, j: wave(8, 6) },
+    { t: 1200, root: { advance: 0.45 } },
+  ]),
+  retreat: clip("retreat", 1200, 900, "plant", 1200, [
+    { t: 0 },
+    { t: 250, root: { shift: -9, rot: -5 }, j: { ...wave(14, 1), head: -8 } },
+    { t: 550, root: { shift: -20, rot: -4 }, j: { ...wave(14, 3), head: -8 } },
+    { t: 900, root: { shift: -32 }, j: { ...wave(8, 5), head: -5 } },
+    { t: 1200, root: { shift: -32 } },
+  ]),
+  charge: clip("charge", 1300, 700, "hit", 860, [
+    { t: 0 },
+    { t: 280, root: { advance: -0.05, sx: 0.97 }, j: { ...wave(22, 1.2), head: 8 } },
+    { t: 500, ease: "out", root: { advance: 0.66, lift: 5, sx: 1.08 }, j: { ...wave(18, 3), head: 4, jaw: 14 } },
+    { t: 700, ease: "in", root: { advance: 1, rot: 4 }, j: { ...wave(10, 5), neck: 4, head: 8, jaw: 10 } },
+    { t: 860, root: { advance: 0.98 }, j: { head: -4, jaw: 6, tail1: 8 } },
+    { t: 1100, root: { advance: 0.4 }, j: wave(14, 2) },
+    { t: 1300 },
+  ]),
+  bite: clip("bite", 1300, 640, "hit", 1010, [
+    { t: 0 },
+    { t: 320, root: { advance: 0.14, rot: -7 }, j: { ...wave(12, 1), neck: -8, head: -12, jaw: 34 } },
+    { t: 540, root: { advance: 0.86, lift: 4 }, j: { ...wave(14, 3), head: -6, jaw: 32 } },
+    { t: 640, ease: "snap", root: { advance: 1 }, j: { neck: 4, head: 4, jaw: 2, tail1: -6 } },
+    { t: 760, root: { advance: 1, rot: -4 }, j: { ...wave(10, 2), head: -10, jaw: 2 } },
+    { t: 890, root: { advance: 1, rot: 4 }, j: { ...wave(10, 5), head: 10, jaw: 3 } },
+    { t: 1010, root: { advance: 0.98 }, j: { head: -4, jaw: 2 } },
+    { t: 1300 },
+  ]),
+  dodge: clip("dodge", 1100, 700, "land", 870, [
+    { t: 0 },
+    { t: 180, root: { sy: 0.92 }, j: wave(12, 1) },
+    { t: 420, ease: "out", root: { shift: -30, lift: 36, rot: -24 }, j: { ...wave(24, 2), head: -8, jaw: 18 } },
+    { t: 700, ease: "in", root: { shift: -40, rot: 14, sy: 0.95 }, j: wave(18, 4) },
+    { t: 870, root: { shift: -36 }, j: wave(8, 5) },
+    { t: 1100 },
+  ]),
+  grapple: clip("grapple", 1500, 500, "hit", 1040, [
+    { t: 0 },
+    { t: 260, root: { advance: 0.4 }, j: { ...wave(14, 1), head: -8, jaw: 32 } },
+    { t: 500, ease: "snap", root: { advance: 1 }, j: { head: 4, jaw: 4 } },
+    { t: 760, root: { advance: 1.03, rot: -7 }, j: { ...wave(20, 2), head: -12, jaw: 4 } },
+    { t: 1040, root: { advance: 0.97, rot: 5 }, j: { ...wave(20, 5), head: 10, jaw: 4 } },
+    { t: 1500 },
+  ]),
+  finish: clip("finish", 1800, 760, "hit", 1240, [
+    { t: 0 },
+    { t: 320, root: { advance: 0.08, lift: -10, rot: -14 }, j: { ...wave(22, 1), jaw: 20 } },
+    { t: 580, ease: "out", root: { advance: 0.7, lift: 40, rot: -30 }, j: { ...wave(18, 3), head: -8, jaw: 36 } },
+    { t: 760, ease: "snap", root: { advance: 1, rot: 10 }, j: { neck: 4, head: 6, jaw: 6, tail1: 14 } },
+    { t: 1000, root: { advance: 1, rot: -6 }, j: { ...wave(12, 2), head: -12, jaw: 3 } },
+    { t: 1240, root: { advance: 0.96, rot: 6 }, j: { ...wave(12, 5), head: 10, jaw: 3 } },
+    { t: 1500, root: { advance: 0.6, lift: 14, rot: -12 }, j: wave(18, 3) },
+    { t: 1800, root: { advance: 0.45, rot: -10 }, j: { head: -10, jaw: 30, tail1: 16, tail2: 20 } },
+  ]),
+  knockdown: clip("knockdown", 1400, 720, "ground", 1400, [
+    { t: 0 },
+    { t: 120, ease: "out", root: { shift: -10, rot: -9 }, j: { head: -14, jaw: 26, tail1: -14 } },
+    { t: 380, ease: "out", root: { shift: -18, lift: 14, rot: -10, sy: 0.5 }, j: { ...wave(16, 1), jaw: 30 }, eyes: "dazed" },
+    { t: 500, ease: "linear", root: { shift: -23, lift: 14, sy: -0.5 }, j: { ...wave(14, 2), jaw: 28 }, eyes: "dazed" },
+    { t: 720, ease: "in", root: { shift: -28, sy: -1 }, j: { ...wave(12, 3), jaw: 18 }, eyes: "dazed" },
+    { t: 1040, ease: "in", root: { shift: -31, sy: -1 }, j: { ...wave(8, 4), jaw: 20 }, eyes: "dazed" },
+    { t: 1400, root: { shift: -31, sy: -1 }, j: { head: 8, jaw: 22, tail1: 10, tail2: 14, tail3: 12 }, eyes: "dazed" },
+  ]),
+  hit: clip("hit", 520, 110, "hit", 230, [
+    { t: 0 },
+    { t: 110, ease: "out", root: { shift: -10, rot: -7, sx: 0.95, sy: 1.05 }, j: { ...wave(18, 1), head: -14, jaw: 24 } },
+    { t: 230, root: { shift: -13, rot: -4 }, j: { ...wave(10, 3), head: -8, jaw: 14 } },
+    { t: 520 },
+  ]),
+  grappled: clip("grappled", 1500, 500, "hit", 1040, [
+    { t: 0 },
+    { t: 250, root: { advance: 0.4 }, j: { head: -6, jaw: 12 } },
+    { t: 500, root: { advance: 1, rot: 5 }, j: { ...wave(20, 1), head: -14, jaw: 30 } },
+    { t: 760, root: { advance: 0.98, rot: 7 }, j: { ...wave(22, 3), head: -4, jaw: 22 } },
+    { t: 1040, root: { advance: 1, rot: 4 }, j: { ...wave(20, 5), head: -14, jaw: 28 } },
+    { t: 1500 },
+  ]),
+  threat: clip("threat", 1800, 620, "plant", 1400, [
+    { t: 0 },
+    { t: 320, root: { advance: 0.14, lift: -8 }, j: wave(16, 1) },
+    { t: 620, ease: "out", root: { advance: 0.3, lift: 18, rot: -20 }, j: { ...wave(18, 3), head: -10, jaw: 34 } },
+    { t: 1000, root: { advance: 0.3, rot: 6 }, j: { ...wave(24, 5), jaw: 16 } },
+    { t: 1400, root: { advance: 0.32, lift: 6, rot: -10 }, j: { ...wave(16, 7), head: -8, jaw: 30 } },
+    { t: 1800, root: { advance: 0.3 }, j: { jaw: 8 } },
+  ]),
+  flee: clip("flee", 1700, 140, "plant", 1700, [
+    { t: 0 },
+    { t: 140, root: { shift: -4, sy: 0.92 }, j: { head: 8 } },
+    { t: 240, ease: "linear", root: { shift: -8, sx: 0.08 }, j: { head: 8 } },
+    { t: 340, ease: "linear", root: { shift: -14, sx: -1 }, j: { ...wave(10, 1), head: 10 } },
+    { t: 700, root: { shift: -30, sx: -1, lift: -6 }, j: { ...wave(14, 3), head: 12 } },
+    { t: 1100, root: { shift: -46, sx: -1, lift: -10 }, j: { ...wave(14, 5), head: 14 } },
+    { t: 1700, root: { shift: -68, sx: -1, lift: -12 }, j: { ...wave(10, 7), head: 12 } },
+  ]),
+};
+
+const FAMILY: Record<Family, Record<ActionName, Clip>> = { feline: FELINE, reptile: REPTILE, heavy: HEAVY, swimmer: SWIMMER };
 
 /** Adds joint tracks to a family clip, one value per key. */
 function withTracks(base: Clip, tracks: Record<string, number[]>): Clip {
@@ -374,15 +485,15 @@ const ELEPHANT: Partial<Record<ActionName, Override>> = {
     ear: [0, 14, 8, 14, 6], trunk1: [0, -20, -12, -18, -8], trunk2: [0, -26, -16, -22, -10], trunk3: [0, -20, -12, -18, -8],
   }),
   charge: tracks({
-    ear: [0, -12, 10, 18, 16, 4], trunk1: [0, 30, 36, -50, -62, -6], trunk2: [0, 46, 50, -34, -38, -4], trunk3: [0, 40, 40, -22, -26],
+    ear: [0, -12, 10, 18, 16, 4], trunk1: [0, 30, 36, -32, -40, -6], trunk2: [0, 46, 50, -36, -42, -4], trunk3: [0, 40, 40, -36, -42],
   }),
   bite: tracks({ ear: [0, 16, -6, 8], trunk1: [0, 40, 22, -20], trunk2: [0, 54, 34, -16], trunk3: [0, 44, 30, -10] }),
-  dodge: tracks({ ear: [0, -8, 20, -6, 4], trunk1: [0, 8, -62, -10, -6], trunk2: [0, 10, -40, -8, -4], trunk3: [0, 6, -24] }),
+  dodge: tracks({ ear: [0, -8, 20, -6, 4], trunk1: [0, 8, -40, -10, -6], trunk2: [0, 10, -44, -8, -4], trunk3: [0, 6, -40] }),
   grapple: tracks({
     ear: [0, 10, 16, 20, 8], trunk1: [0, -34, -30, -52, -20], trunk2: [0, -22, -52, -74, -40], trunk3: [0, -16, -72, -90, -58],
   }),
   finish: tracks({
-    ear: [0, 18, 22, -14, -6, 6, 18], trunk1: [0, -82, -100, 8, 4, -10, -98], trunk2: [0, -52, -60, 22, 14, -8, -56], trunk3: [0, -32, -36, 26, 18, -4, -36],
+    ear: [0, 18, 22, -14, -6, 6, 18], trunk1: [0, -18, -22, 8, 4, -10, -22], trunk2: [0, -38, -46, 22, 14, -8, -44], trunk3: [0, -50, -60, 26, 18, -4, -56],
   }),
   knockdown: tracks({
     ear: [0, 18, 6, -24, -10, -26, -28],
@@ -414,6 +525,7 @@ const SPECIES_OVERRIDES: Record<Species, Partial<Record<ActionName, Override>>> 
   Lion: {},
   "Saltwater crocodile": { grapple: CROC_DEATH_ROLL },
   "African bush elephant": ELEPHANT,
+  Orca: {},
 };
 
 const cache = new Map<string, Clip>();
@@ -430,13 +542,41 @@ const CAST: Partial<Record<Move | ActionName, Record<Role, ActionName>>> = {
   breakoff: { actor: "retreat", target: "retreat" },
 };
 
-export function getClip(species: Species, move: Move | ActionName, role: Role = "actor"): Clip {
+/**
+ * Afloat, legs paddle or trail instead of striding, the tail sculls and jumps are half as high. The ends
+ * stay neutral so beats still join up.
+ */
+function swim(base: Clip, family: Family): Clip {
+  if (family === "swimmer") return base;
+  return {
+    ...base,
+    keys: base.keys.map((key, i) => {
+      if (i === 0 || i === base.keys.length - 1) return key;
+      const j = Object.fromEntries(Object.entries(key.j ?? {}).filter(([id]) => !/^(nf|nh|ff|fh)\d/.test(id)));
+      const beat = Math.sin(key.t / 130);
+      // A crocodile tucks its legs back and drives with its tail; the others paddle.
+      const tuck = family === "reptile";
+      Object.assign(j, legs(
+        tuck ? [34, 10] : [-18 + 24 * beat, 26 - 14 * beat], tuck ? [44, -8] : [14 - 22 * beat, -16],
+        tuck ? [30, 10] : [-18 - 24 * beat, 26 + 14 * beat], tuck ? [40, -8] : [14 + 22 * beat, -16],
+      ));
+      j.tail1 = (j.tail1 ?? 0) + 12 * beat;
+      j.tail2 = (j.tail2 ?? 0) + 14 * Math.sin(key.t / 130 - 1);
+      const root = key.root?.lift ? { ...key.root, lift: key.root.lift / 2 } : key.root;
+      return { ...key, j, root };
+    }),
+  };
+}
+
+export function getClip(species: Species, move: Move | ActionName, role: Role = "actor", afloat = false): Clip {
   const action = CAST[move]?.[role] ?? (move as ActionName);
-  const key = `${species}:${action}`;
+  const key = `${species}:${action}:${afloat}`;
   let found = cache.get(key);
   if (!found) {
     const base = FAMILY[RIGS[species].family][action];
     found = SPECIES_OVERRIDES[species][action]?.(base) ?? base;
+    // A fallen animal floats as it fell.
+    if (afloat && action !== "knockdown") found = swim(found, RIGS[species].family);
     cache.set(key, found);
   }
   return found;

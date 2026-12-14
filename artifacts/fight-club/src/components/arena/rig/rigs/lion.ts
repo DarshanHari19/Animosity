@@ -130,6 +130,14 @@ export const LION: Rig = {
     { joint: "nf2", layer: "near", shapes: foreLower },
     { joint: "nf3", layer: "near", shapes: forePaw },
   ],
+  limp: [
+    { joint: "neck", bend: -1 },
+    { joint: "head", bend: -1 },
+    { joint: "jaw", bend: -1 },
+    { joint: "tail1", bend: 1 },
+    { joint: "tail2", bend: 1 },
+    { joint: "tail3", bend: 1 },
+  ],
   anchors: {
     jaw: { joint: "head", at: [232, 69] },
     paw_r: { joint: "nf3", at: [172, 132] },
@@ -141,6 +149,7 @@ export const LION: Rig = {
     flank: { joint: "body", at: [106, 80] },
     back: { joint: "body", at: [104, 58] },
     leg: { joint: "nf2", at: [158, 112] },
+    swim: { joint: "body", at: [112, 80] },
     mark_shoulder: { joint: "body", at: [148, 74] },
     mark_flank: { joint: "body", at: [110, 76] },
     mark_haunch: { joint: "body", at: [80, 72] },
@@ -159,4 +168,5 @@ export const LION: Rig = {
     front: [{ joint: "nf3", at: [162, 136] }, { joint: "ff3", at: [144, 133] }],
     hind: [{ joint: "nh3", at: [74, 136] }, { joint: "fh3", at: [96, 134] }],
   },
+  float: { draft: 12, swimmer: false },
 };

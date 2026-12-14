@@ -1,8 +1,9 @@
 /** Placing two rigs on a stage and finding where a strike lands. Pure geometry, in stage pixels. */
 import { cubeRootScale } from "@/lib/arena";
-import { apply, bounds, GROUND, jointMatrices, neutralPose, posedPolygons, rigExtent, type Matrices } from "./pose";
+import { ACTIONS, getClip } from "./clips";
+import { apply, bounds, GROUND, jointMatrices, neutralPose, posedPolygons, rigExtent, samplePose, type Afloat, type Matrices } from "./pose";
 import { RIGS } from "./rigs";
-import type { AimWeights, Contact, Pose, Side, Species, Vec } from "./types";
+import type { AimWeights, Contact, Pose, Side, Species, Terrain, Vec } from "./types";
 
 export type Size = { width: number; height: number };
 export type Placement = {
@@ -15,8 +16,10 @@ export type Placement = {
   oy: number;
   stageWidth: number;
   extent: [number, number];
+  /** Set when this animal swims here instead of standing. */
+  afloat?: Afloat;
 };
-export type Scene = Size & { groundY: number; red: Placement; blue: Placement };
+export type Scene = Size & { groundY: number; terrain: Terrain; waterY: number | null; red: Placement; blue: Placement };
 
 /** One fighter at one instant: its pose, forward travel in pixels and any extra pitch to reach. */
 export type Fighter = { pose: Pose; dx: number; aim: number; aimWith?: AimWeights };
@@ -26,19 +29,57 @@ const MAX_WIDTH = 0.58;
 const MAX_PAIR_WIDTH = 0.82;
 const MAX_HEIGHT = 0.6;
 export const GROUND_LINE = 0.83;
-const MARGIN = 0.03;
+/** The surface of the open ocean, and the most the shallows may cover, as shares of the stage height. */
+const OCEAN_LINE = 0.56;
+const SHALLOW_MAX = 0.2;
 
-export function layoutScene(size: Size, red: { species: Species; mass: number }, blue: { species: Species; mass: number }): Scene {
+export const floats = (species: Species, terrain: Terrain): boolean =>
+  terrain === "ocean" || (terrain === "shallows" && RIGS[species].float.swimmer);
+
+/** The art y the surface has on a swimmer's own drawing. */
+function waterline(species: Species): number {
+  const rig = RIGS[species];
+  return rig.anchors.swim!.at[1] - rig.float.draft;
+}
+const MARGIN = 0.03;
+/** Clear air kept above the tallest pose. */
+const HEADROOM = 6;
+
+const reaches = new Map<Species, number>();
+
+/** How high above the floor an animal gets in the tallest pose any of its clips strikes, in art units. */
+function reach(species: Species): number {
+  let found = reaches.get(species);
+  if (found === undefined) {
+    const rig = RIGS[species];
+    found = 0;
+    for (const action of ACTIONS) {
+      const clip = getClip(species, action);
+      for (let t = 0; t <= clip.duration; t += 80) {
+        const pose = samplePose(clip, t);
+        found = Math.max(found, GROUND - bounds(posedPolygons(rig, pose).flat()).minY);
+      }
+    }
+    reaches.set(species, found);
+  }
+  return found;
+}
+
+export function layoutScene(
+  size: Size, red: { species: Species; mass: number }, blue: { species: Species; mass: number }, terrain: Terrain = "sand",
+): Scene {
   const masses = cubeRootScale(red.mass, blue.mass);
   const extents = [rigExtent(RIGS[red.species]), rigExtent(RIGS[blue.species])] as const;
   const geo = extents.map(([w, h]) => Math.sqrt(w * h));
   // One shared reference size, so the painted silhouettes keep the cube-root mass ratio.
   const perUnit = extents.map(([w], i) => (w * masses[i]!) / geo[i]!);
+  const groundY = size.height * GROUND_LINE;
   const reference = Math.min(
     (MAX_PAIR_WIDTH * size.width) / (perUnit[0]! + perUnit[1]!),
-    ...extents.map(([w, h], i) => Math.min((MAX_WIDTH * size.width) / w, (MAX_HEIGHT * size.height) / h) * geo[i]! / masses[i]!),
+    ...extents.map(([w, h], i) => Math.min(
+      (MAX_WIDTH * size.width) / w, (MAX_HEIGHT * size.height) / h, (groundY - HEADROOM) / reach([red, blue][i]!.species),
+    ) * geo[i]! / masses[i]!),
   );
-  const groundY = size.height * GROUND_LINE;
 
   const place = (species: Species, i: number, dir: 1 | -1): Placement => {
     const scale = (reference * masses[i]!) / geo[i]!;
@@ -48,7 +89,27 @@ export function layoutScene(size: Size, red: { species: Species; mass: number },
       ox: size.width * MARGIN - scale * minX, oy: groundY - scale * GROUND, stageWidth: size.width,
     };
   };
-  return { ...size, groundY, red: place(red.species, 0, 1), blue: place(blue.species, 1, -1) };
+  const placed = { red: place(red.species, 0, 1), blue: place(blue.species, 1, -1) };
+  const both = [placed.red, placed.blue];
+
+  let waterY: number | null = null;
+  if (terrain === "ocean") waterY = size.height * OCEAN_LINE;
+  else if (terrain === "shallows") {
+    // Deep enough to submerge a swimmer to its eyes, shallow enough that a wader keeps its head well out.
+    const swimmer = both.find((p) => RIGS[p.species].float.swimmer);
+    const wanted = swimmer
+      ? (GROUND - waterline(swimmer.species)) * swimmer.scale
+      : Math.min(...both.map((p) => p.extent[1] * p.scale)) * 0.3;
+    const waders = both.filter((p) => !RIGS[p.species].float.swimmer).map((p) => p.extent[1] * p.scale * 0.45);
+    waterY = groundY - Math.max(8, Math.min(wanted, ...waders, size.height * SHALLOW_MAX));
+  }
+  if (waterY !== null) {
+    for (const p of both) {
+      if (!floats(p.species, terrain)) continue;
+      p.afloat = { y: (waterY - p.oy) / p.scale + RIGS[p.species].float.draft, floor: terrain === "shallows" };
+    }
+  }
+  return { ...size, groundY, terrain, waterY, ...placed };
 }
 
 /** Art point to stage point, for a figure that has travelled `dx` toward its opponent. */
@@ -59,10 +120,11 @@ export function toStage(p: Placement, [x, y]: Vec, dx = 0): Vec {
 
 export function fighterMatrices(scene: Scene, side: Side, f: Fighter): Matrices {
   const rig = RIGS[scene[side].species];
-  if (!f.aim) return jointMatrices(rig, f.pose);
+  const { afloat } = scene[side];
+  if (!f.aim) return jointMatrices(rig, f.pose, afloat);
   const j = { ...f.pose.j };
   for (const [joint, weight] of Object.entries(f.aimWith ?? { neck: 1 })) j[joint] = (j[joint] ?? 0) + f.aim * weight;
-  return jointMatrices(rig, { ...f.pose, j });
+  return jointMatrices(rig, { ...f.pose, j }, afloat);
 }
 
 export function fighterPolygons(scene: Scene, side: Side, f: Fighter): Vec[][] {
@@ -135,9 +197,10 @@ export type Seat = {
 
 /**
  * Seats the leading strike anchor on the target's surface, as close to one of the intended regions as the
- * pitch of the aim joint allows. `from` is the pitch in use a moment ago, to keep a held grip steady.
+ * pitch of the aim joint allows. `from` is the pitch in use a moment ago, to keep a held grip steady, and
+ * `within` limits the search to pitches near it.
  */
-export function seat(scene: Scene, actor: Side, fighter: Fighter, target: Fighter, pair: Contact, from = 0): Seat {
+export function seat(scene: Scene, actor: Side, fighter: Fighter, target: Fighter, pair: Contact, from = 0, within = Infinity): Seat {
   const other: Side = actor === "red" ? "blue" : "red";
   const { dir } = scene[actor];
   const matrices = fighterMatrices(scene, other, target);
@@ -147,7 +210,7 @@ export function seat(scene: Scene, actor: Side, fighter: Fighter, target: Fighte
 
   let best: (Seat & { score: number }) | null = null;
   // Downward pitch may go further than upward.
-  for (let aim = -30; aim <= 90; aim += 3) {
+  for (let aim = Math.max(-30, from - within); aim <= Math.min(90, from + within); aim += 3) {
     const tip = strikePoint(scene, actor, fighter, pair, aim);
     // Above or below the whole target, only the nearest height that reaches it can be hit.
     const y = Math.min(Math.max(tip[1], b.minY + 1), b.maxY - 2);

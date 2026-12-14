@@ -88,19 +88,39 @@ function paint(node: Element, scene: Scene, frame: Frame) {
 
 const Fighters = memo(function Fighters({ scene }: { scene: Scene }) {
   return <>
-    {SIDES.map((side) => <ellipse key={side} data-shadow={side} cy={scene.groundY + 2} ry="5" fill="#140B06" />)}
+    {SIDES.map((side) => <ellipse key={side} data-shadow={side} cy={scene.groundY + 2} ry="5" fill="#140B06" display={scene.waterY === null ? undefined : "none"} />)}
     {SIDES.map((side) => (
       <g key={`${side}:${scene[side].species}`} data-side={side}><RigArt rig={RIGS[scene[side].species]} marks /></g>
     ))}
   </>;
 });
 
-const Effects = memo(function Effects() {
+/** The water itself: a flat tint over everything below the surface, with a broken highlight along it. */
+const Water = memo(function Water({ scene }: { scene: Scene }) {
+  const { width, height, waterY, terrain } = scene;
+  if (waterY === null) return null;
+  const deep = terrain === "ocean";
+  const ripples = Array.from({ length: Math.ceil(width / 46) + 1 }, (_, i) => i * 46 - 12);
+  return (
+    <g data-testid="rig-water" data-surface={waterY}>
+      <rect x={-20} y={waterY} width={width + 40} height={height - waterY + 20} fill={deep ? "#1A5A86" : "#2C7390"} opacity={0.52} />
+      <rect x={-20} y={waterY} width={width + 40} height={2} fill="#A9DDF2" opacity="0.75" />
+      {ripples.map((x, i) => (
+        <polygon key={x} points={`${x},${waterY + 1} ${x + 12},${waterY - 2.5} ${x + 26},${waterY + 1} ${x + 13},${waterY + 3}`} fill="#D8F1FB" opacity={i % 2 ? 0.55 : 0.85} />
+      ))}
+      {ripples.map((x, i) => (
+        <rect key={x} x={x + (i % 3) * 14} y={waterY + 14 + ((i * 29) % Math.max(20, height - waterY - 24))} width={22} height={2} fill="#A9DDF2" opacity="0.3" />
+      ))}
+    </g>
+  );
+});
+
+const Effects = memo(function Effects({ wet }: { wet: boolean }) {
   const pool = (n: number, name: string, props: object) =>
     Array.from({ length: n }, (_, i) => <polygon key={i} data-fx={name} points="" {...props} />);
   return (
     <g>
-      {pool(DUST, "dust", { fill: "#EBCB92", stroke: "#8A6236", strokeWidth: 1 })}
+      {pool(DUST, "dust", { fill: wet ? "#E4F5FD" : "#EBCB92", stroke: wet ? "#4F93B8" : "#8A6236", strokeWidth: 1 })}
       {pool(DASHES, "dash", { fill: "#FFF0CC" })}
       {pool(1, "burst", { fill: "#FFB01F", stroke: "#1B0F08", strokeWidth: 2.5, strokeLinejoin: "miter" })}
       {pool(1, "burst-core", { fill: "#FFF6D2" })}
@@ -157,8 +177,8 @@ export function RigStage({ red, blue, bout, playhead, reducedMotion }: {
   }, []);
 
   const scene = useMemo(
-    () => layoutScene(size, { species: red.name, mass: red.mass_kg }, { species: blue.name, mass: blue.mass_kg }),
-    [size, red.name, red.mass_kg, blue.name, blue.mass_kg],
+    () => layoutScene(size, { species: red.name, mass: red.mass_kg }, { species: blue.name, mass: blue.mass_kg }, bout.terrain),
+    [size, red.name, red.mass_kg, blue.name, blue.mass_kg, bout.terrain],
   );
   const timeline = useMemo(() => buildTimeline(scene, bout.segments, 1), [scene, bout]);
 
@@ -180,9 +200,10 @@ export function RigStage({ red, blue, bout, playhead, reducedMotion }: {
     <div ref={box} className="rl-stage" data-testid="rig-stage" data-motion={reducedMotion ? "reduced" : "full"} data-action={segment?.action}>
       <svg ref={svg} viewBox={`0 0 ${size.width} ${size.height}`} width="100%" height="100%" role="img" aria-label={`${red.name} against ${blue.name}`}>
         <g data-testid="rig-scene">
-          <ArenaBackdrop width={size.width} height={size.height} groundY={scene.groundY} />
+          <ArenaBackdrop width={size.width} height={size.height} groundY={scene.groundY} flooded={scene.terrain === "ocean"} />
           <Fighters scene={scene} />
-          <Effects />
+          <Water scene={scene} />
+          <Effects wet={scene.waterY !== null} />
         </g>
       </svg>
       {/* Outside the shaking layer: interface never moves. */}

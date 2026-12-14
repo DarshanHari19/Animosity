@@ -126,12 +126,15 @@ function feetOf(scene: Scene, side: Side, fighter: Fighter, which: "front" | "hi
   const rig = RIGS[placement.species];
   const m = fighterMatrices(scene, side, fighter);
   const anchors = which === "all" ? [...rig.feet.front, ...rig.feet.hind] : rig.feet[which];
-  return anchors.map((a) => [toStage(placement, apply(m[a.joint]!, a.at), fighter.dx)[0], scene.groundY]);
+  // In water the disturbance is where the surface is, whatever the depth of the foot.
+  return anchors.map((a) => [toStage(placement, apply(m[a.joint]!, a.at), fighter.dx)[0], scene.waterY ?? scene.groundY]);
 }
 
 /** How long after contact a grip lets go, and how finely it is re-seated. */
 const LET_GO_MS = 300;
-const HOLD_STEP_MS = 30;
+const HOLD_STEP_MS = 50;
+/** How far the grip's pitch may move between two of those. */
+const HOLD_DRIFT = 15;
 
 /** Re-seats the grip as both bodies move, from the contact to the settle, then eases it off. */
 function holdOn(scene: Scene, actor: Side, mine: Track, theirs: Track, action: Attack): NonNullable<Track["hold"]> {
@@ -140,7 +143,8 @@ function holdOn(scene: Scene, actor: Side, mine: Track, theirs: Track, action: A
   let from = mine.aim;
   for (let wall = CONTACT_MS; wall <= SETTLE_MS; wall += HOLD_STEP_MS) {
     const me = fighterAt(scene, actor, mine, wall);
-    const found = seat(scene, actor, me, fighterAt(scene, other(actor), theirs, wall), pair, from);
+    const drift = wall === CONTACT_MS ? Infinity : HOLD_DRIFT;
+    const found = seat(scene, actor, me, fighterAt(scene, other(actor), theirs, wall), pair, from, drift);
     from = found.aim;
     samples.push({ dx: found.dx, aim: found.aim - me.aim });
   }
@@ -187,7 +191,8 @@ function buildSegment(scene: Scene, spec: SegmentSpec, stance: Record<Side, numb
   /** Starts when the blow has landed and the freeze is over. */
   const react = (side: Side, clip: Clip): Track =>
     ({ ...still(side), clip, time: (wall) => Math.max(0, wall - CONTACT_MS - hitStop) });
-  const clipFor = (side: Side, role: Role) => getClip(scene[side].species, action, role);
+  const afloat = (side: Side) => !!scene[side].afloat;
+  const clipFor = (side: Side, role: Role) => getClip(scene[side].species, action, role, afloat(side));
   // Travel for approach is a share of the space between the two, not of a solved contact.
   const open = () => Math.max(0, gapBetween(scene, stance));
   /** The travel and pitch that land `side`'s strike on the other, posed by `against` or standing. */
@@ -203,7 +208,7 @@ function buildSegment(scene: Scene, spec: SegmentSpec, stance: Record<Side, numb
   let actorTrack: Track, targetTrack: Track;
   if (action === "knockdown") {
     actorTrack = still(actor);
-    targetTrack = drive(target, getClip(scene[target].species, "knockdown"));
+    targetTrack = drive(target, getClip(scene[target].species, "knockdown", "actor", afloat(target)));
   } else if (symmetric) {
     const clips = { red: clipFor("red", "actor"), blue: clipFor("blue", "actor") };
     const both = { red: drive("red", clips.red), blue: drive("blue", clips.blue) };
@@ -345,10 +350,11 @@ function starsFor(tl: Timeline, side: Side, fighter: Fighter, time: number): Fx[
   const top = bounds(fighterPolygons(tl.scene, side, fighter).flat()).minY;
   return [0, 1, 2].map((i) => {
     const angle = time / 190 + (i * Math.PI * 2) / 3;
+    const r = spread * 0.3;
     return {
-      x: clamp(hx + Math.cos(angle) * spread, 6, tl.scene.width - 6),
-      y: clamp(top - spread * 0.45 + Math.sin(angle) * spread * 0.3, 8, tl.scene.groundY),
-      r: spread * 0.3,
+      x: clamp(hx + Math.cos(angle) * spread, r, tl.scene.width - r),
+      y: clamp(top - spread * 0.45 + Math.sin(angle) * spread * 0.3, r, tl.scene.groundY),
+      r,
     };
   });
 }

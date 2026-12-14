@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { ACTIONS, getClip } from "./clips";
-import { apply, GROUND, jointMatrices, lowestPoint, neutralPose, samplePose } from "./pose";
+import { apply, GROUND, jointMatrices, lowestPoint, neutralPose, samplePose, shapePoints } from "./pose";
 import { RIGS, SPECIES } from "./rigs";
-import type { Clip, Rig } from "./types";
+import type { Clip, Rig, Species } from "./types";
 
 const clip: Clip = {
   name: "t", duration: 1000, contact: { t: 600, kind: "hit" }, recover: 700,
@@ -97,7 +97,8 @@ describe("rigs and forward kinematics", () => {
     for (const s of SPECIES) {
       const byId = new Map(RIGS[s].joints.map((j) => [j.id, j]));
       for (const [child, parent] of Object.entries(moving)) expect(byId.get(child)?.parent, `${s} ${child}`).toBe(parent);
-      for (const leg of ["nf", "nh", "ff", "fh"]) expect(byId.get(`${leg}2`)?.parent).toBe(`${leg}1`);
+      // The orca has fins where the others have legs.
+      if (s !== "Orca") for (const leg of ["nf", "nh", "ff", "fh"]) expect(byId.get(`${leg}2`)?.parent).toBe(`${leg}1`);
       expect(byId.get("tail2")?.parent).toBe("tail1");
     }
     const e = new Map(RIGS["African bush elephant"].joints.map((j) => [j.id, j]));
@@ -130,5 +131,39 @@ describe("rigs and forward kinematics", () => {
     const n = jointMatrices(rig, pose);
     expect(apply(n.jaw!, jawPivot)[1]).not.toBeCloseTo(jawPivot[1]);
     expect(apply(n.jaw!, jawPivot)[0]).toBeCloseTo(apply(n.head!, jawPivot)[0]);
+  });
+});
+
+describe("weight-bearing", () => {
+  const lowestOf = (species: Species, j: Record<string, number>, joints: RegExp) => {
+    const rig = RIGS[species];
+    const pose = { ...neutralPose(), j };
+    const m = jointMatrices(rig, pose);
+    return Math.max(...rig.parts.filter((p) => joints.test(p.joint)).flatMap((p) => p.shapes
+      .filter((s) => !s.detail).flatMap((s) => shapePoints(s, p.joint, m).map(([, y]) => y))));
+  };
+  const LEGS = /^[nf][fh]\d$/;
+
+  it("never hoists an animal onto its own head, jaw, trunk or tail: they bend to lie on the sand", () => {
+    const cases: [Species, Record<string, number>, RegExp][] = [
+      ["Saltwater crocodile", { neck: 60 }, /^(neck|head|jaw)$/],
+      ["Saltwater crocodile", { tail1: -40 }, /^tail\d$/],
+      ["Lion", { tail1: -90 }, /^tail\d$/],
+      ["African bush elephant", { trunk1: -40 }, /^trunk\d$/],
+      ["African bush elephant", { neck: 45, head: 25 }, /^(neck|head|jaw|ear|trunk\d)$/],
+    ];
+    for (const [species, j, part] of cases) {
+      expect(lowestOf(species, j, LEGS), `${species} ${JSON.stringify(j)} legs`).toBeCloseTo(GROUND, 0);
+      expect(lowestOf(species, j, part), `${species} ${JSON.stringify(j)} appendage`).toBeLessThanOrEqual(GROUND + 0.6);
+    }
+  });
+});
+
+describe("limp parts at rest", () => {
+  it("leaves every rig's standing drawing exactly as drawn", () => {
+    for (const species of SPECIES) {
+      const m = jointMatrices(RIGS[species], neutralPose());
+      for (const [joint, [a, b]] of Object.entries(m)) expect([joint, a, b]).toEqual([joint, 1, 0]);
+    }
   });
 });

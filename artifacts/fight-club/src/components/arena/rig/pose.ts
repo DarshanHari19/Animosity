@@ -78,7 +78,10 @@ function localMatrices(rig: Rig, pose: Pose): Matrices {
   const out: Matrices = { root };
   // Joints are listed parent first.
   for (const joint of rig.joints) {
-    out[joint.id] = multiply(out[joint.parent ?? "root"]!, about(joint.pivot, pose.j[joint.id] ?? 0));
+    const parent = out[joint.parent ?? "root"]!;
+    const turn = pose.j[joint.id];
+    // An unturned joint rides its parent exactly.
+    out[joint.id] = turn ? multiply(parent, about(joint.pivot, turn)) : parent;
   }
   return out;
 }
@@ -93,25 +96,124 @@ export function posedPolygons(rig: Rig, pose: Pose, m: Matrices = jointMatrices(
     .map((s) => shapePoints(s, part.joint, m)));
 }
 
-function maxY(rig: Rig, m: Matrices): number {
+const upright = ({ rot, sy }: Root) => (Math.cos((rot * Math.PI) / 180) * sy < 0 ? -1 : 1);
+
+/** The only points of a joint's drawing that can ever be its lowest: the corners of its outline. */
+function hull(points: Vec[]): Vec[] {
+  if (points.length < 3) return points;
+  const sorted = [...points].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const turn = (o: Vec, a: Vec, b: Vec) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const half = (pts: Vec[]) => {
+    const out: Vec[] = [];
+    for (const p of pts) {
+      while (out.length > 1 && turn(out[out.length - 2]!, out[out.length - 1]!, p) <= 0) out.pop();
+      out.push(p);
+    }
+    return out.slice(0, -1);
+  };
+  return [...half(sorted), ...half(sorted.reverse())];
+}
+
+/** Painted points with the joint each rides. */
+type Carried = { pts: Vec[]; joints: string[] };
+type Weights = { all: Carried; limp: Carried[]; support: Carried };
+const carriedCache = new WeakMap<Rig, Weights>();
+
+/** What each rig rests on and what each limp joint carries, worked out once. */
+function carried(rig: Rig): Weights {
+  let found = carriedCache.get(rig);
+  if (found) return found;
+  const parent = new Map(rig.joints.map((j) => [j.id, j.parent]));
+  const under = (joint: string, top: string): boolean => joint === top || (!!parent.get(joint) && under(parent.get(joint)!, top));
+  const all: [Vec, string][] = rig.parts.flatMap((part) => part.shapes.filter((s) => !s.detail)
+    .flatMap((s) => s.pts.map((pt, i): [Vec, string] => [pt, s.bind?.[i] ?? part.joint])));
+  const pick = (keep: (joint: string) => boolean): Carried => {
+    const out: Carried = { pts: [], joints: [] };
+    for (const joint of new Set(all.map(([, j]) => j).filter(keep))) {
+      for (const pt of hull(all.filter(([, j]) => j === joint).map(([p]) => p))) {
+        out.pts.push(pt);
+        out.joints.push(joint);
+      }
+    }
+    return out;
+  };
+  found = {
+    all: pick(() => true),
+    limp: rig.limp.map(({ joint, without }) => pick((j) => under(j, joint) && !(without && under(j, without)))),
+    support: pick((j) => !rig.limp.some(({ joint }) => under(j, joint))),
+  };
+  carriedCache.set(rig, found);
+  return found;
+}
+
+function lowest({ pts, joints }: Carried, m: Matrices): number {
   let max = -Infinity;
-  for (const part of rig.parts) for (const shape of part.shapes) {
-    if (shape.detail) continue;
-    for (const [, y] of shapePoints(shape, part.joint, m)) if (y > max) max = y;
+  for (let i = 0; i < pts.length; i++) {
+    const t = m[joints[i]!]!;
+    const y = t[1] * pts[i]![0] + t[3] * pts[i]![1] + t[5];
+    if (y > max) max = y;
   }
   return max;
 }
 
-export function jointMatrices(rig: Rig, pose: Pose): Matrices {
-  const m = localMatrices(rig, pose);
-  // Whatever the joints do, the lowest point rests on the ground line; `lift` then raises it.
-  const dy = GROUND - maxY(rig, m) - pose.root.lift;
+/** The most a limp joint gives way, and the coarse step the search starts with. */
+const GIVE = 150;
+const GIVE_STEP = 10;
+
+/**
+ * Tails, necks, jaws and trunks never bear the weight: one that would hang below `floor` bends back until it
+ * lies along it, so a low strike or a reeling body can't hoist the whole animal off the sand.
+ */
+function settle(rig: Rig, pose: Pose, m: Matrices, floor: number): Matrices {
+  const { limp } = carried(rig);
+  const j = { ...pose.j };
+  rig.limp.forEach(({ joint, bend }, i) => {
+    const mine = limp[i]!;
+    if (lowest(mine, m) <= floor) return;
+    const sign = bend * upright(pose.root);
+    const from = j[joint] ?? 0;
+    const at = (give: number) => localMatrices(rig, { ...pose, j: { ...j, [joint]: from + sign * give } });
+    let under = 0, over = GIVE_STEP;
+    while (over < GIVE && lowest(mine, at(over)) > floor) { under = over; over += GIVE_STEP; }
+    // It can't be cleared by this joint alone: leave it to the next one down.
+    if (lowest(mine, at(over)) > floor) return;
+    for (let n = 0; n < 6; n++) {
+      const mid = (under + over) / 2;
+      if (lowest(mine, at(mid)) > floor) under = mid;
+      else over = mid;
+    }
+    j[joint] = from + sign * over;
+    m = at(over);
+  });
+  return m;
+}
+
+/** Where a floating animal rides: the art y for its swim anchor, and the sand under it if any. */
+export type Afloat = { y: number; floor: boolean };
+
+export function jointMatrices(rig: Rig, pose: Pose, afloat?: Afloat): Matrices {
+  let m = localMatrices(rig, pose);
+  const ride = (from: Matrices) => {
+    const { joint, at } = rig.anchors.swim!;
+    return afloat!.y - apply(from[joint]!, at)[1] - pose.root.lift;
+  };
+  // In open water nothing is in the way. Over sand, limp parts may not reach under it or bear the weight.
+  if (!afloat) m = settle(rig, pose, m, lowest(carried(rig).support, m));
+  else if (afloat.floor) m = settle(rig, pose, m, Math.max(lowest(carried(rig).support, m), GROUND - ride(m)));
+  // Whatever the joints do, the lowest point rests on the ground line, or the swim anchor rides at its
+  // line in the water (never through the sand, where there is sand); `lift` then raises it.
+  let dy: number;
+  if (afloat) {
+    dy = ride(m);
+    if (afloat.floor) dy = Math.min(dy, GROUND - lowest(carried(rig).all, m));
+  // A dive needs water: on sand a negative lift does nothing.
+  } else dy = GROUND - lowest(carried(rig).all, m) - Math.max(0, pose.root.lift);
   if (dy !== 0) for (const id of Object.keys(m)) m[id] = [m[id]![0], m[id]![1], m[id]![2], m[id]![3], m[id]![4], m[id]![5] + dy];
   return m;
 }
 
 export function lowestPoint(rig: Rig, pose: Pose): number {
-  return maxY(rig, jointMatrices(rig, pose));
+  return lowest(carried(rig).all, jointMatrices(rig, pose));
 }
 
 export function bounds(points: Vec[]): { minX: number; maxX: number; minY: number; maxY: number } {

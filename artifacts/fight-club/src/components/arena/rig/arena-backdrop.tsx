@@ -67,7 +67,13 @@ function Pennant({ x, top, w, h, main, dark, light, mirror }: {
   );
 }
 
-export const ArenaBackdrop = memo(function ArenaBackdrop({ width, height, groundY }: { width: number; height: number; groundY: number }) {
+/** Floor tones from the edge inward: lit sand, or the same rings seen as open water. */
+const SAND = ["#6E4A2C", "#8A5F37", "#A57844", "#BC8F55", "#CCA267"] as const;
+const DEEP = ["#0A2033", "#0D2A42", "#103350", "#133D5E", "#17476C"] as const;
+
+export const ArenaBackdrop = memo(function ArenaBackdrop({ width, height, groundY, flooded = false }: {
+  width: number; height: number; groundY: number; flooded?: boolean;
+}) {
   const id = useId().replace(/:/g, "");
   const H = height, W = width;
   const bay = Math.max(46, Math.min(W / 6.5, 104));
@@ -75,6 +81,7 @@ export const ArenaBackdrop = memo(function ArenaBackdrop({ width, height, ground
   const r = rng(11);
   const crowd = Array.from({ length: Math.ceil(W / 9) }, (_, i) => ({ x: i * 9 + r() * 4, h: 4 + r() * 4, tone: ["#3A2A22", "#4A2F24", "#2F2A28", "#57402A"][Math.floor(r() * 4)]! }));
   const specks = Array.from({ length: 46 }, () => ({ x: r() * W, y: wallBottom + 6 + r() * (H - wallBottom - 8), s: 1.5 + r() * 3.5, dark: r() > 0.45 }));
+  const floor = flooded ? DEEP : SAND;
   const oval = (rx: number, ry: number, fill: string) => <ellipse cx={W / 2} cy={groundY + H * 0.015} rx={rx} ry={ry} fill={fill} />;
 
   return (
@@ -108,15 +115,15 @@ export const ArenaBackdrop = memo(function ArenaBackdrop({ width, height, ground
       <rect x={-20} y={wallTop + 3} width={W + 40} height={2} fill={BRONZE_DARK} />
 
       {/* Sand, lit from above in flat rings. */}
-      <rect x={-20} y={wallBottom} width={W + 40} height={H - wallBottom + 20} fill="#6E4A2C" />
+      <rect x={-20} y={wallBottom} width={W + 40} height={H - wallBottom + 20} fill={floor[0]} />
       <rect x={-20} y={wallBottom} width={W + 40} height={4} fill="#2A1810" />
       <clipPath id={`sand-${id}`}><rect x={-20} y={wallBottom + 4} width={W + 40} height={H} /></clipPath>
       <g clipPath={`url(#sand-${id})`}>
-        {oval(W * 0.66, H * 0.235, "#8A5F37")}
-        {oval(W * 0.55, H * 0.185, "#A57844")}
-        {oval(W * 0.42, H * 0.135, "#BC8F55")}
-        {oval(W * 0.26, H * 0.078, "#CCA267")}
-        {specks.map((s, i) => (
+        {oval(W * 0.66, H * 0.235, floor[1])}
+        {oval(W * 0.55, H * 0.185, floor[2])}
+        {oval(W * 0.42, H * 0.135, floor[3])}
+        {oval(W * 0.26, H * 0.078, floor[4])}
+        {!flooded && specks.map((s, i) => (
           <polygon key={i} points={`${s.x},${s.y} ${s.x + s.s * 2.4},${s.y + s.s * 0.2} ${s.x + s.s},${s.y + s.s * 0.8}`}
             fill={s.dark ? "#4E321E" : "#E2BE85"} opacity={s.dark ? 0.4 : 0.5} />
         ))}

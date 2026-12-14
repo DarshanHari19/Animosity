@@ -132,6 +132,14 @@ export const CROCODILE: Rig = {
     { joint: "nf2", layer: "near", shapes: foreLower },
     { joint: "nf3", layer: "near", shapes: foreFoot },
   ],
+  limp: [
+    { joint: "neck", bend: -1 },
+    { joint: "head", bend: -1 },
+    { joint: "jaw", bend: -1 },
+    { joint: "tail1", bend: 1 },
+    { joint: "tail2", bend: 1 },
+    { joint: "tail3", bend: 1 },
+  ],
   anchors: {
     jaw: { joint: "head", at: [234, 110] },
     face: { joint: "head", at: [226, 106] },
@@ -141,6 +149,7 @@ export const CROCODILE: Rig = {
     flank: { joint: "body", at: [108, 108] },
     back: { joint: "body", at: [122, 95] },
     leg: { joint: "nf2", at: [165, 126] },
+    swim: { joint: "body", at: [122, 108] },
     mark_shoulder: { joint: "body", at: [150, 104] },
     mark_flank: { joint: "body", at: [122, 100] },
     mark_haunch: { joint: "body", at: [96, 104] },
@@ -159,4 +168,5 @@ export const CROCODILE: Rig = {
     front: [{ joint: "nf3", at: [172, 136] }, { joint: "ff3", at: [156, 133] }],
     hind: [{ joint: "nh3", at: [86, 136] }, { joint: "fh3", at: [106, 133] }],
   },
+  float: { draft: 8, swimmer: true },
 };

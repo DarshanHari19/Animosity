@@ -128,6 +128,16 @@ export const ELEPHANT: Rig = {
     { joint: "nf1", layer: "main", shapes: foreUpper },
     { joint: "nf2", layer: "main", shapes: foreLower },
   ],
+  limp: [
+    { joint: "neck", bend: -1, without: "trunk1" },
+    { joint: "head", bend: -1, without: "trunk1" },
+    { joint: "jaw", bend: -1 },
+    { joint: "trunk1", bend: -1 },
+    { joint: "trunk2", bend: -1 },
+    { joint: "trunk3", bend: -1 },
+    { joint: "tail1", bend: 1 },
+    { joint: "tail2", bend: 1 },
+  ],
   anchors: {
     tusk: { joint: "head", at: [246, 68] },
     trunk: { joint: "trunk3", at: [234, 128] },
@@ -138,6 +148,7 @@ export const ELEPHANT: Rig = {
     flank: { joint: "body", at: [90, 66] },
     back: { joint: "body", at: [80, 28] },
     leg: { joint: "nf2", at: [155, 112] },
+    swim: { joint: "body", at: [104, 66] },
     mark_shoulder: { joint: "body", at: [138, 52] },
     mark_flank: { joint: "body", at: [100, 46] },
     mark_haunch: { joint: "body", at: [58, 54] },
@@ -156,4 +167,5 @@ export const ELEPHANT: Rig = {
     front: [{ joint: "nf2", at: [155, 136] }, { joint: "ff2", at: [131, 134] }],
     hind: [{ joint: "nh2", at: [54, 136] }, { joint: "fh2", at: [84, 134] }],
   },
+  float: { draft: 6, swimmer: false },
 };
