@@ -21,23 +21,48 @@ Copy the decisions into that PR.
 
 ## Loading
 
-- Pages import `LazyRigStage` from `lazy-stage.tsx`, never `rig-stage.tsx`.
+- Pages import `LazyRigStage` and `loadBout` from `lazy-stage.tsx`, and nothing else from the animation:
+  never `rig-stage.tsx`, never `playhead.ts` (a type-only import is fine).
+- `createPlayhead` comes from `loadBout`, so whatever owns the playhead sits behind the async boundary and a
+  picker visitor never downloads Motion.
 - `pages/home.tsx` imports `BoutStage` eagerly, so whatever `BoutStage` imports statically lands in the
-  entry chunk. `bout.ts` and `clock.ts` are small. `playhead.ts` brings Motion's `animateValue`.
+  entry chunk. `bout.ts` is small.
+- Call `loadBout([red, blue])` as the VS screen goes up, so the chunks are there before the bout is.
+- Start the clock in `onReady`, not on mount: it is called once, when the first frame is painted. Until then
+  the stage shows the two standing.
+- If the fetch fails, `LazyRigStage` shows `still` (by default a line naming the two) and calls `onError`.
+  No `onReady` follows, so `onError` must carry the bout on to its verdict. A rejected `loadBout` at the VS
+  screen needs a `catch` too.
 - `RigFigure` needs `loadRigs([...])` to have finished for its animal.
-- Measured in a production build (gzip JS), with the page importing `LazyRigStage`, `createPlayhead` and
-  `buildBout`: the entry grows 10.0 kB, 8.1 kB of it `animateValue` (2.0 kB without). Lion against elephant
-  then fetches 26.1 kB more: stage 20.9, the two animals 4.9, shared shapes the rest. Loading the clock with
-  the bout would keep `animateValue` out of the entry.
-- Building a bout's timeline blocks for about 200 ms at 4× CPU slowdown (elephant against lion), mostly
-  the dodge clearance and the grip choice. If a phone shows it, build before the VS screen ends.
-- A new animal is one file in `rigs/`, a loader line in `rigs/registry.ts` and a line in `rigs/index.ts`.
-  Its own moves go in its `signature`.
+
+## Preparation
+
+- A timeline solves a beat only when it is first needed. The stage solves the first one and then the rest in
+  slices of about 8 ms, so later beats are ready before they play.
+- The solved tracks are kept for as long as the bout and the stage size are the same, so a replay solves
+  nothing again. A resize or rotation solves again.
+- Measured in desktop Chrome at 4× CPU slowdown, on the dev server: no task over 50 ms after picking a new
+  bout in the lab. Over every pairing, floor and stage size, the longest work before the first slice was
+  21 ms and the longest single step of the solver 16 ms. Not measured on a phone.
+
+## Sizes
+
+Production build, gzip JS, with a page importing `LazyRigStage`, `loadBout` and `buildBout`:
+
+- The entry chunk grows 1.5 kB.
+- Lion against elephant then fetches 40.9 kB: stage 27.2, clock and Motion's `animateValue` 8.1, the two
+  animals 5.1, shared pieces the rest.
 
 ## Contact rules a new rig has to meet
 
+- A new animal is one file in `rigs/`, a loader line in `rigs/registry.ts` and a line in `rigs/index.ts`.
+  Its own moves go in its `signature`.
 - Every grapple `strike` anchor is required and needs a limb in `chains`. A two-handed clinch lists two.
 - Every other attack lists exactly one `strike` anchor.
 - `limp` parts either bend (`bend`) or, if they swing under the floor from both sides like a trunk,
   foreshorten (`squash`).
-- `contact-dense.test.tsx` checks holds, dodge clearance and anchor movement between frames.
+- `holds` lists the stances a grapple may take hold from. Without one that reaches, the grip opens or a
+  fighter is painted over.
+- `guards` lists poses a victim may take up so that a blow can reach it.
+- `acceptance-*.test.tsx` checks footing, ink overlap, grips, snapping and attack travel over every pairing;
+  `contact-dense-*.test.tsx` checks holds, dodge clearance and anchor movement between frames.
