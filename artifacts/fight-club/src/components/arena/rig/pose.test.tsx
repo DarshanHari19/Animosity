@@ -97,8 +97,8 @@ describe("rigs and forward kinematics", () => {
     for (const s of SPECIES) {
       const byId = new Map(RIGS[s].joints.map((j) => [j.id, j]));
       for (const [child, parent] of Object.entries(moving)) expect(byId.get(child)?.parent, `${s} ${child}`).toBe(parent);
-      // The orca has fins where the others have legs.
-      if (s !== "Orca") for (const leg of ["nf", "nh", "ff", "fh"]) expect(byId.get(`${leg}2`)?.parent).toBe(`${leg}1`);
+      // A swimmer has fins where the others have legs.
+      if (RIGS[s].family !== "swimmer") for (const leg of ["nf", "nh", "ff", "fh"]) expect(byId.get(`${leg}2`)?.parent).toBe(`${leg}1`);
       expect(byId.get("tail2")?.parent).toBe("tail1");
     }
     const e = new Map(RIGS["African bush elephant"].joints.map((j) => [j.id, j]));

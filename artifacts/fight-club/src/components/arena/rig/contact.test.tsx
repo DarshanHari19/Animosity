@@ -105,6 +105,7 @@ describe("contact, from rendered positions", { timeout: 60_000 }, () => {
       const pair = RIGS[attacker].contacts[action];
       const tip = renderedAnchor(stage, c.actor, attacker, pair.strike[0]!);
       const gap = signedSeparation(tip, body);
+      if (!stage.querySelector('[data-fx="burst"]')!.getAttribute("points")) faults.push(`${label(c, action)}: no burst on the blow`);
       if (gap > 4 || gap < -Math.max(6, height * 0.08)) faults.push(`${label(c, action)}: separation ${gap.toFixed(1)}`);
       const near = Math.min(...pair.onto.map((name) => {
         const [x, y] = renderedAnchor(stage, other(c.actor), victim, name);

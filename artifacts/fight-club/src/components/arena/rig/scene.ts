@@ -99,9 +99,10 @@ export function layoutScene(
   if (terrain === "ocean") waterY = size.height * OCEAN_LINE;
   else if (terrain === "shallows") {
     // Deep enough to submerge a swimmer to its eyes, shallow enough that a wader keeps its head well out.
-    const swimmer = both.find((p) => RIGS[p.species].float.swimmer);
-    const wanted = swimmer
-      ? (GROUND - waterline(swimmer.species)) * swimmer.scale
+    // With two swimmers, the one that needs more water gets it, whichever corner it stands in.
+    const swimmers = both.filter((p) => RIGS[p.species].float.swimmer);
+    const wanted = swimmers.length
+      ? Math.max(...swimmers.map((p) => (GROUND - waterline(p.species)) * p.scale))
       : Math.min(...both.map((p) => p.extent[1] * p.scale)) * 0.3;
     const waders = both.filter((p) => !RIGS[p.species].float.swimmer).map((p) => p.extent[1] * p.scale * 0.45);
     waterY = groundY - Math.max(8, Math.min(wanted, ...waders, size.height * SHALLOW_MAX));

@@ -38,6 +38,15 @@ describe("rig lab", () => {
     expect(at(100)).toEqual(first);
   });
 
+  it("takes the first drag of the scrub bar while the bout is playing", () => {
+    open("red=Lion&blue=Saltwater+crocodile&env=land&mode=forced_fight");
+    act(() => { fireEvent.click(screen.getByTestId("play-full")); });
+    expect(screen.getByTestId("toggle-play").textContent).toBe("Pause");
+    act(() => { scrub(2 * BEAT_MS + PHASE_MS); });
+    expect(text("text-progress")).toMatch(/^Beat 3 of /);
+    expect(screen.getByTestId("toggle-play").textContent).toBe("Play");
+  });
+
   it("says who the engine favoured only once the bout is over, and restarts", () => {
     open("red=Lion&blue=Saltwater+crocodile&env=land&mode=forced_fight");
     act(() => { fireEvent.click(screen.getByTestId("play-full")); });

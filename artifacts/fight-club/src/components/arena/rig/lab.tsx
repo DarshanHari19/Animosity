@@ -62,7 +62,8 @@ function Scrub({ playhead }: { playhead: Playhead }) {
   }, [playhead]);
   return (
     <input ref={input} type="range" aria-label="Scrub" data-testid="scrub" min={0} max={playhead.total} step={1} defaultValue={0}
-      onChange={(e) => { playhead.pause(); playhead.seek(Number(e.target.value)); }} />
+      // Read the value first: pausing reports the old time, which puts the bar back.
+      onChange={(e) => { const to = Number(e.target.value); playhead.pause(); playhead.seek(to); }} />
   );
 }
 

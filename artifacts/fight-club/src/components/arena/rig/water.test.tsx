@@ -8,7 +8,8 @@ import { PHASE_MS } from "./clock";
 import { heightOf, renderedAnchor, renderedPolygons, signedSeparation } from "./dom";
 import { createPlayhead } from "./playhead";
 import { RigStage } from "./rig-stage";
-import { RIGS } from "./rigs";
+import { RIGS, SPECIES } from "./rigs";
+import { layoutScene } from "./scene";
 import type { Move, Side, Species, Terrain } from "./types";
 
 vi.mock("./rig.css", () => ({}));
@@ -69,6 +70,14 @@ describe("water", () => {
       expect(sunk(stage, "red", surface()), label).toBeLessThan(0.85);
       expect(renderedAnchor(stage, "red", "Saltwater crocodile", "head")[1], label).toBeLessThan(surface() + 6);
       view.unmount();
+    }
+  });
+
+  it("finds the same depth whichever corner each fighter is in", () => {
+    const of = (name: Species) => ({ species: name, mass: mass(name) });
+    for (const size of SIZES) for (const a of SPECIES) for (const b of SPECIES) {
+      const one = layoutScene(size, of(a), of(b), "shallows"), swapped = layoutScene(size, of(b), of(a), "shallows");
+      expect(swapped.waterY, `${a} ${b} ${size.width}`).toBeCloseTo(one.waterY!, 6);
     }
   });
 
