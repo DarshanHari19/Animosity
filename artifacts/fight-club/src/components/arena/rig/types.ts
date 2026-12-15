@@ -39,6 +39,12 @@ export type Contact = { strike: string[]; onto: string[]; aim: AimWeights };
 export type Attack = "charge" | "bite" | "grapple" | "finish";
 export type MarkKind = "scratch" | "scuff";
 
+/**
+ * A part that never bears the animal's weight. Over sand it either turns one way about its joint until it lies
+ * along the floor, or, for one that swings under it from either side, foreshortens up toward the joint.
+ */
+export type Limp = { joint: string; without?: string } & ({ bend: 1 | -1 } | { squash: true });
+
 export type Rig = {
   species: Species;
   family: Family;
@@ -47,7 +53,12 @@ export type Rig = {
   palette: Record<Color, string>;
   /** Named points bound to joints: weapons, target regions and hit-mark slots. */
   /** Parts that bend rather than bear weight, parents first. `bend` is the turn that raises the part. */
-  limp: { joint: string; bend: 1 | -1; without?: string }[];
+  limp: Limp[];
+  /**
+   * The limb that holds with each gripping anchor: one joint, or two with `bend` choosing which way the
+   * middle one points. Every name in a grapple's `strike` needs one.
+   */
+  chains: Partial<Record<string, { joints: [string] | [string, string]; bend: 1 | -1 }>>;
   anchors: Record<string, Anchor>;
   contacts: Record<Attack, Contact>;
   /** Where the kth hit mark of a kind sits. */

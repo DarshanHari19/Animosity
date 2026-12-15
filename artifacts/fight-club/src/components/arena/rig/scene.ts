@@ -1,7 +1,7 @@
 /** Placing two rigs on a stage and finding where a strike lands. Pure geometry, in stage pixels. */
 import { cubeRootScale } from "@/lib/arena";
 import { ACTIONS, getClip } from "./clips";
-import { apply, bounds, GROUND, jointMatrices, neutralPose, posedPolygons, rigExtent, samplePose, type Afloat, type Matrices } from "./pose";
+import { apply, bounds, GROUND, jointMatrices, neutralPose, bendJoints, posedPolygons, rigExtent, samplePose, type Afloat, type Matrices } from "./pose";
 import { RIGS } from "./rigs";
 import type { AimWeights, Contact, Pose, Side, Species, Terrain, Vec } from "./types";
 
@@ -21,8 +21,11 @@ export type Placement = {
 };
 export type Scene = Size & { groundY: number; terrain: Terrain; waterY: number | null; red: Placement; blue: Placement };
 
-/** One fighter at one instant: its pose, forward travel in pixels and any extra pitch to reach. */
-export type Fighter = { pose: Pose; dx: number; aim: number; aimWith?: AimWeights };
+/**
+ * One fighter at one instant: its pose, forward travel and hoist in pixels, any extra pitch to reach, and
+ * the angles of any limbs that are holding on.
+ */
+export type Fighter = { pose: Pose; dx: number; dy?: number; aim: number; aimWith?: AimWeights; bend?: Record<string, number> };
 
 /** Largest share of the stage one figure may cover, what the two may cover together, and where the feet go. */
 const MAX_WIDTH = 0.58;
@@ -113,31 +116,35 @@ export function layoutScene(
 }
 
 /** Art point to stage point, for a figure that has travelled `dx` toward its opponent. */
-export function toStage(p: Placement, [x, y]: Vec, dx = 0): Vec {
+export function toStage(p: Placement, [x, y]: Vec, dx = 0, dy = 0): Vec {
   const along = p.ox + p.scale * x + dx;
-  return [p.dir === 1 ? along : p.stageWidth - along, p.oy + p.scale * y];
+  return [p.dir === 1 ? along : p.stageWidth - along, p.oy + p.scale * y + dy];
 }
 
 export function fighterMatrices(scene: Scene, side: Side, f: Fighter): Matrices {
   const rig = RIGS[scene[side].species];
   const { afloat } = scene[side];
-  if (!f.aim) return jointMatrices(rig, f.pose, afloat);
-  const j = { ...f.pose.j };
-  for (const [joint, weight] of Object.entries(f.aimWith ?? { neck: 1 })) j[joint] = (j[joint] ?? 0) + f.aim * weight;
-  return jointMatrices(rig, { ...f.pose, j }, afloat);
+  let pose = f.pose;
+  if (f.aim) {
+    const j = { ...pose.j };
+    for (const [joint, weight] of Object.entries(f.aimWith ?? { neck: 1 })) j[joint] = (j[joint] ?? 0) + f.aim * weight;
+    pose = { ...pose, j };
+  }
+  const m = jointMatrices(rig, pose, afloat);
+  return f.bend ? bendJoints(rig, m, f.bend, afloat) : m;
 }
 
 export function fighterPolygons(scene: Scene, side: Side, f: Fighter): Vec[][] {
   const p = scene[side];
   const m = fighterMatrices(scene, side, f);
-  return posedPolygons(RIGS[p.species], f.pose, m).map((poly) => poly.map((pt) => toStage(p, pt, f.dx)));
+  return posedPolygons(RIGS[p.species], f.pose, m).map((poly) => poly.map((pt) => toStage(p, pt, f.dx, f.dy)));
 }
 
 /** A named anchor of one fighter, in stage pixels. */
 export function anchorPoint(scene: Scene, side: Side, f: Fighter, name: string, m: Matrices = fighterMatrices(scene, side, f)): Vec {
   const p = scene[side];
   const { joint, at } = RIGS[p.species].anchors[name]!;
-  return toStage(p, apply(m[joint]!, at), f.dx);
+  return toStage(p, apply(m[joint]!, at), f.dx, f.dy);
 }
 
 /** The strike anchor with the aim joint pitched: what a contact pair moves. */
@@ -165,8 +172,10 @@ export function signedDistance(point: Vec, polys: Vec[][]): number {
       const u = len ? Math.min(1, Math.max(0, ((point[0] - ax) * (bx - ax) + (point[1] - ay) * (by - ay)) / len)) : 0;
       near = Math.min(near, Math.hypot(point[0] - ax - u * (bx - ax), point[1] - ay - u * (by - ay)));
     }
-    if (inside(point, poly)) depth = Math.max(depth, near);
-    else gap = Math.min(gap, near);
+    const within = inside(point, poly);
+    if (within) depth = Math.max(depth, near);
+    // Inside at no depth is on the outline.
+    if (!within || near === 0) gap = Math.min(gap, near);
   }
   return depth > 0 ? -depth : gap;
 }

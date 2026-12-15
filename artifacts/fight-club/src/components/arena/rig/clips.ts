@@ -528,6 +528,9 @@ const SPECIES_OVERRIDES: Record<Species, Partial<Record<ActionName, Override>>> 
   Orca: {},
 };
 
+/** Signature moves that only make sense done to someone: skipped when both act the move and neither wins it. */
+const ONE_SIDED = new Set<Override>([CROC_DEATH_ROLL]);
+
 const cache = new Map<string, Clip>();
 
 /** Which clip each side of a move plays. The target gets its own, never a copy of the attacker's. */
@@ -568,13 +571,14 @@ function swim(base: Clip, family: Family): Clip {
   };
 }
 
-export function getClip(species: Species, move: Move | ActionName, role: Role = "actor", afloat = false): Clip {
+export function getClip(species: Species, move: Move | ActionName, role: Role = "actor", afloat = false, mutual = false): Clip {
   const action = CAST[move]?.[role] ?? (move as ActionName);
-  const key = `${species}:${action}:${afloat}`;
+  const key = `${species}:${action}:${afloat}:${mutual}`;
   let found = cache.get(key);
   if (!found) {
     const base = FAMILY[RIGS[species].family][action];
-    found = SPECIES_OVERRIDES[species][action]?.(base) ?? base;
+    const signature = SPECIES_OVERRIDES[species][action];
+    found = (signature && !(mutual && ONE_SIDED.has(signature)) ? signature(base) : base);
     // A fallen animal floats as it fell.
     if (afloat && action !== "knockdown") found = swim(found, RIGS[species].family);
     cache.set(key, found);

@@ -138,6 +138,10 @@ export const LION: Rig = {
     { joint: "tail2", bend: 1 },
     { joint: "tail3", bend: 1 },
   ],
+  chains: {
+    paw_r: { joints: ["nf1", "nf2"], bend: 1 },
+    paw_l: { joints: ["ff1", "ff2"], bend: 1 },
+  },
   anchors: {
     jaw: { joint: "head", at: [232, 69] },
     paw_r: { joint: "nf3", at: [172, 132] },

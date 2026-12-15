@@ -144,6 +144,20 @@ describe("weight-bearing", () => {
   };
   const LEGS = /^[nf][fh]\d$/;
 
+  it("swings a trunk past the sand under a lowered head without a jump", () => {
+    const rig = RIGS["African bush elephant"];
+    const tip = (swing: number) => {
+      const pose = { ...neutralPose(), j: { neck: 30, head: 20, trunk1: swing, trunk2: swing, trunk3: swing } };
+      return apply(jointMatrices(rig, pose).trunk3!, rig.anchors.trunk!.at);
+    };
+    let [x, y] = tip(-50);
+    for (let swing = -49; swing <= 50; swing++) {
+      const [nx, ny] = tip(swing);
+      expect(Math.hypot(nx - x, ny - y), `at ${swing}`).toBeLessThan(6);
+      [x, y] = [nx, ny];
+    }
+  });
+
   it("never hoists an animal onto its own head, jaw, trunk or tail: they bend to lie on the sand", () => {
     const cases: [Species, Record<string, number>, RegExp][] = [
       ["Saltwater crocodile", { neck: 60 }, /^(neck|head|jaw)$/],

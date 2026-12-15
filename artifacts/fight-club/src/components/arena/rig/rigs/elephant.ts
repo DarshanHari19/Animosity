@@ -132,12 +132,13 @@ export const ELEPHANT: Rig = {
     { joint: "neck", bend: -1, without: "trunk1" },
     { joint: "head", bend: -1, without: "trunk1" },
     { joint: "jaw", bend: -1 },
-    { joint: "trunk1", bend: -1 },
-    { joint: "trunk2", bend: -1 },
-    { joint: "trunk3", bend: -1 },
+    { joint: "trunk1", squash: true },
     { joint: "tail1", bend: 1 },
     { joint: "tail2", bend: 1 },
   ],
+  chains: {
+    trunk: { joints: ["trunk1", "trunk2"], bend: 1 },
+  },
   anchors: {
     tusk: { joint: "head", at: [246, 68] },
     trunk: { joint: "trunk3", at: [234, 128] },
@@ -157,10 +158,10 @@ export const ELEPHANT: Rig = {
     mark_thigh: { joint: "nh1", at: [52, 84] },
   },
   contacts: {
-    charge: { strike: ["tusk"], onto: ["face", "shoulder", "neck", "head", "flank", "leg"], aim: { neck: 1, head: 0.5, trunk1: 1.5, trunk2: 1 } },
-    bite: { strike: ["tusk"], onto: ["face", "shoulder", "neck", "head", "flank", "leg"], aim: { neck: 1, head: 0.5, trunk1: 1.5, trunk2: 1 } },
+    charge: { strike: ["tusk"], onto: ["face", "shoulder", "neck", "head", "flank", "leg"], aim: { neck: 1, head: 0.5 } },
+    bite: { strike: ["tusk"], onto: ["face", "shoulder", "neck", "head", "flank", "leg"], aim: { neck: 1, head: 0.5 } },
     grapple: { strike: ["trunk"], onto: ["face", "neck", "head", "shoulder", "back", "leg"], aim: { trunk1: 1, trunk2: 0.8, trunk3: 0.5, neck: 0.4 } },
-    finish: { strike: ["tusk"], onto: ["face", "shoulder", "neck", "head", "flank", "leg"], aim: { neck: 1, head: 0.5, trunk1: 1.5, trunk2: 1 } },
+    finish: { strike: ["tusk"], onto: ["face", "shoulder", "neck", "head", "flank", "leg"], aim: { neck: 1, head: 0.5 } },
   },
   marks: { scratch: ["mark_shoulder", "mark_flank", "mark_haunch"], scuff: ["mark_chest", "mark_belly", "mark_thigh"] },
   feet: {

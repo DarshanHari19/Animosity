@@ -193,6 +193,21 @@ describe("framing", () => {
   }, 60_000);
 });
 
+describe("a grapple nobody is shown winning", () => {
+  it("death rolls only for a crocodile that is the known attacker", () => {
+    const rolled = (actor: Side | null) => {
+      const tl = buildTimeline(scene("Saltwater crocodile", "Saltwater crocodile"), [{ action: "grapple", actor }], 4);
+      const turned = { red: false, blue: false };
+      for (let t = 0; t <= BEAT_MS; t += 10) {
+        for (const side of ["red", "blue"] as const) turned[side] ||= frameAt(tl, t).fighters[side].pose.root.sy < 0;
+      }
+      return turned;
+    };
+    expect(rolled("red")).toEqual({ red: true, blue: false });
+    expect(rolled(null)).toEqual({ red: false, blue: false });
+  });
+});
+
 describe("footing", () => {
   it("keeps a foot on the sand whenever a standing fighter isn't leaping or thrown, even while it stoops to strike", () => {
     const faults = new Map<string, number>();

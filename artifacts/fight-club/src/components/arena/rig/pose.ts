@@ -22,6 +22,11 @@ export function multiply(p: Matrix, q: Matrix): Matrix {
   ];
 }
 
+export function invert([a, b, c, d, e, f]: Matrix): Matrix {
+  const det = a * d - b * c;
+  return [d / det, -b / det, -c / det, a / det, (c * f - d * e) / det, (b * e - a * f) / det];
+}
+
 /** Rotate by `deg` (positive is clockwise on screen) and scale, about a fixed point. */
 export function about([px, py]: Vec, deg: number, sx = 1, sy = 1): Matrix {
   const r = (deg * Math.PI) / 180;
@@ -96,8 +101,6 @@ export function posedPolygons(rig: Rig, pose: Pose, m: Matrices = jointMatrices(
     .map((s) => shapePoints(s, part.joint, m)));
 }
 
-const upright = ({ rot, sy }: Root) => (Math.cos((rot * Math.PI) / 180) * sy < 0 ? -1 : 1);
-
 /** The only points of a joint's drawing that can ever be its lowest: the corners of its outline. */
 function hull(points: Vec[]): Vec[] {
   if (points.length < 3) return points;
@@ -156,9 +159,43 @@ function lowest({ pts, joints }: Carried, m: Matrices): number {
   return max;
 }
 
-/** The most a limp joint gives way, and the coarse step the search starts with. */
+/** The most a limp joint gives way. */
 const GIVE = 150;
-const GIVE_STEP = 10;
+const ease = (u: number) => { const v = Math.min(1, Math.max(0, u)); return v * v * (3 - 2 * v); };
+
+/**
+ * How far (degrees, turning `dir`) a joint must turn for everything it carries to clear `floor`. Each point
+ * rides a circle about the joint, so this is solved outright and changes smoothly as the pose does.
+ *
+ * A part swinging under the floor from the near side to the far one can't be both bent the declared way and
+ * continuous all the way across. Its turn fades out over the far half, so it swings through instead of
+ * snapping to the other side.
+ */
+function needed(rig: Rig, mine: Carried, joint: string, j: Record<string, number>, m: Matrices, floor: number, dir: number): number {
+  const top = rig.joints.find((x) => x.id === joint)!;
+  const [, b, , d, , f] = m[top.parent ?? "root"]!;
+  const [px, py] = top.pivot;
+  const base = b * px + d * py + f;
+  let give = 0;
+  mine.pts.forEach((pt, i) => {
+    // The point in the frame of the joint's parent, turned by everything between it and there.
+    let q = pt;
+    for (let id: string | null = mine.joints[i]!; id && id !== top.parent; ) {
+      const at = rig.joints.find((x) => x.id === id)!;
+      if (j[id]) q = apply(about(at.pivot, j[id]!), q);
+      id = at.parent;
+    }
+    const rx = q[0] - px, ry = q[1] - py;
+    const along = b * rx + d * ry, across = d * rx - b * ry;
+    const radius = Math.hypot(along, across);
+    if (base + along <= floor || radius < 1e-9) return;
+    const clear = Math.acos(Math.max(-1, Math.min(1, (floor - base) / radius)));
+    // Where it hangs relative to straight down: positive on the side the joint bends toward.
+    const side = dir * -Math.atan2(across, along);
+    give = Math.max(give, (clear - side) * ease(1 + side / clear));
+  });
+  return Math.min(GIVE, (give * 180) / Math.PI);
+}
 
 /**
  * Tails, necks, jaws and trunks never bear the weight: one that would hang below `floor` bends back until it
@@ -167,25 +204,49 @@ const GIVE_STEP = 10;
 function settle(rig: Rig, pose: Pose, m: Matrices, floor: number): Matrices {
   const { limp } = carried(rig);
   const j = { ...pose.j };
-  rig.limp.forEach(({ joint, bend }, i) => {
-    const mine = limp[i]!;
-    if (lowest(mine, m) <= floor) return;
-    const sign = bend * upright(pose.root);
-    const from = j[joint] ?? 0;
-    const at = (give: number) => localMatrices(rig, { ...pose, j: { ...j, [joint]: from + sign * give } });
-    let under = 0, over = GIVE_STEP;
-    while (over < GIVE && lowest(mine, at(over)) > floor) { under = over; over += GIVE_STEP; }
-    // It can't be cleared by this joint alone: leave it to the next one down.
-    if (lowest(mine, at(over)) > floor) return;
-    for (let n = 0; n < 6; n++) {
-      const mid = (under + over) / 2;
-      if (lowest(mine, at(mid)) > floor) under = mid;
-      else over = mid;
-    }
-    j[joint] = from + sign * over;
-    m = at(over);
+  // Upside down, the turn that raises a part is the other one. It fades out as the body passes side on.
+  const facing = Math.cos((pose.root.rot * Math.PI) / 180) * pose.root.sy;
+  const weight = Math.min(1, Math.abs(facing) * 2);
+  if (!weight) return m;
+  rig.limp.forEach((part, i) => {
+    if ("squash" in part) return;
+    const { joint, bend } = part;
+    const dir = bend * (facing < 0 ? -1 : 1);
+    const give = needed(rig, limp[i]!, joint, j, m, floor, dir) * weight;
+    if (give <= 0) return;
+    j[joint] = (j[joint] ?? 0) + dir * give;
+    m = localMatrices(rig, { ...pose, j });
   });
   return m;
+}
+
+/** The shortest a squashed part gets, as a share of its hanging length. */
+const SQUASH = 0.2;
+
+/**
+ * Presses the squashing parts up toward their root until they clear `floor`. Unlike a turn this has no
+ * direction to choose, so a part swinging from one side to the other stays put from frame to frame.
+ */
+function squash(rig: Rig, m: Matrices, floor: number): Matrices {
+  const { limp } = carried(rig);
+  let out = m;
+  rig.limp.forEach((part, i) => {
+    if (!("squash" in part)) return;
+    const reach = lowest(limp[i]!, out);
+    if (reach <= floor) return;
+    const top = rig.joints.find((j) => j.id === part.joint)!;
+    const py = apply(out[top.parent ?? "root"]!, top.pivot)[1];
+    const k = Math.max(SQUASH, Math.min(1, (floor - py) / (reach - py)));
+    const press: Matrix = [1, 0, 0, k, 0, py * (1 - k)];
+    out = { ...out };
+    // Joints are listed parent first.
+    const under = new Set([part.joint]);
+    for (const j of rig.joints) if (under.has(j.id) || (j.parent && under.has(j.parent))) {
+      under.add(j.id);
+      out[j.id] = multiply(press, out[j.id]!);
+    }
+  });
+  return out;
 }
 
 /** Where a floating animal rides: the art y for its swim anchor, and the sand under it if any. */
@@ -198,8 +259,11 @@ export function jointMatrices(rig: Rig, pose: Pose, afloat?: Afloat): Matrices {
     return afloat!.y - apply(from[joint]!, at)[1] - pose.root.lift;
   };
   // In open water nothing is in the way. Over sand, limp parts may not reach under it or bear the weight.
-  if (!afloat) m = settle(rig, pose, m, lowest(carried(rig).support, m));
-  else if (afloat.floor) m = settle(rig, pose, m, Math.max(lowest(carried(rig).support, m), GROUND - ride(m)));
+  if (!afloat || afloat.floor) {
+    const support = lowest(carried(rig).support, m);
+    const floor = afloat ? Math.max(support, GROUND - ride(m)) : support;
+    m = squash(rig, settle(rig, pose, m, floor), floor);
+  }
   // Whatever the joints do, the lowest point rests on the ground line, or the swim anchor rides at its
   // line in the water (never through the sand, where there is sand); `lift` then raises it.
   let dy: number;
@@ -210,6 +274,23 @@ export function jointMatrices(rig: Rig, pose: Pose, afloat?: Afloat): Matrices {
   } else dy = GROUND - lowest(carried(rig).all, m) - Math.max(0, pose.root.lift);
   if (dy !== 0) for (const id of Object.keys(m)) m[id] = [m[id]![0], m[id]![1], m[id]![2], m[id]![3], m[id]![4], m[id]![5] + dy];
   return m;
+}
+
+/**
+ * Re-turns some joints of an already placed figure: same body, same ground, new limbs. `angles` must name
+ * every joint below any it re-turns.
+ */
+export function bendJoints(rig: Rig, m: Matrices, angles: Record<string, number>, afloat?: Afloat): Matrices {
+  const out = { ...m };
+  // Joints are listed parent first.
+  for (const joint of rig.joints) {
+    const turn = angles[joint.id];
+    if (turn !== undefined) out[joint.id] = multiply(out[joint.parent ?? "root"]!, about(joint.pivot, turn));
+  }
+  if (afloat && !afloat.floor) return out;
+  // Re-turned joints lost any squash they had. The body hasn't moved, so the floor hasn't either.
+  const support = lowest(carried(rig).support, out);
+  return squash(rig, out, afloat ? GROUND : support);
 }
 
 export function lowestPoint(rig: Rig, pose: Pose): number {

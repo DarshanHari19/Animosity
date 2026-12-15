@@ -9,6 +9,7 @@ import { heightOf, overlapDepth, renderedAnchor, renderedPolygons, signedSeparat
 import { createPlayhead } from "./playhead";
 import { RigStage } from "./rig-stage";
 import { RIGS, SPECIES } from "./rigs";
+import { signedDistance } from "./scene";
 import type { Side, Species } from "./types";
 
 vi.mock("./rig.css", () => ({}));
@@ -39,6 +40,20 @@ function mount({ red, blue, size }: Case, action: (typeof ATTACKS)[number] | "do
 const label = (c: Case, action: string) => `${c.red} v ${c.blue}, ${c.actor} ${action}, ${c.size.width}`;
 const other = (s: Side): Side => (s === "red" ? "blue" : "red");
 
+describe("distance to a silhouette", () => {
+  it("is zero on an outline, however the point falls on it and whatever else is around", () => {
+    const square: [number, number][] = [[0, 0], [10, 0], [10, 10], [0, 10]];
+    const far: [number, number][] = [[100, 0], [110, 0], [110, 10], [100, 10]];
+    for (const measure of [signedDistance, signedSeparation]) {
+      for (const point of [[0, 0], [5, 0], [0, 5], [10, 5], [5, 10], [10, 10]] as [number, number][]) {
+        expect(Math.abs(measure(point, [square, far])), `${measure.name} ${point}`).toBe(0);
+      }
+      expect(measure([13, 5], [square, far])).toBe(3);
+      expect(measure([8, 5], [square, far])).toBe(-2);
+    }
+  });
+});
+
 describe("rigs", () => {
   it("name their anchors, put each on a joint they have, and give every attack a contact pair", () => {
     for (const species of SPECIES) {
@@ -50,6 +65,16 @@ describe("rigs", () => {
         expect(pair.strike.length, `${species} ${action}`).toBeGreaterThan(0);
         for (const name of [...pair.strike, ...pair.onto]) expect(rig.anchors[name], `${species} ${action} ${name}`).toBeDefined();
         for (const joint of Object.keys(pair.aim)) expect(joints.has(joint), `${species} ${action} aims ${joint}`).toBe(true);
+        // Every strike anchor listed is required to make contact: a held one by its own limb, and a single
+        // blow can only be aimed with one.
+        if (action !== "grapple") expect(pair.strike, `${species} ${action}`).toHaveLength(1);
+        else for (const name of pair.strike) {
+          const chain = rig.chains[name]!;
+          expect(chain, `${species} ${name} has no limb to hold with`).toBeDefined();
+          const above: string[] = [];
+          for (let id: string | null = rig.anchors[name]!.joint; id; id = rig.joints.find((j) => j.id === id)!.parent) above.push(id);
+          for (const joint of chain.joints) expect(above, `${species} ${name} ${joint}`).toContain(joint);
+        }
       }
     }
     expect(RIGS["African bush elephant"].contacts.charge.strike).toEqual(["tusk"]);

@@ -93,6 +93,9 @@ export const ORCA: Rig = {
     { joint: "tail2", bend: 1 },
     { joint: "tail3", bend: 1 },
   ],
+  chains: {
+    jaw: { joints: ["neck"], bend: 1 },
+  },
   anchors: {
     jaw: { joint: "head", at: [229, 99] },
     face: { joint: "head", at: [222, 94] },

@@ -50,7 +50,7 @@ function paintFighter(nodes: Nodes, scene: Scene, side: Side, fighter: Fighter) 
   const p = scene[side];
   const rig = RIGS[p.species];
   const m = fighterMatrices(scene, side, fighter);
-  const [x, y] = toStage(p, [0, 0], fighter.dx);
+  const [x, y] = toStage(p, [0, 0], fighter.dx, fighter.dy);
   const fig = nodes.figure[side];
   write(fig, "transform", matrixAttr([p.dir * p.scale, 0, 0, p.scale, x, y]));
   paintRig(fig, rig, m, fighter.pose.eyes);

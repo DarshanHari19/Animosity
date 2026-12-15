@@ -140,6 +140,9 @@ export const CROCODILE: Rig = {
     { joint: "tail2", bend: 1 },
     { joint: "tail3", bend: 1 },
   ],
+  chains: {
+    jaw: { joints: ["neck"], bend: 1 },
+  },
   anchors: {
     jaw: { joint: "head", at: [234, 110] },
     face: { joint: "head", at: [226, 106] },

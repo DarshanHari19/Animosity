@@ -50,8 +50,9 @@ export function signedSeparation(point: Vec, polys: Vec[][]): number {
   let gap = Infinity, depth = 0;
   for (const poly of polys) {
     const d = toEdge(point, poly);
-    if (inside(point, poly)) depth = Math.max(depth, d);
-    else gap = Math.min(gap, d);
+    const within = inside(point, poly);
+    if (within) depth = Math.max(depth, d);
+    if (!within || d === 0) gap = Math.min(gap, d);
   }
   return depth > 0 ? -depth : gap;
 }
