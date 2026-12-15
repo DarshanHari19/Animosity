@@ -28,10 +28,11 @@ Known and deliberately not done in the prototype; none of them blocks a rig bein
 - **Elephant's fast window** (`QUICK`) covers its body as well as its trunk; it should be narrowed to the trunk
   and what hangs off it.
 - **Croc's near foreleg** is declared off the ground for longer than the roll needs; trim the window.
-- **Per-pair solver benchmark.** Authored holds cut a grapple beat to 5 ms on average and 11 ms at worst at 4×
-  CPU slowdown (every pairing, floor and size). What is left is the strikes and dodges, which still search:
-  the worst beat is 158 ms (elephant against crocodile, a finish) and the worst whole six-beat bout 463 ms
-  (mean 238 ms), over six rigs. Replace their search the same way (batch 1, step 2) before slicing anything.
+- **Strike and dodge cost.** Strikes and dodges are placed in closed form from `strikes.ts` (`BLOWS`: per ordered
+  body-type pair and move, which anchor of the victim the blow lands on and who is painted in front); there is
+  no search. At 4x CPU slowdown, every pairing, floor and size, the worst beat is 34 ms (a dodge, on the first
+  call) and the worst whole six-beat bout 44 ms (mean 17 ms). A new body type needs a row and a column in `BLOWS`;
+  a new rig with an existing body type needs nothing. If a blow looks wrong, change its cell, never one pair.
 - **The elephant's trunk is hard to see** when it grapples the crocodile in the shallows (the water and the
   croc's body hide it); give it a pose that shows.
 - **Komodo belly support.** There is no way to declare a belly that rests on the floor; add it with the Komodo
@@ -40,20 +41,9 @@ Known and deliberately not done in the prototype; none of them blocks a rig bein
   planted unless it says `lifted`; a `held` stance may lift the front feet (`lifted: ["nf","ff"]`) and rear
   (-14° on `heavy>heavy`; -20° took the elephant out of the top of the stage on a phone). `look.ts` refuses a
   hold that leaves the stage or goes under the caption.
-- **Weapon limbs and `REACH` (2.2).** Excused overlap inside a zone, measured over every pair and floor:
-  croc head against orca head 21.7 px (grapple, desktop shallows); elephant trunk against lion neck 20.5;
-  croc head against orca head in a bite 19.5; elephant trunk against lion forearm 16.8 and jaw 16.6; croc head
-  against elephant trunk 15.5. The weapon lists behind them: lion `charge`/`bite` head, jaw and neck (the mane
-  is a weapon), `finish` those plus both forelegs; croc `grapple` head, jaw and neck (the roll needs them),
-  `charge`/`bite`/`finish` head and jaw; orca head and jaw for all four moves; elephant tusk for `charge`,
-  `bite` and `finish`, trunk 1-3 and `clash: [tusk]` for `grapple`. Only the lion's grapple was narrowed this
-  round. Lowering `REACH` to 1.5 was tried and broke the lion against the elephant and the snap audit, because
-  the solver searches with the same discs; it needs the other three rigs' contacts split like the lion's
-  (`also`) first.
-- **Solver is sensitive to the discs.** A change to a rig's `limb`, `onto`, `also` or `reach` re-picks the stance
-  of every pairing it touches, and a pairing that was clean can pick up a 13 px snap or a late ink contact
-  (this round: the lion against the elephant on a phone). Run the whole `rig/` suite after any such change,
-  not only the acceptance of the pair.
+- **Weapon limbs and `REACH` (2.2).** The strike's reach and the zones where a striking limb may sit inside what
+  it strikes come from each rig's `limb`, `onto`, `also` and `reach`; placement itself no longer depends on them,
+  but the overlap audit and the 6 px landing check do. Run the whole `rig/` suite after changing any of them.
 
 ## Moved here from the fourth review: measure on the real page
 
@@ -95,7 +85,9 @@ None of these affects how a rig is authored, and each has to be measured in the 
   nothing again. A resize or rotation solves again.
 - Measured in desktop Chrome at 4× CPU slowdown, on the dev server: no task over 50 ms after picking a new
   bout in the lab. Over every pairing, floor and stage size, the longest work before the first slice was
-  21 ms and the longest single step of the solver 16 ms. Not measured on a phone.
+  23 ms and the longest single step 41 ms (the first one of a page, still cold). Cold mount of the lab bout has
+  two long tasks (132 ms of page boot, 150 ms of mounting the stage); resize and rotation have none. Not
+  measured on a phone.
 
 ## Sizes
 
