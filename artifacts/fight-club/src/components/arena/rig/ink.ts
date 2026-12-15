@@ -36,7 +36,14 @@ const apart = (a: Box, b: Box, by: number) =>
 export type Shapes = { polys: Vec[][]; boxes: Box[]; box: Box };
 export function shapes(polys: Vec[][]): Shapes {
   const boxes = polys.map(boxOf);
-  return { polys, boxes, box: boxOf(boxes.flatMap((b): Vec[] => [[b.minX, b.minY], [b.maxX, b.maxY]])) };
+  const box = { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity };
+  for (const b of boxes) {
+    if (b.minX < box.minX) box.minX = b.minX;
+    if (b.maxX > box.maxX) box.maxX = b.maxX;
+    if (b.minY < box.minY) box.minY = b.minY;
+    if (b.maxY > box.maxY) box.maxY = b.maxY;
+  }
+  return { polys, boxes, box };
 }
 
 function inside(x: number, y: number, poly: Vec[]): boolean {
@@ -48,12 +55,14 @@ function inside(x: number, y: number, poly: Vec[]): boolean {
   return hit;
 }
 
-/** The nearest point of segment ab to p. */
-function onto(p: Vec, a: Vec, b: Vec): Vec {
-  const dx = b[0] - a[0], dy = b[1] - a[1];
-  const len = dx * dx + dy * dy;
-  const u = len ? Math.min(1, Math.max(0, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / len)) : 0;
-  return [a[0] + u * dx, a[1] + u * dy];
+/** Half way from p to the nearest point of segment ab, if that is nearer than `gap`. */
+function beside(p: Vec, a: Vec, b: Vec, gap: number): Vec | null {
+  const sx = b[0] - a[0], sy = b[1] - a[1];
+  const len = sx * sx + sy * sy;
+  const u = len ? Math.min(1, Math.max(0, ((p[0] - a[0]) * sx + (p[1] - a[1]) * sy) / len)) : 0;
+  const x = a[0] + u * sx, y = a[1] + u * sy;
+  const dx = p[0] - x, dy = p[1] - y;
+  return dx * dx + dy * dy < gap * gap ? [(p[0] + x) / 2, (p[1] + y) / 2] : null;
 }
 
 /** Where two segments cross, or come nearer than `gap`; null if they don't. */
@@ -64,12 +73,7 @@ function near(a: Vec, b: Vec, c: Vec, d: Vec, gap: number): Vec | null {
     const u = ((c[0] - a[0]) * sy - (c[1] - a[1]) * sx) / det, v = ((c[0] - a[0]) * ry - (c[1] - a[1]) * rx) / det;
     if (u >= 0 && u <= 1 && v >= 0 && v <= 1) return [a[0] + u * rx, a[1] + u * ry];
   }
-  for (const [p, from, to] of [[a, c, d], [b, c, d], [c, a, b], [d, a, b]] as const) {
-    const q = onto(p, from, to);
-    const dx = p[0] - q[0], dy = p[1] - q[1];
-    if (dx * dx + dy * dy < gap * gap) return [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
-  }
-  return null;
+  return beside(a, c, d, gap) ?? beside(b, c, d, gap) ?? beside(c, a, b, gap) ?? beside(d, a, b, gap);
 }
 
 const excused = ([x, y]: Vec, zones: readonly Zone[]) => zones.some((z) => (x - z.at[0]) ** 2 + (y - z.at[1]) ** 2 <= z.r * z.r);

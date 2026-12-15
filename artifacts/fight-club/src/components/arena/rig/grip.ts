@@ -5,7 +5,7 @@
 import { contactRadius, headway, shapes, type Zone } from "./ink";
 import { apply, invert, jointMatrices, multiply, type Matrices } from "./pose";
 import { RIGS } from "./rigs/registry";
-import { anchorPoint, fighterMatrices, fighterPolygons, signedDistance, toStage, type Fighter, type Scene } from "./scene";
+import { anchorPoint, buried, fighterMatrices, fighterPolygons, signedDistance, toStage, type Fighter, type Scene } from "./scene";
 import type { Rig, Side, Vec } from "./types";
 
 /** A point on the held animal, riding one of its joints. */
@@ -165,7 +165,7 @@ function surface(scene: Scene, side: Side, fighter: Fighter): { point: GripPoint
       const spots: Vec[] = ja === jb ? [a, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]] : [a];
       for (const at of spots) {
         const stage = toStage(scene[side], apply(m[ja]!, at), fighter.dx, fighter.dy);
-        if (signedDistance(stage, polys) >= -1.5) found.push({ point: { joint: ja, at }, stage });
+        if (!buried(stage, polys, 1.5)) found.push({ point: { joint: ja, at }, stage });
       }
     });
   }

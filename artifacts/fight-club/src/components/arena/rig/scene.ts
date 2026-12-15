@@ -2,9 +2,9 @@
 import { cubeRootScale } from "@/lib/arena";
 import { contactRadius, headway, shapes } from "./ink";
 import { ACTIONS, getClip } from "./clips";
-import { apply, bounds, GROUND, jointMatrices, neutralPose, posedPolygons, rigExtent, samplePose, type Afloat, type Matrices } from "./pose";
+import { apply, bounds, extremes, GROUND, jointMatrices, neutralPose, posedPolygons, rigExtent, samplePose, type Afloat, type Matrices } from "./pose";
 import { RIGS } from "./rigs/registry";
-import type { AimWeights, Contact, Pose, Side, Species, Terrain, Vec } from "./types";
+import type { AimWeights, Contact, Pose, Rig, Side, Species, Terrain, Vec } from "./types";
 
 export type Size = { width: number; height: number };
 export type Placement = {
@@ -126,6 +126,11 @@ export function toStage(p: Placement, [x, y]: Vec, dx = 0, dy = 0): Vec {
 export function fighterMatrices(scene: Scene, side: Side, f: Fighter): Matrices {
   const rig = RIGS[scene[side].species];
   const { afloat } = scene[side];
+  // One look at a fighter asks for these several times over: to keep it off its wall, to outline it, and to
+  // find its anchors. Poses are never altered once made, so the pose itself says whether they still hold.
+  const last = lastPosed.get(f.pose);
+  if (last && last.rig === rig && last.afloat === afloat && last.aim === f.aim && last.aimWith === f.aimWith && last.bend === f.bend)
+    return last.m;
   let pose = f.pose;
   if (f.aim) {
     const j = { ...pose.j };
@@ -134,21 +139,24 @@ export function fighterMatrices(scene: Scene, side: Side, f: Fighter): Matrices 
   }
   // Holding limbs are part of the pose, so the figure is stood on the floor with them where they really are.
   if (f.bend) pose = { ...pose, j: { ...pose.j, ...f.bend } };
-  return jointMatrices(rig, pose, afloat);
+  const m = jointMatrices(rig, pose, afloat);
+  lastPosed.set(f.pose, { rig, afloat, aim: f.aim, aimWith: f.aimWith, bend: f.bend, m });
+  return m;
 }
+
+type Posed = { rig: Rig; afloat: Placement["afloat"]; aim: number; aimWith: Fighter["aimWith"]; bend: Fighter["bend"]; m: Matrices };
+const lastPosed = new WeakMap<Pose, Posed>();
 
 /** How far the drawing reaches back toward its own wall (stage px past it is positive), without building it. */
 export function behindWall(scene: Scene, side: Side, f: Fighter): number {
   const p = scene[side];
   const m = fighterMatrices(scene, side, f);
+  const { pts, joints } = extremes(RIGS[p.species], f.pose.eyes);
   let edge = Infinity;
-  for (const part of RIGS[p.species].parts) for (const shape of part.shapes) {
-    if (shape.detail || (shape.eyes && shape.eyes !== f.pose.eyes)) continue;
-    for (let i = 0; i < shape.pts.length; i++) {
-      const t = m[shape.bind?.[i] ?? part.joint]!, [x, y] = shape.pts[i]!;
-      const along = t[0] * x + t[2] * y + t[4];
-      if (along < edge) edge = along;
-    }
+  for (let i = 0; i < pts.length; i++) {
+    const t = m[joints[i]!]!, [x, y] = pts[i]!;
+    const along = t[0] * x + t[2] * y + t[4];
+    if (along < edge) edge = along;
   }
   // In its own frame both sides face the same way, so the back wall is at travel zero for either.
   return -(p.ox + p.scale * edge + f.dx);
@@ -157,7 +165,7 @@ export function behindWall(scene: Scene, side: Side, f: Fighter): number {
 export function fighterPolygons(scene: Scene, side: Side, f: Fighter): Vec[][] {
   const p = scene[side];
   const m = fighterMatrices(scene, side, f);
-  return posedPolygons(RIGS[p.species], f.pose, m).map((poly) => poly.map((pt) => toStage(p, pt, f.dx, f.dy)));
+  return posedPolygons(RIGS[p.species], f.pose, m, (pt) => toStage(p, pt, f.dx, f.dy));
 }
 
 /** A named anchor of one fighter, in stage pixels. */
@@ -181,23 +189,39 @@ function inside([x, y]: Vec, poly: Vec[]): boolean {
   return hit;
 }
 
+/** How far a point is from a polygon's outline, or any figure no more than `enough` once it is that near. */
+function toOutline(point: Vec, poly: Vec[], enough: number): number {
+  let near = Infinity;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [ax, ay] = poly[j]!, [bx, by] = poly[i]!;
+    // An edge whose box is no nearer than the best so far can't better it.
+    if (Math.max(Math.min(ax, bx) - point[0], point[0] - Math.max(ax, bx),
+      Math.min(ay, by) - point[1], point[1] - Math.max(ay, by)) >= near) continue;
+    const len = (bx - ax) ** 2 + (by - ay) ** 2;
+    const u = len ? Math.min(1, Math.max(0, ((point[0] - ax) * (bx - ax) + (point[1] - ay) * (by - ay)) / len)) : 0;
+    near = Math.min(near, Math.hypot(point[0] - ax - u * (bx - ax), point[1] - ay - u * (by - ay)));
+    if (near <= enough) break;
+  }
+  return near;
+}
+
 /** Positive: the gap to the nearest polygon. Negative: how deep inside one the point is. */
 export function signedDistance(point: Vec, polys: Vec[][]): number {
   let gap = Infinity, depth = 0;
   for (const poly of polys) {
-    let near = Infinity;
-    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-      const [ax, ay] = poly[j]!, [bx, by] = poly[i]!;
-      const len = (bx - ax) ** 2 + (by - ay) ** 2;
-      const u = len ? Math.min(1, Math.max(0, ((point[0] - ax) * (bx - ax) + (point[1] - ay) * (by - ay)) / len)) : 0;
-      near = Math.min(near, Math.hypot(point[0] - ax - u * (bx - ax), point[1] - ay - u * (by - ay)));
-    }
     const within = inside(point, poly);
+    // Inside, nearer than the depth already found changes nothing.
+    const near = toOutline(point, poly, within ? depth : 0);
     if (within) depth = Math.max(depth, near);
     // Inside at no depth is on the outline.
     if (!within || near === 0) gap = Math.min(gap, near);
   }
   return depth > 0 ? -depth : gap;
+}
+
+/** Whether a point lies deeper than `by` inside any of the polygons: `signedDistance` < -by, sooner. */
+export function buried(point: Vec, polys: Vec[][], by: number): boolean {
+  return polys.some((poly) => inside(point, poly) && toOutline(point, poly, by) > by);
 }
 
 /** The x where a horizontal line at `y` first meets the polygons, coming from the `dir` = +1 (left) side. */

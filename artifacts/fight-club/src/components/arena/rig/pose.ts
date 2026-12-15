@@ -1,5 +1,5 @@
 /** Pure pose sampling and forward kinematics. No DOM, no time source. */
-import type { Clip, Ease, Key, Pose, Rig, Root, Shape, Vec } from "./types";
+import type { Clip, Ease, Joint, Key, Pose, Rig, Root, Shape, Vec } from "./types";
 
 /** The line every animal stands on, in art units (the viewBox is 240 x 140). */
 export const GROUND = 136;
@@ -52,6 +52,18 @@ const EASES: Record<Ease, (u: number) => number> = {
 
 const lerp = (a: number, b: number, u: number) => a + (b - a) * u;
 
+const ROOT_CHANNELS = Object.keys(NEUTRAL_ROOT) as (keyof Root)[];
+
+/** The joints either of two keys turns, listed once per pair: clips are sampled thousands of times over. */
+const turnedCache = new WeakMap<Key, WeakMap<Key, string[]>>();
+function turned(a: Key, b: Key): string[] {
+  let after = turnedCache.get(a);
+  if (!after) turnedCache.set(a, (after = new WeakMap()));
+  let ids = after.get(b);
+  if (!ids) after.set(b, (ids = [...new Set([...Object.keys(a.j ?? {}), ...Object.keys(b.j ?? {})])]));
+  return ids;
+}
+
 /** The pose at `t` ms. Channels a key leaves out are neutral; outside the clip the ends hold. */
 export function samplePose(clip: Clip, t: number): Pose {
   const keys = clip.keys;
@@ -63,11 +75,11 @@ export function samplePose(clip: Clip, t: number): Pose {
   const u = EASES[b.ease ?? "inOut"](Math.min(Math.max(raw, 0), 1));
 
   const root = { ...NEUTRAL_ROOT };
-  for (const k of Object.keys(root) as (keyof Root)[]) {
+  for (const k of ROOT_CHANNELS) {
     root[k] = lerp(a.root?.[k] ?? NEUTRAL_ROOT[k], b.root?.[k] ?? NEUTRAL_ROOT[k], u);
   }
   const j: Record<string, number> = {};
-  for (const id of new Set([...Object.keys(a.j ?? {}), ...Object.keys(b.j ?? {})])) {
+  for (const id of turned(a, b)) {
     const v = lerp(a.j?.[id] ?? 0, b.j?.[id] ?? 0, u);
     if (v !== 0) j[id] = v;
   }
@@ -95,10 +107,44 @@ export function shapePoints(shape: Shape, joint: string, m: Matrices): Vec[] {
   return shape.pts.map((p, i) => apply(m[shape.bind?.[i] ?? joint]!, p));
 }
 
-export function posedPolygons(rig: Rig, pose: Pose, m: Matrices = jointMatrices(rig, pose)): Vec[][] {
-  return rig.parts.flatMap((part) => part.shapes
-    .filter((s) => !s.detail && (!s.eyes || s.eyes === pose.eyes))
-    .map((s) => shapePoints(s, part.joint, m)));
+/** The outlines a rig paints with these eyes, each with the joint it rides: listed once. */
+type Painted = { shape: Shape; joint: string };
+const paintedCache = new WeakMap<Rig, Map<Pose["eyes"], Painted[]>>();
+function painted(rig: Rig, eyes: Pose["eyes"]): Painted[] {
+  let byEyes = paintedCache.get(rig);
+  if (!byEyes) paintedCache.set(rig, (byEyes = new Map()));
+  let found = byEyes.get(eyes);
+  if (!found) byEyes.set(eyes, (found = rig.parts.flatMap((part) => part.shapes
+    .filter((s) => !s.detail && (!s.eyes || s.eyes === eyes))
+    .map((shape) => ({ shape, joint: part.joint })))));
+  return found;
+}
+
+/** The painted outlines of a posed figure, with `place` applied to every point. */
+export function posedPolygons(rig: Rig, pose: Pose, m: Matrices = jointMatrices(rig, pose), place?: (p: Vec) => Vec): Vec[][] {
+  return painted(rig, pose.eyes).map(({ shape, joint }) => shape.pts.map((p, i) => {
+    const posed = apply(m[shape.bind?.[i] ?? joint]!, p);
+    return place ? place(posed) : posed;
+  }));
+}
+
+const extremesCache = new WeakMap<Rig, Map<Pose["eyes"], Carried>>();
+/** The painted points that can be furthest in any direction: the corners of each joint's outline. */
+export function extremes(rig: Rig, eyes: Pose["eyes"]): Carried {
+  let byEyes = extremesCache.get(rig);
+  if (!byEyes) extremesCache.set(rig, (byEyes = new Map()));
+  let found = byEyes.get(eyes);
+  if (found) return found;
+  const all = painted(rig, eyes).flatMap(({ shape, joint }) => shape.pts.map((pt, i): [Vec, string] => [pt, shape.bind?.[i] ?? joint]));
+  found = { pts: [], joints: [] };
+  for (const joint of new Set(all.map(([, j]) => j))) {
+    for (const pt of hull(all.filter(([, j]) => j === joint).map(([p]) => p))) {
+      found.pts.push(pt);
+      found.joints.push(joint);
+    }
+  }
+  byEyes.set(eyes, found);
+  return found;
 }
 
 /** The only points of a joint's drawing that can ever be its lowest: the corners of its outline. */
@@ -119,7 +165,12 @@ function hull(points: Vec[]): Vec[] {
 
 /** Painted points with the joint each rides. */
 type Carried = { pts: Vec[]; joints: string[] };
-type Weights = { all: Carried; limp: Carried[]; support: Carried };
+/**
+ * A limp part's own joint, the joints that can turn its points, and for each point which of those do, from the
+ * point's joint up: worked out once, because `needed` is the hottest thing the solver does.
+ */
+type Limb = { top: Joint; used: Joint[]; chains: number[][] };
+type Weights = { all: Carried; limp: Carried[]; limbs: Limb[]; support: Carried };
 const carriedCache = new WeakMap<Rig, Weights>();
 
 /** What each rig rests on and what each limp joint carries, worked out once. */
@@ -140,9 +191,27 @@ function carried(rig: Rig): Weights {
     }
     return out;
   };
+  const limp = rig.limp.map(({ joint, without }) => pick((j) => under(j, joint) && !(without && under(j, without))));
+  const byId = new Map(rig.joints.map((j) => [j.id, j]));
+  const limbs = rig.limp.map(({ joint }, i): Limb => {
+    const top = byId.get(joint)!;
+    const used: Joint[] = [];
+    const chains = limp[i]!.joints.map((from) => {
+      const chain: number[] = [];
+      for (let id: string | null = from; id && id !== top.parent; ) {
+        const at: Joint = byId.get(id)!;
+        if (!used.includes(at)) used.push(at);
+        chain.push(used.indexOf(at));
+        id = at.parent;
+      }
+      return chain;
+    });
+    return { top, used, chains };
+  });
   found = {
     all: pick(() => true),
-    limp: rig.limp.map(({ joint, without }) => pick((j) => under(j, joint) && !(without && under(j, without)))),
+    limp,
+    limbs,
     support: pick((j) => !rig.limp.some(({ joint }) => under(j, joint))),
   };
   carriedCache.set(rig, found);
@@ -171,24 +240,23 @@ const ease = (u: number) => { const v = Math.min(1, Math.max(0, u)); return v * 
  * continuous all the way across. Its turn fades out over the far half, so it swings through instead of
  * snapping to the other side.
  */
-function needed(rig: Rig, mine: Carried, joint: string, j: Record<string, number>, m: Matrices, floor: number, dir: number): number {
-  const top = rig.joints.find((x) => x.id === joint)!;
+function needed(mine: Carried, { top, used, chains }: Limb, j: Record<string, number>, m: Matrices, floor: number, dir: number): number {
   const [, b, , d, , f] = m[top.parent ?? "root"]!;
   const [px, py] = top.pivot;
   const base = b * px + d * py + f;
+  const turns = used.map((at) => (j[at.id] ? about(at.pivot, j[at.id]!) : null));
   let give = 0;
   mine.pts.forEach((pt, i) => {
     // The point in the frame of the joint's parent, turned by everything between it and there.
     let q = pt;
-    for (let id: string | null = mine.joints[i]!; id && id !== top.parent; ) {
-      const at = rig.joints.find((x) => x.id === id)!;
-      if (j[id]) q = apply(about(at.pivot, j[id]!), q);
-      id = at.parent;
-    }
+    for (const k of chains[i]!) if (turns[k]) q = apply(turns[k]!, q);
     const rx = q[0] - px, ry = q[1] - py;
-    const along = b * rx + d * ry, across = d * rx - b * ry;
+    const along = b * rx + d * ry;
+    // Above the floor already, which most are: nothing more to work out.
+    if (base + along <= floor) return;
+    const across = d * rx - b * ry;
     const radius = Math.hypot(along, across);
-    if (base + along <= floor || radius < 1e-9) return;
+    if (radius < 1e-9) return;
     const clear = Math.acos(Math.max(-1, Math.min(1, (floor - base) / radius)));
     // Where it hangs relative to straight down: positive on the side the joint bends toward.
     const side = dir * -Math.atan2(across, along);
@@ -202,7 +270,7 @@ function needed(rig: Rig, mine: Carried, joint: string, j: Record<string, number
  * lies along it, so a low strike or a reeling body can't hoist the whole animal off the sand.
  */
 function settle(rig: Rig, pose: Pose, m: Matrices, floor: number): Matrices {
-  const { limp } = carried(rig);
+  const { limp, limbs } = carried(rig);
   const j = { ...pose.j };
   // Upside down, the turn that raises a part is the other one. It fades out as the body passes side on.
   const facing = Math.cos((pose.root.rot * Math.PI) / 180) * pose.root.sy;
@@ -212,7 +280,7 @@ function settle(rig: Rig, pose: Pose, m: Matrices, floor: number): Matrices {
     if ("squash" in part) return;
     const { joint, bend } = part;
     const dir = bend * (facing < 0 ? -1 : 1);
-    const give = needed(rig, limp[i]!, joint, j, m, floor, dir) * weight;
+    const give = needed(limp[i]!, limbs[i]!, j, m, floor, dir) * weight;
     if (give <= 0) return;
     j[joint] = (j[joint] ?? 0) + dir * give;
     m = localMatrices(rig, { ...pose, j });

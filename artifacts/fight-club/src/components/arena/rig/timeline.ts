@@ -537,7 +537,7 @@ function* holdApart(scene: Scene, tracks: Record<Side, Track>, order: Side[], sp
     // Further apart than anything asks about: the daylight between their boxes is answer enough.
     const daylight = scene.red.dir === 1 ? b.box.minX - a.box.maxX : a.box.minX - b.box.maxX;
     const boxes = [a.box, b.box];
-    if (daylight >= scene.width * 0.06) return { short: -daylight, polys, boxes };
+    if (daylight >= scene.width * 0.06) return { short: -daylight, boxes };
     const zones: Zone[] = !move ? [] : strikers.flatMap((side) => RIGS[scene[side].species].contacts[move].strike.map((name) => ({
       at: anchorPoint(scene, side, posed[side], name), r: contactRadius(scene[side].scale) * 0.9, still: side === "blue",
     })));
@@ -549,16 +549,16 @@ function* holdApart(scene: Scene, tracks: Record<Side, Track>, order: Side[], sp
       const near = [6, scene.width * 0.02, scene.width * 0.04];
       const within = near.findIndex((d) => meetingOf(a, b, zones, gap + d));
       const short = -[0.1, ...near][within < 0 ? near.length : within]!;
-      return { short: wide > 0 ? wide : short, polys, boxes };
+      return { short: wide > 0 ? wide : short, boxes };
     }
     const slide = -headway(a, b, scene.red.dir, zones, gap, scene.width * 0.06);
-    return { short: Math.max(wide > 0 ? wide : -Infinity, slide > 0 ? slide : meetingOf(a, b, zones) ? 1.5 : slide), polys, boxes };
+    return { short: Math.max(wide > 0 ? wide : -Infinity, slide > 0 ? slide : meetingOf(a, b, zones) ? 1.5 : slide), boxes };
   };
   /** Records at sample `i` what each side must give, on top of what it already is giving where looked. */
-  const give = (i: number, { short, polys }: ReturnType<typeof shortAt>, already: Record<Side, number> = { red: 0, blue: 0 }) => {
+  const give = (i: number, { short, boxes }: ReturnType<typeof shortAt>, already: Record<Side, number> = { red: 0, blue: 0 }) => {
     if (!(short > 0)) return false;
     const room = (side: Side) => {
-      const b = bounds(polys[side].flat());
+      const b = boxes[side === "red" ? 0 : 1]!;
       return Math.max(0, (scene[side].dir === 1 ? b.minX : scene.width - b.maxX) - 2);
     };
     let left = short + 0.5, more = false;
