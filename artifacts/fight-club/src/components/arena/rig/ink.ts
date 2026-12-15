@@ -36,7 +36,7 @@ export function boxOf(points: readonly Vec[]): Box {
   return { minX, maxX, minY, maxY };
 }
 
-const apart = (a: Box, b: Box, by: number) =>
+export const apart = (a: Box, b: Box, by: number) =>
   a.minX - b.maxX >= by || b.minX - a.maxX >= by || a.minY - b.maxY >= by || b.minY - a.maxY >= by;
 
 /** Which figure some outlines are, and the limb each belongs to. */

@@ -12,7 +12,7 @@ describe("contact between frames", { timeout: 180_000 }, () => {
     for (let wall = 900; wall <= 1000; wall += 1) {
       const f = frameAt(tl, wall);
       const gap = signedDistance(anchorPoint(scene, "blue", f.fighters.blue, "jaw"), fighterPolygons(scene, "red", f.fighters.red));
-      expect(gap, `at ${wall}`).toBeGreaterThanOrEqual(2);
+      expect(gap, `at ${wall}`).toBeGreaterThanOrEqual(4);
     }
   });
 });

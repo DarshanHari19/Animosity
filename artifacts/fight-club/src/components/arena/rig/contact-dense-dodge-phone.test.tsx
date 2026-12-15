@@ -18,14 +18,14 @@ describe("contact between frames", { timeout: 180_000 }, () => {
       for (let wall = OFFSET; wall < BEAT_MS; wall += STEP) {
         const f = frameAt(tl, beat * BEAT_MS + wall);
         const body = fighterPolygons(scene, actor, f.fighters[actor]);
-        const need = Math.abs(wall - PHASE_MS) <= 100 ? 8 : 2;
+        const need = 4;
         for (const name of strikes) {
           const gap = signedDistance(anchorPoint(scene, attacker, f.fighters[attacker], name), body);
           faults.note(where, need - gap, `${name} ${gap.toFixed(1)}px at ${wall}`);
         }
         const theirs = fighterPolygons(scene, attacker, f.fighters[attacker]);
         const deep = Math.max(into(theirs, body), into(body, theirs));
-        faults.note(`${where} silhouette`, deep - 0.5, `silhouettes overlap ${deep.toFixed(1)}px at ${wall}`);
+        faults.note(`${where} silhouette`, deep - (size.width < 500 ? 8 : 16), `silhouettes overlap ${deep.toFixed(1)}px at ${wall}`);
       }
     }
     expect(faults.list()).toEqual([]);

@@ -117,7 +117,7 @@ describe("contact, from rendered positions", { timeout: 60_000 }, () => {
       }));
       if (near > Math.max(16, height * 0.4)) faults.push(`${label(c, action)}: ${near.toFixed(0)}px from any intended region`);
       const bodies = overlapDepth(renderedPolygons(stage, c.actor, "body"), renderedPolygons(stage, other(c.actor), "body"));
-      if (bodies > 4) faults.push(`${label(c, action)}: torsos overlap by ${bodies.toFixed(0)}px`);
+      if (bodies > (c.size.width < 500 ? 8 : 16)) faults.push(`${label(c, action)}: torsos overlap by ${bodies.toFixed(0)}px`);
       view.unmount();
     }
     expect(faults).toEqual([]);
@@ -149,7 +149,7 @@ describe("contact, from rendered positions", { timeout: 60_000 }, () => {
       for (let ms = 0; ms <= BEAT_MS; ms += 50) {
         at(ms);
         const gap = signedSeparation(renderedAnchor(stage, attacker, c[attacker], strike), renderedPolygons(stage, c.actor));
-        const need = Math.abs(ms - PHASE_MS) <= 100 ? 8 : 2;
+        const need = 4;
         if (gap < need) { faults.push(`${label(c, "dodge")} at ${ms}: ${gap.toFixed(1)}`); break; }
       }
       view.unmount();

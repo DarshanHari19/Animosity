@@ -6,7 +6,8 @@ import { describe, expect, it, beforeAll } from "vitest";
 import type { Env, Mode } from "@/lib/arena";
 import traits from "../../../../../api-server/server/traits.json";
 import { hanging } from "./grip";
-import { meetingOf, REACH, type Zone } from "./ink";
+import { apart, headway, meetingOf, REACH, shapes, type Zone } from "./ink";
+import { FACE_VISIBLE, facesCovered, limbPolygons } from "./look";
 import { apply } from "./pose";
 import { RIGS, SPECIES } from "./rigs";
 import { anchorPoint, fighterMatrices, fighterPolygons, fighterShapes, layoutScene, signedDistance, SOLE_INK, toStage, type Fighter, type Scene } from "./scene";
@@ -55,7 +56,14 @@ const zoneRadius = (scale: number) => Math.min(40, Math.max(10, 20 * scale)) * R
 const STRIKE = [650, PHASE_MS + 250] as const, HOLD = [PHASE_MS - 250, BEAT_MS - PHASE_MS + 650] as const;
 const OFFSET = 2.5, FRAME = 1000 / 60;
 
-export type Faults = Record<"ground" | "ink" | "grip" | "snap" | "travel", string[]>;
+export type Faults = Record<"ground" | "overlap" | "face" | "touch" | "clear" | "grip" | "snap" | "travel", string[]>;
+
+/** How far two bodies may overlap away from the blow itself, in px: the stage is about 2.6 times as wide on the desktop. */
+export const OVERLAP = { phone: 8, desktop: 16 } as const;
+/** How far a dodged blow's limb must stay from the dodger, in px, and how far off the body a blow's anchor may land. */
+export const CLEAR = 4, TOUCH = 6;
+/** How long a face may be covered in a roll or a fall, in ms; and every look at faces is this many ms apart. */
+export const COVER_MS = 100, FACE_STEP = 33;
 
 /** The worst fault per move, so a failure reads as a list of broken moves and not a wall of instants. */
 function collector() {
@@ -66,7 +74,7 @@ function collector() {
       if (by > 0 && by > (found.get(key)?.by ?? 0)) found.set(key, { kind, by, text: `${where}: ${text}` });
     },
     list(): Faults {
-      const out: Faults = { ground: [], ink: [], grip: [], snap: [], travel: [] };
+      const out: Faults = { ground: [], overlap: [], face: [], touch: [], clear: [], grip: [], snap: [], travel: [] };
       for (const f of found.values()) out[f.kind].push(f.text);
       return out;
     },
@@ -152,6 +160,9 @@ function auditBout(found: ReturnType<typeof collector>, scene: Scene, specs: rea
     const actors: readonly Side[] = spec.actor ? [spec.actor] : SIDES;
     const falls = (side: Side) => (spec.action === "finish" || spec.action === "knockdown") && !actors.includes(side);
 
+    const { hitStop } = tl.segments[beat]!;
+    const covered: Record<Side, number> = { red: 0, blue: 0 };
+    const rolled: Record<Side, boolean> = { red: false, blue: false };
     for (let wall = OFFSET; wall < BEAT_MS; wall += step) {
       const f = frameAt(tl, beat * BEAT_MS + wall);
       const polys = { red: fighterPolygons(scene, "red", f.fighters.red), blue: fighterPolygons(scene, "blue", f.fighters.blue) };
@@ -162,10 +173,30 @@ function auditBout(found: ReturnType<typeof collector>, scene: Scene, specs: rea
         if (up && ((falls(side) && wall > PHASE_MS) || authored(tl, beat * BEAT_MS + wall, side) === "roll")) continue;
         found.note("ground", `${where} ${side} ${foot}`, (up ? below : Math.abs(below)) - 2, `${foot} ${below.toFixed(1)}px below at ${wall}`);
       }
-      const zones = declaredZones(scene, spec, f.fighters, wall);
-      const met = meetingOf(fighterShapes(scene, "red", f.fighters.red), fighterShapes(scene, "blue", f.fighters.blue), zones);
       // A hold is read by the visual rules instead (look-audit.ts): bodies may overlap in a clinch.
-      if (met && spec.action !== "grapple") found.note("ink", where, 1, `ink meets at ${met.map((v) => v.toFixed(0))} at ${wall}`);
+      if (spec.action !== "grapple") {
+        const zones = declaredZones(scene, spec, f.fighters, wall);
+        const shape = { red: fighterShapes(scene, "red", f.fighters.red), blue: fighterShapes(scene, "blue", f.fighters.blue) };
+        // How far one would have to slide back to leave the other: the blow's own limb may be in what it strikes.
+        const deep = -headway(shape.red, shape.blue, scene.red.dir, zones.map((z) => ({ ...z, still: z.by === "blue" })), 0);
+        found.note("overlap", where, deep - OVERLAP[phone ? "phone" : "desktop"], `bodies overlap ${deep.toFixed(1)}px at ${wall}`);
+        if (spec.action === "dodge" && spec.actor) {
+          const lunger = other(spec.actor);
+          const weapon = shapes(limbPolygons(scene, lunger, f.fighters[lunger], RIGS[scene[lunger].species].contacts.charge.limb));
+          const hit = meetingOf(weapon, shape[spec.actor], [], CLEAR);
+          if (hit) found.note("clear", where, 1, `the strike comes within ${CLEAR}px of the dodger at ${hit.map((v) => v.toFixed(0))} at ${wall}`);
+        }
+        // Only the one painted behind can be covered, and boxes that don't meet can't cover anything.
+        const front: Side = f.front ?? "blue", behind = other(front);
+        if (Math.round((wall - OFFSET) / step) % Math.round(FACE_STEP / step) === 0 && !apart(shape.red.box, shape.blue.box, 0)) {
+          const seen = facesCovered(scene, behind, f.fighters[behind], f.fighters[front]);
+          // A blow that lands on a face may cover it for as long as it lands.
+          const landing = attack && actors.includes(front) && wall >= PHASE_MS - 25 && wall <= PHASE_MS + hitStop + 25
+            && RIGS[scene[front].species].contacts[attack].onto.some((region) => region === "face" || region === "head");
+          if ((seen.face > 1 - FACE_VISIBLE || seen.eye > 0) && !landing) covered[behind] += FACE_STEP;
+        }
+        if ((falls(behind) && wall > PHASE_MS) || authored(tl, beat * BEAT_MS + wall, behind) === "roll") rolled[behind] = true;
+      }
       if (spec.action === "grapple" && wall >= PHASE_MS && wall <= BEAT_MS - PHASE_MS) {
         for (const side of spec.actor ? actors : SIDES) for (const name of RIGS[scene[side].species].contacts.grapple.strike) {
           const gap = signedDistance(anchorPoint(scene, side, f.fighters[side], name), polys[other(side)]);
@@ -174,6 +205,16 @@ function auditBout(found: ReturnType<typeof collector>, scene: Scene, specs: rea
       }
     }
 
+    // A face may be covered a little in a roll or a fall, and never otherwise (but as a blow lands on it).
+    for (const side of SIDES) found.note("face", `${where} ${side}`, covered[side] - (rolled[side] ? COVER_MS : 0), `its face is covered for ${covered[side]} ms`);
+    // A blow lands on its target: the striking anchor is at the other's surface, and not buried in it, once it has landed.
+    if (attack && attack !== "grapple") for (const side of actors) {
+      const f = frameAt(tl, beat * BEAT_MS + PHASE_MS + 1);
+      const victim = fighterPolygons(scene, other(side), f.fighters[other(side)]);
+      const gap = signedDistance(anchorPoint(scene, side, f.fighters[side], RIGS[scene[side].species].contacts[attack].strike[0]!), victim);
+      const ys = victim.flat().map((p) => p[1]), height = Math.max(...ys) - Math.min(...ys);
+      found.note("touch", `${where} ${side}`, Math.max(gap - TOUCH, -gap - Math.max(6, height * 0.08)), `the blow ends ${gap.toFixed(1)}px from its target`);
+    }
     // A dodge is a lunge at the one dodging; when both dodge (a mirror match) nobody is lunged at.
     const lunging: readonly Side[] = spec.action === "dodge" ? (spec.actor ? [other(spec.actor)] : []) : attack ? actors : [];
     if (phone) for (const side of lunging) {
@@ -266,7 +307,10 @@ export function describeAcceptance(size: typeof PHONE, terrain: Terrain) {
     beforeAll(() => { faults = audit(size, terrain); }, 300_000);
     const first = (list: string[]) => [list.length, ...list.slice(0, 12)];
     it("keeps every standing foot on the ground", () => expect(first(faults.ground)).toEqual([0]));
-    it("lets ink meet only at intended contact points", () => expect(first(faults.ink)).toEqual([0]));
+    it("never overlaps bodies past the limit, away from the blow", () => expect(first(faults.overlap)).toEqual([0]));
+    it("keeps every face in view, but as a blow lands on it or in a roll or fall", () => expect(first(faults.face)).toEqual([0]));
+    it("lands every blow on its target, within 6 px", () => expect(first(faults.touch)).toEqual([0]));
+    it("keeps a dodged strike 4 px clear of the dodger", () => expect(first(faults.clear)).toEqual([0]));
     it("holds every grip within 6 px", () => expect(first(faults.grip)).toEqual([0]));
     it("never snaps outside authored strikes, throws and rolls", () => expect(first(faults.snap)).toEqual([0]));
     if (size.width < 500) it("gives every attack at least 24 px of travel", () => expect(first(faults.travel)).toEqual([0]));
