@@ -25,6 +25,12 @@ Copy the decisions into that PR.
 - `pages/home.tsx` imports `BoutStage` eagerly, so whatever `BoutStage` imports statically lands in the
   entry chunk. `bout.ts` and `clock.ts` are small. `playhead.ts` brings Motion's `animateValue`.
 - `RigFigure` needs `loadRigs([...])` to have finished for its animal.
+- Measured in a production build (gzip JS), with the page importing `LazyRigStage`, `createPlayhead` and
+  `buildBout`: the entry grows 10.0 kB, 8.1 kB of it `animateValue` (2.0 kB without). Lion against elephant
+  then fetches 26.1 kB more: stage 20.9, the two animals 4.9, shared shapes the rest. Loading the clock with
+  the bout would keep `animateValue` out of the entry.
+- Building a bout's timeline blocks for about 200 ms at 4× CPU slowdown (elephant against lion), mostly
+  the dodge clearance and the grip choice. If a phone shows it, build before the VS screen ends.
 - A new animal is one file in `rigs/`, a loader line in `rigs/registry.ts` and a line in `rigs/index.ts`.
   Its own moves go in its `signature`.
 
