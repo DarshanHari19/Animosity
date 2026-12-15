@@ -1,16 +1,20 @@
 // Named reproductions from review. Each reads what the stage would paint, travel and lift included.
 import { describe, expect, it } from "vitest";
 import traits from "../../../../../api-server/server/traits.json";
+import { buildBout } from "./bout";
+import { meeting } from "./ink";
+import { labFight } from "./lab-bout";
 import { apply } from "./pose";
+import { OUTLINE } from "./rig-art";
 import { RIGS } from "./rigs";
 import { fighterMatrices, fighterPolygons, layoutScene, signedDistance, toStage, type Fighter, type Scene } from "./scene";
 import { BEAT_MS, PHASE_MS } from "./clock";
 import { buildTimeline, frameAt } from "./timeline";
-import type { Side, Species } from "./types";
+import type { Side, Species, Terrain } from "./types";
 
 const SIZES = [{ width: 358, height: 340 }, { width: 920, height: 440 }];
 const mass = (name: Species) => (traits as unknown as { name: string; mass_kg: number }[]).find((a) => a.name === name)!.mass_kg;
-const scene = (size: (typeof SIZES)[number], red: Species, blue: Species, terrain: "sand" | "ocean") =>
+const scene = (size: (typeof SIZES)[number], red: Species, blue: Species, terrain: Terrain) =>
   layoutScene(size, { species: red, mass: mass(red) }, { species: blue, mass: mass(blue) }, terrain);
 
 /** How far the lowest foot is below the ground the pose stands it on; negative is above it. */
@@ -60,5 +64,85 @@ describe("a dodge straight after the other's approach, in deep water", () => {
       expect(deepest, `${size.width} wide, clearance`).toBeGreaterThan(0);
       expect(frameAt(tl, BEAT_MS + PHASE_MS).fighters.blue.dx - back, `${size.width} wide, travel`).toBeGreaterThanOrEqual(24);
     }
+  });
+});
+
+/** The lowest painted point of each leg, from its hip down, in stage pixels. */
+function soles(s: Scene, side: Side, fighter: Fighter): Record<string, number> {
+  const p = s[side];
+  const m = fighterMatrices(s, side, fighter);
+  const out: Record<string, number> = {};
+  for (const part of RIGS[p.species].parts) {
+    const leg = /^([nf][fh])\d$/.exec(part.joint)?.[1];
+    if (!leg) continue;
+    for (const shape of part.shapes) {
+      if (shape.detail) continue;
+      shape.pts.forEach((pt, i) => {
+        out[leg] = Math.max(out[leg] ?? -Infinity, toStage(p, apply(m[shape.bind?.[i] ?? part.joint]!, pt), fighter.dx, fighter.dy)[1]);
+      });
+    }
+  }
+  return out;
+}
+
+describe("each planted foot of an elephant grappling a lion", () => {
+  it("has its own sole on the ground, not only the lowest of the four", () => {
+    const off: string[] = [];
+    for (const size of SIZES) {
+      const s = scene(size, "African bush elephant", "Lion", "sand");
+      const tl = buildTimeline(s, [{ action: "grapple", actor: "red" }], 4);
+      for (const [leg, y] of Object.entries(soles(s, "red", frameAt(tl, 1076).fighters.red))) {
+        // What the eye sees floating: the sole with its outline, which reaches OUTLINE/2 past the geometry.
+        const geometry = s.groundY - y, inked = geometry - OUTLINE / 2;
+        if (Math.abs(geometry) > 2) off.push(`${size.width} ${leg}: ${inked.toFixed(2)}px of daylight under the ink, ${geometry.toFixed(2)}px under the sole`);
+      }
+    }
+    expect(off).toEqual([]);
+  });
+});
+
+describe("an elephant grappling a crocodile in the shallows", () => {
+  it("never paints the crocodile into the tusk, which takes no part in the hold", () => {
+    const size = SIZES[1]!;
+    const s = scene(size, "African bush elephant", "Saltwater crocodile", "shallows");
+    const tl = buildTimeline(s, [{ action: "grapple", actor: "red" }], 4);
+    const found: string[] = [];
+    for (const t of [750, 1076]) {
+      const f = frameAt(tl, t);
+      const m = fighterMatrices(s, "red", f.fighters.red);
+      const tusk = RIGS["African bush elephant"].parts.filter((part) => part.joint === "head")
+        .flatMap((part) => part.shapes.filter((shape) => !shape.detail && shape.fill === "cream")
+          .map((shape) => shape.pts.map((pt) => toStage(s.red, apply(m.head!, pt), f.fighters.red.dx, f.fighters.red.dy))));
+      expect(tusk).toHaveLength(1);
+      const croc = fighterPolygons(s, "blue", f.fighters.blue);
+      const depth = Math.max(0, ...croc.flat().map((v) => -signedDistance(v, tusk)));
+      if (meeting(tusk, croc)) found.push(`${t}ms: ink meets, ${depth.toFixed(2)}px deep`);
+    }
+    expect(found).toEqual([]);
+  });
+});
+
+describe("elephant against elephant, as the lab narrates it", () => {
+  it("gives both at least 24 px of charge after neutral approaches, on every floor", () => {
+    const size = SIZES[0]!;
+    const short: string[] = [];
+    for (const environment of ["land", "shallow_water", "deep_water"] as const) {
+      const name = "African bush elephant";
+      const fight = labFight(name, name, environment, "forced_fight");
+      const bout = buildBout({ beats: fight.beats, outcome: fight.result.outcome, mode: "forced_fight", environment, red: name, blue: name });
+      const [approach, charge] = bout.segments;
+      expect([approach!.action, approach!.actor, charge!.action, charge!.actor]).toEqual(["approach", null, "charge", null]);
+      for (const before of [1, 2]) {
+        const s = scene(size, name, name, bout.terrain);
+        const tl = buildTimeline(s, [...Array(before).fill(approach!), charge!], 4);
+        for (const side of ["red", "blue"] as const) {
+          let back = Infinity;
+          for (let t = 0; t <= PHASE_MS; t++) back = Math.min(back, frameAt(tl, before * BEAT_MS + t).fighters[side].dx);
+          const travel = frameAt(tl, before * BEAT_MS + PHASE_MS).fighters[side].dx - back;
+          if (travel < 24) short.push(`${environment}, ${before} approach(es), ${side}: ${travel.toFixed(2)}px`);
+        }
+      }
+    }
+    expect(short).toEqual([]);
   });
 });
