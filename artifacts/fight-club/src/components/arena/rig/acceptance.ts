@@ -3,12 +3,15 @@
  * into the solver's own choices: it reads frames, geometry and the data declared on rigs and clips.
  */
 import { describe, expect, it, beforeAll } from "vitest";
+import type { Env, Mode } from "@/lib/arena";
 import traits from "../../../../../api-server/server/traits.json";
 import { meetingOf, REACH, type Zone } from "./ink";
 import { apply } from "./pose";
 import { RIGS, SPECIES } from "./rigs";
 import { anchorPoint, fighterMatrices, fighterPolygons, fighterShapes, layoutScene, signedDistance, toStage, type Fighter, type Scene } from "./scene";
+import { buildBout } from "./bout";
 import { BEAT_MS, PHASE_MS } from "./clock";
+import { labFight } from "./lab-bout";
 import { buildTimeline, frameAt, type Timeline } from "./timeline";
 import type { Attack, Foot, SegmentSpec, Side, Species, Terrain } from "./types";
 
@@ -27,6 +30,22 @@ export const SEQUENCES: Record<string, SegmentSpec[]> = {
   c: [S("charge", "blue"), S("grapple", null), S("dodge", "blue"), S("approach", "red"), S("bite", null), S("drive_off", "red")],
   d: [S("approach", "red"), S("dodge", "blue"), S("breakoff", null), S("charge", null), S("grapple", "red"), S("drive_off", "blue")],
 };
+
+const ENVIRONMENTS: Record<Terrain, Env> = { sand: "land", shallows: "shallow_water", ocean: "deep_water" };
+const MODES: readonly Mode[] = ["realistic", "forced_fight"];
+
+/**
+ * The bouts the lab's fight adapter narrates on this floor, exactly as the live stage would play them: one for
+ * each pair and mode that gets beats at all, mirrors included.
+ */
+export function narrated(terrain: Terrain, pairs: readonly (readonly [Species, Species])[] = PAIRS) {
+  return pairs.flatMap(([red, blue]) => MODES.flatMap((mode) => {
+    const fight = labFight(red, blue, ENVIRONMENTS[terrain], mode);
+    if (!fight.beats.length) return [];
+    const bout = buildBout({ beats: fight.beats, outcome: fight.result.outcome, mode, environment: ENVIRONMENTS[terrain], red, blue });
+    return [{ red, blue, mode, specs: bout.segments }];
+  }));
+}
 
 const ATTACKS = new Set(["charge", "bite", "grapple", "finish"]);
 /** The disc around an intended contact point inside which ink may meet: a mouthful or a paw's width. */
@@ -147,7 +166,8 @@ function auditBout(found: ReturnType<typeof collector>, scene: Scene, specs: rea
       }
     }
 
-    const lunging: readonly Side[] = spec.action === "dodge" ? actors.map(other) : attack ? actors : [];
+    // A dodge is a lunge at the one dodging; when both dodge (a mirror match) nobody is lunged at.
+    const lunging: readonly Side[] = spec.action === "dodge" ? (spec.actor ? [other(spec.actor)] : []) : attack ? actors : [];
     if (phone) for (const side of lunging) {
       let back = Infinity;
       for (let wall = 0; wall <= PHASE_MS; wall += 25) back = Math.min(back, frameAt(tl, beat * BEAT_MS + wall).fighters[side].dx);
@@ -196,6 +216,7 @@ export function audit(size: typeof PHONE, terrain: Terrain, sequences: Record<st
   for (const [a, b] of pairs) {
     const scene = layoutScene(size, { species: a, mass: mass(a) }, { species: b, mass: mass(b) }, terrain);
     for (const [name, specs] of Object.entries(sequences)) auditBout(found, scene, specs, `${a} v ${b} ${name}`, step);
+    for (const bout of narrated(terrain, [[a, b]])) auditBout(found, scene, bout.specs, `${a} v ${b} narrated ${bout.mode}`, step);
   }
   return found.list();
 }

@@ -1,6 +1,7 @@
 // Named reproductions from review. Each reads what the stage would paint, travel and lift included.
 import { describe, expect, it } from "vitest";
 import traits from "../../../../../api-server/server/traits.json";
+import { narrated } from "./acceptance";
 import { buildBout } from "./bout";
 import { meeting } from "./ink";
 import { labFight } from "./lab-bout";
@@ -144,5 +145,15 @@ describe("elephant against elephant, as the lab narrates it", () => {
       }
     }
     expect(short).toEqual([]);
+  });
+});
+
+describe("the narrated bouts the audit plays", () => {
+  it("covers every bout the lab adapter narrates, mirrors included", () => {
+    const all = (["sand", "shallows", "ocean"] as const).flatMap((terrain) => narrated(terrain));
+    // 4 species, 3 floors and 2 modes make 96 bouts; the unnarrated ones are the pairs with no verdict to act.
+    expect(all.length).toBe(72);
+    expect(all.filter((bout) => bout.red !== bout.blue).length).toBe(54);
+    expect(all.every((bout) => bout.specs.length === 6)).toBe(true);
   });
 });

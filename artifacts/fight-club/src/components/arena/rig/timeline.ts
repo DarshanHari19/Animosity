@@ -35,6 +35,12 @@ const GRAPPLE_SHARE = 0.6;
 const SWAY = 0.006, SWAY_MS = 130;
 /** The least share of the stage an approach leaves between the two. */
 const KEEP_GAP = 0.14;
+/**
+ * Room, in pixels, an approach leaves for a mirrored attack that follows it. Both attack, so each covers half
+ * of the solved travel and half of what the approach left: to reach the 24 px a charge may not fall under,
+ * the gap needs twice that on top of what a one-sided attack asks for.
+ */
+const LUNGE_ROOM = 48;
 
 /** How long before the blow, and after the hit-stop, a strike may be in contact with what it strikes. */
 const STRIKE_IN_MS = 100, STRIKE_OUT_MS = 175;
@@ -720,7 +726,7 @@ function* holdApart(scene: Scene, tracks: Record<Side, Track>, order: Side[], sp
   }
 }
 
-function* buildSegment(scene: Scene, spec: SegmentSpec, stance: Record<Side, number>, seed: number): Work<Segment> {
+function* buildSegment(scene: Scene, spec: SegmentSpec, stance: Record<Side, number>, seed: number, reserve = 0): Work<Segment> {
   const action = spec.action;
   // With no known actor both sides act the move, and neither is shown winning it.
   const actor = spec.actor ?? "red", target = other(actor);
@@ -738,7 +744,7 @@ function* buildSegment(scene: Scene, spec: SegmentSpec, stance: Record<Side, num
   const clipFor = (side: Side, role: Role) => getClip(scene[side].species, action, role, afloat(side), symmetric);
   // Travel for approach is a share of the space between the two, not of a solved contact, and leaves
   // enough between them for the next lunge to be seen.
-  const open = () => Math.max(0, gapBetween(scene, stance) - scene.width * KEEP_GAP);
+  const open = () => Math.max(0, gapBetween(scene, stance) - scene.width * KEEP_GAP - (action === "approach" ? reserve : 0));
   /** The travel and pitch that land `side`'s strike on the other, posed by `against` or standing. */
   const solve = (side: Side, clip: Clip, against: Clip | null, move: Attack) => {
     const victim = other(side);
@@ -876,6 +882,13 @@ const hitStopOf = (action: SegmentSpec["action"], seed: number) => (HITS.has(act
 /** The unsolved part of each timeline: how far it has got, and the work that takes it one pause further. */
 const progress = new WeakMap<Timeline, { done: number; step(): void }>();
 
+/** The room beat `i` must leave if the first beat after the approaches that follow it is a mirrored attack. */
+function roomAfter(specs: readonly SegmentSpec[], i: number): number {
+  if (specs[i]!.action !== "approach") return 0;
+  const next = specs.slice(i + 1).find((s) => s.action !== "approach");
+  return next && next.actor === null && isAttack(next.action) ? LUNGE_ROOM : 0;
+}
+
 /**
  * The bout, solved only as it is asked for: a segment's tracks are worked out the first time they are read,
  * along with every beat before it, since each starts where the last one left the two.
@@ -896,7 +909,7 @@ export function buildTimeline(scene: Scene, specs: readonly SegmentSpec[], seed:
     done: 0,
     step() {
       const i = state.done;
-      current ??= buildSegment(scene, specs[i]!, stance, seedOf(i));
+      current ??= buildSegment(scene, specs[i]!, stance, seedOf(i), roomAfter(specs, i));
       const next = current.next();
       if (!next.done) return;
       current = null;
