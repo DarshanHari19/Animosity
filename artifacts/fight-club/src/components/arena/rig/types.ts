@@ -49,7 +49,7 @@ export type Override = (base: Clip) => Clip;
 export type Limp = { joint: string; without?: string } & ({ bend: 1 | -1 } | { squash: true });
 
 /** A stance for holding on: angles that replace the clip's own as the grip takes. */
-export type Lean = { rot?: number; lift?: number; j?: Record<string, number> };
+export type Lean = { rot?: number; lift?: number; j?: Record<string, number>; /** Feet this stance takes off the ground. */ lifted?: Foot[] };
 
 export type Rig = {
   species: Species;
@@ -101,8 +101,17 @@ export type Root = {
 };
 
 export type Eyes = "open" | "dazed";
+
+/** A leg, named by the joints it is made of: `nf1` is the hip of `nf`. Near or far, front or hind. */
+export type Foot = "nf" | "nh" | "ff" | "fh";
+/**
+ * Feet a clip means to be off the ground, from one clip time to another, and why. Every other foot is planted:
+ * its leg is lengthened or shortened so its own sole stays on the ground. The weight comes in from `from` and
+ * is back down by `to`; with no `to` the feet stay up to the end.
+ */
+export type Lift = { feet: Foot[]; from: number; to?: number; why: "stride" | "leap" | "rear" | "recoil" | "fall" | "roll" };
 export type Key = { t: number; ease?: Ease; root?: Partial<Root>; j?: Record<string, number>; eyes?: Eyes };
-export type Pose = { root: Root; j: Record<string, number>; eyes: Eyes };
+export type Pose = { root: Root; j: Record<string, number>; eyes: Eyes; /** How far off the ground each declared foot is let be: 0 planted, 1 free. */ free?: Partial<Record<Foot, number>> };
 
 export type ContactKind = "hit" | "plant" | "land" | "ground";
 export type Clip = {
@@ -112,6 +121,7 @@ export type Clip = {
   /** The clip time where the follow-through is over and the way home starts. */
   recover: number;
   keys: Key[];
+  lifts?: Lift[];
   /**
    * Stretches of the clip that are meant to be fast, and why. Everywhere else a figure moves no more than
    * 1% of the stage in 5 ms.

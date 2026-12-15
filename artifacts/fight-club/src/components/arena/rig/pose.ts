@@ -1,5 +1,5 @@
 /** Pure pose sampling and forward kinematics. No DOM, no time source. */
-import type { Clip, Ease, Joint, Key, Pose, Rig, Root, Shape, Vec } from "./types";
+import type { Clip, Ease, Foot, Joint, Key, Pose, Rig, Root, Shape, Vec } from "./types";
 
 /** The line every animal stands on, in art units (the viewBox is 240 x 140). */
 export const GROUND = 136;
@@ -64,6 +64,21 @@ function turned(a: Key, b: Key): string[] {
   return ids;
 }
 
+/** How long a declared foot takes to leave the ground, and to get back to it. */
+const LIFT_RAMP = 90;
+
+/** How far off the ground a clip lets each foot be at `time`. */
+function liftedAt({ lifts, duration }: Clip, time: number): Pose["free"] {
+  if (!lifts) return undefined;
+  let out: Pose["free"];
+  for (const { feet, from, to } of lifts) {
+    const ramp = Math.min(LIFT_RAMP, ((to ?? duration) - from) / 2);
+    const weight = ease(Math.min(time - from, to === undefined ? ramp : to - time) / ramp);
+    if (weight > 0) for (const foot of feet) (out ??= {})[foot] = Math.max(out[foot] ?? 0, weight);
+  }
+  return out;
+}
+
 /** The pose at `t` ms. Channels a key leaves out are neutral; outside the clip the ends hold. */
 export function samplePose(clip: Clip, t: number): Pose {
   const keys = clip.keys;
@@ -83,7 +98,7 @@ export function samplePose(clip: Clip, t: number): Pose {
     const v = lerp(a.j?.[id] ?? 0, b.j?.[id] ?? 0, u);
     if (v !== 0) j[id] = v;
   }
-  return { root, j, eyes: (raw >= 1 ? b : a).eyes ?? "open" };
+  return { root, j, eyes: (raw >= 1 ? b : a).eyes ?? "open", free: liftedAt(clip, time) };
 }
 
 /** World (art-space) matrix per joint, including the root lift, turn, squash and ground rest. */
@@ -170,7 +185,9 @@ type Carried = { pts: Vec[]; joints: string[] };
  * point's joint up: worked out once, because `needed` is the hottest thing the solver does.
  */
 type Limb = { top: Joint; used: Joint[]; chains: number[][] };
-type Weights = { all: Carried; limp: Carried[]; limbs: Limb[]; support: Carried };
+/** `drawn` is the height from the hip to the sole as the art has it. */
+type Leg = { foot: Foot; hip: Joint; joints: string[]; painted: Carried; drawn: number; paw: string | null };
+type Weights = { all: Carried; limp: Carried[]; limbs: Limb[]; support: Carried; legs: Leg[] };
 const carriedCache = new WeakMap<Rig, Weights>();
 
 /** What each rig rests on and what each limp joint carries, worked out once. */
@@ -208,7 +225,15 @@ function carried(rig: Rig): Weights {
     });
     return { top, used, chains };
   });
+  const legs = rig.joints.filter((j) => /^[nf][fh]1$/.test(j.id)).map((hip): Leg => ({
+    foot: hip.id.slice(0, 2) as Foot, hip,
+    joints: rig.joints.filter((j) => under(j.id, hip.id)).map((j) => j.id),
+    painted: pick((j) => under(j, hip.id)),
+    paw: rig.joints.find((j) => j.id === `${hip.id.slice(0, 2)}3`)?.id ?? null,
+    drawn: Math.max(...all.filter(([, j]) => under(j, hip.id)).map(([[, y]]) => y)) - hip.pivot[1],
+  }));
   found = {
+    legs,
     all: pick(() => true),
     limp,
     limbs,
@@ -317,10 +342,52 @@ function squash(rig: Rig, m: Matrices, floor: number): Matrices {
   return out;
 }
 
+/**
+ * A planted paw lies level: its joint turns back whatever the leg above it and the body have turned. Without
+ * this a swung leg digs one toe in and the whole animal is hoisted onto it.
+ */
+function level(rig: Rig, pose: Pose): Pose {
+  let j: Pose["j"] | null = null;
+  for (const { foot, paw } of carried(rig).legs) {
+    const weight = 1 - (pose.free?.[foot] ?? 0);
+    if (!paw || weight <= 0) continue;
+    const own = pose.j[paw] ?? 0;
+    const flat = -(pose.root.rot + (pose.j[`${foot}1`] ?? 0) + (pose.j[`${foot}2`] ?? 0));
+    if (own !== flat) (j ??= { ...pose.j })[paw] = own + (flat - own) * weight;
+  }
+  return j ? { ...pose, j } : pose;
+}
+
+/** The longest a planted leg is drawn out, against its length in the art. */
+export const LEG_STRETCH = 1.4;
+
+/**
+ * Puts every planted foot's own sole on the ground, by lengthening or shortening its leg from the hip down.
+ * Each leg is done on its own, so a pitched or squatting body can't leave one foot hanging while another
+ * stands. A vertical stretch keeps a level sole level and moves nothing sideways.
+ */
+function plant(rig: Rig, pose: Pose, m: Matrices): void {
+  for (const { foot, hip, joints, painted: sole, drawn } of carried(rig).legs) {
+    const weight = 1 - (pose.free?.[foot] ?? 0);
+    if (weight <= 0) continue;
+    const py = apply(m[hip.parent ?? "root"]!, hip.pivot)[1];
+    const reach = lowest(sole, m) - py;
+    // A leg lying flat or pointing up has no height to change.
+    if (reach < 1) continue;
+    const height = Math.max(1, Math.min(drawn * LEG_STRETCH, GROUND - py));
+    const k = 1 + (height / reach - 1) * weight;
+    if (k === 1) continue;
+    const press: Matrix = [1, 0, 0, k, 0, py * (1 - k)];
+    for (const id of joints) m[id] = multiply(press, m[id]!);
+  }
+}
+
 /** Where a floating animal rides: the art y for its swim anchor, and the sand under it if any. */
 export type Afloat = { y: number; floor: boolean };
 
-export function jointMatrices(rig: Rig, pose: Pose, afloat?: Afloat): Matrices {
+export function jointMatrices(rig: Rig, posed: Pose, afloat?: Afloat): Matrices {
+  // Swimmers have no footing to keep.
+  const pose = afloat ? posed : level(rig, posed);
   let m = localMatrices(rig, pose);
   const ride = (from: Matrices) => {
     const { joint, at } = rig.anchors.swim!;
@@ -341,6 +408,7 @@ export function jointMatrices(rig: Rig, pose: Pose, afloat?: Afloat): Matrices {
   // A dive needs water: on sand a negative lift does nothing.
   } else dy = GROUND - lowest(carried(rig).all, m) - Math.max(0, pose.root.lift);
   if (dy !== 0) for (const id of Object.keys(m)) m[id] = [m[id]![0], m[id]![1], m[id]![2], m[id]![3], m[id]![4], m[id]![5] + dy];
+  if (!afloat) plant(rig, pose, m);
   return m;
 }
 

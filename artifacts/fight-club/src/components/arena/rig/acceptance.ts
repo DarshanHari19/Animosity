@@ -10,7 +10,7 @@ import { RIGS, SPECIES } from "./rigs";
 import { anchorPoint, fighterMatrices, fighterPolygons, layoutScene, signedDistance, toStage, type Fighter, type Scene } from "./scene";
 import { BEAT_MS, PHASE_MS } from "./clock";
 import { buildTimeline, frameAt, type Timeline } from "./timeline";
-import type { Attack, SegmentSpec, Side, Species, Terrain } from "./types";
+import type { Attack, Foot, SegmentSpec, Side, Species, Terrain } from "./types";
 
 const mass = (name: Species) => (traits as unknown as { name: string; mass_kg: number }[]).find((a) => a.name === name)!.mass_kg;
 export const PHONE = { width: 358, height: 340 };
@@ -60,21 +60,36 @@ function authored(tl: Timeline, time: number, side: Side): string | null {
   return track.clip.quick?.find((q) => t >= q.from && t <= q.to)?.why ?? null;
 }
 
-/** How far the lowest foot is below where the pose puts it, in pixels; null where feet don't count. */
-function footing(scene: Scene, side: Side, fighter: Fighter): number | null {
+/** Has the clip, or the stance held over it, declared this foot off the ground? */
+function declaredUp(tl: Timeline, time: number, side: Side, foot: Foot): boolean {
+  const beat = Math.min(tl.segments.length - 1, Math.floor(time / BEAT_MS));
+  const track = tl.segments[beat]!.tracks[side];
+  const wall = time - beat * BEAT_MS;
+  // A stance is taken up and let go of around the hold.
+  if (track.lean.use?.lifted?.includes(foot) && wall >= PHASE_MS - 250 && wall <= BEAT_MS - PHASE_MS + 650) return true;
+  if (!track.clip) return false;
+  const t = track.time(wall);
+  return !!track.clip.lifts?.some((l) => l.feet.includes(foot) && t > l.from && (l.to === undefined || t < l.to));
+}
+
+/** How far each leg's own sole is below the ground, in pixels; nothing for swimmers. */
+function soles(scene: Scene, side: Side, fighter: Fighter): [Foot, number][] {
   const p = scene[side];
   const rig = RIGS[p.species];
-  const legs = rig.parts.filter((part) => /^[nf][fh]\d$/.test(part.joint));
-  if (p.afloat || !legs.length) return null;
+  if (p.afloat) return [];
   const m = fighterMatrices(scene, side, fighter);
-  let low = -Infinity;
-  for (const part of legs) for (const s of part.shapes) {
-    if (s.detail) continue;
-    s.pts.forEach((pt, i) => {
-      low = Math.max(low, toStage(p, apply(m[s.bind?.[i] ?? part.joint]!, pt), fighter.dx, fighter.dy)[1]);
-    });
+  const low = new Map<Foot, number>();
+  for (const part of rig.parts) {
+    const foot = /^([nf][fh])\d$/.exec(part.joint)?.[1] as Foot | undefined;
+    if (!foot) continue;
+    for (const s of part.shapes) {
+      if (s.detail) continue;
+      s.pts.forEach((pt, i) => {
+        low.set(foot, Math.max(low.get(foot) ?? -Infinity, toStage(p, apply(m[s.bind?.[i] ?? part.joint]!, pt), fighter.dx, fighter.dy)[1]));
+      });
+    }
   }
-  return low - (scene.groundY - Math.max(0, fighter.pose.root.lift) * p.scale);
+  return [...low].map(([foot, y]) => [foot, y - scene.groundY]);
 }
 
 function auditBout(found: ReturnType<typeof collector>, scene: Scene, specs: readonly SegmentSpec[], label: string, step: number) {
@@ -89,11 +104,12 @@ function auditBout(found: ReturnType<typeof collector>, scene: Scene, specs: rea
     for (let wall = OFFSET; wall < BEAT_MS; wall += step) {
       const f = frameAt(tl, beat * BEAT_MS + wall);
       const polys = { red: fighterPolygons(scene, "red", f.fighters.red), blue: fighterPolygons(scene, "blue", f.fighters.blue) };
-      for (const side of SIDES) {
-        // Knockdowns and rolls are authored leaves of the ground; jumps are measured from their own height.
-        if ((falls(side) && wall > PHASE_MS) || authored(tl, beat * BEAT_MS + wall, side) === "roll") continue;
-        const error = footing(scene, side, f.fighters[side]);
-        if (error !== null) found.note("ground", `${where} ${side}`, Math.abs(error) - 2, `feet ${error.toFixed(1)}px below at ${wall}`);
+      // Every foot by itself: on the ground unless declared off it just now, and never under it. A body being
+      // thrown or rolled over carries its raised feet where it likes.
+      for (const side of SIDES) for (const [foot, below] of soles(scene, side, f.fighters[side])) {
+        const up = declaredUp(tl, beat * BEAT_MS + wall, side, foot);
+        if (up && ((falls(side) && wall > PHASE_MS) || authored(tl, beat * BEAT_MS + wall, side) === "roll")) continue;
+        found.note("ground", `${where} ${side} ${foot}`, (up ? below : Math.abs(below)) - 2, `${foot} ${below.toFixed(1)}px below at ${wall}`);
       }
       const zones: Zone[] = attack ? actors.flatMap((side) => {
         const pair = RIGS[scene[side].species].contacts[attack];

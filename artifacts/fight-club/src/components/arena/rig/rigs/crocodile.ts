@@ -30,6 +30,8 @@ const DEATH_ROLL: Override = (base) => ({
   ...base,
   duration: 1500,
   recover: 1160,
+  // It throws itself over: all four leave the ground, and the near foreleg reaches as it takes hold.
+  lifts: [{ why: "roll", feet: ["nf", "nh", "ff", "fh"], from: 500, to: 1160 }, { why: "rear", feet: ["nf"], from: 0, to: 1500 }],
   keys: [
     base.keys[0]!, base.keys[1]!, base.keys[2]!,
     { t: 660, ease: "in", root: { advance: 1, sy: 0.55, lift: 4 }, j: { ...legs([-30, 20], [30, -16]), jaw: 4, tail2: 20, tail3: 24 } },
@@ -187,7 +189,7 @@ export const CROCODILE: Rig = {
     finish: { strike: ["jaw"], onto: ["face", "neck", "shoulder", "head", "leg", "flank"], aim: { neck: 1 } },
   },
   guards: [{ j: { neck: -15, head: -15 } }],
-  holds: [{}, { j: { neck: -12, head: -14 } }, { j: { neck: 14, head: 12 } }, { rot: -14 }, { rot: -24, lift: 30 }],
+  holds: [{}, { j: { neck: -12, head: -14 } }, { j: { neck: 14, head: 12 } }, { rot: -14, lifted: ["nf", "ff"] }, { rot: -24, lift: 30, lifted: ["nf", "nh", "ff", "fh"] }],
   marks: { scratch: ["mark_shoulder", "mark_flank", "mark_haunch"], scuff: ["mark_chest", "mark_belly", "mark_tail"] },
   feet: {
     front: [{ joint: "nf3", at: [172, 136] }, { joint: "ff3", at: [156, 133] }],

@@ -148,7 +148,7 @@ function gripWeight(wall: number): number {
 /** The stances an animal can be caught in: as it braces, head wrenched up, or head forced down. */
 const CAUGHT: Lean[] = [
   {}, { j: { neck: -18, head: -16 } }, { j: { neck: 16, head: 14 } },
-  { rot: -14, j: { neck: -24, head: -20 } }, { j: { neck: 30, head: 26 } },
+  { rot: -14, j: { neck: -24, head: -20 }, lifted: ["nf", "ff"] }, { j: { neck: 30, head: 26 } },
 ];
 
 /**
@@ -170,7 +170,15 @@ function braced(pose: Pose, clip: Clip, lean: Lean, w: number): Pose {
   for (const k of Object.keys(root) as (keyof typeof root)[]) {
     if (!(rolls && (k === "sx" || k === "sy" || k === "lift"))) root[k] = mix(pose.root[k], still[k]);
   }
-  return { ...pose, j, root };
+  // A foot the stance takes up stays up for as long as the stance is on.
+  const free = { ...pose.free };
+  for (const foot of ["nf", "nh", "ff", "fh"] as const) {
+    const live = free[foot] ?? 0;
+    // A rolling body goes on turning while it holds, so its feet stay up as long as the clip has them up.
+    const held = lean.lifted?.includes(foot) ? 1 : Math.max(at.free?.[foot] ?? 0, rolls ? live : 0);
+    if (held || live) free[foot] = mix(live, held);
+  }
+  return { ...pose, j, root, free };
 }
 
 /** A blow this close to the body, in pixels, has got there. */
