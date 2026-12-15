@@ -9,7 +9,7 @@ import { getClip } from "./clips";
 import { CLEARANCE, contactRadius, headway, meetingOf, type Box, type Zone } from "./ink";
 import { burstPoints, dashLines, dustPuffs, DUST_LIFE, rng, shakeAt, type Line, type Offset, type Puff } from "./effects";
 import { gripTargets, limbAngles, solveHold, type GripPoint, type Hold } from "./grip";
-import { cellFor, fitOf } from "./holds";
+import { cellFor } from "./holds";
 import { apply, bounds, samplePose } from "./pose";
 import { RIGS } from "./rigs/registry";
 import { behindWall, KEEP_GAP, LUNGE_ROOM, signedDistance, anchorPoint, fighterMatrices, fighterPolygons, fighterShapes, seat, strikeZones, toStage, type Fighter, type Scene } from "./scene";
@@ -289,7 +289,7 @@ const pointOn = (rig: Rig, name: string): GripPoint => ({ joint: rig.anchors[nam
  */
 function holdOn(scene: Scene, side: Side, mine: Track, theirs: Track): { track: Track; front: Side } {
   const holder = RIGS[scene[side].species], held = RIGS[scene[other(side)].species];
-  const cell = cellFor(holder.body, held.body, fitOf(scene[side].scale, scene[other(side)].scale));
+  const cell = cellFor(holder.body, held.body);
   mine.lean.use = cell.holder;
   theirs.lean.use = cell.held;
   theirs.lean.early = true;
