@@ -38,6 +38,16 @@ const frameAtEnd = (input: BoutInput) => {
   return { bout, tl, end: frameAt(tl, tl.total) };
 };
 
+/** Bouts by species pair: one case each, since solving a pair's takes a while. Built from the list itself, so
+ *  splitting it can't drop any. */
+function byPair(fights: BoutInput[]): [string, BoutInput[]][] {
+  const pairs = new Map<string, BoutInput[]>();
+  for (const f of fights) pairs.set(`${f.red} v ${f.blue}`, [...(pairs.get(`${f.red} v ${f.blue}`) ?? []), f]);
+  return [...pairs];
+}
+const NARRATED = ALL.filter((f) => f.beats.length);
+const UNMIRRORED = NARRATED.filter((f) => f.red !== f.blue);
+
 describe("beat adapter", () => {
   it("sees favored, even and unscored outcomes in the rigged roster", () => {
     expect(new Set(ALL.map((f) => f.outcome.kind)).size).toBeGreaterThan(1);
@@ -60,8 +70,8 @@ describe("beat adapter", () => {
     }
   });
 
-  it("ends on screen the way the verdict says", () => {
-    for (const input of ALL.filter((f) => f.beats.length && f.red !== f.blue)) {
+  it.each(byPair(UNMIRRORED))("ends on screen the way the verdict says: %s", (_, fights) => {
+    for (const input of fights) {
       const where = describeFight(input);
       const { bout, end } = frameAtEnd(input);
       const last = bout.segments.at(-1)!;
@@ -70,8 +80,8 @@ describe("beat adapter", () => {
     }
   });
 
-  it("never lands a blow on a finish that is not a knockdown", () => {
-    for (const input of ALL.filter((f) => f.beats.length)) {
+  it.each(byPair(NARRATED))("never lands a blow on a finish that is not a knockdown: %s", (_, fights) => {
+    for (const input of fights) {
       const { tl, bout } = frameAtEnd(input);
       if (bout.segments.at(-1)!.action === "finish") continue;
       const start = tl.segments.at(-1)!.start;
