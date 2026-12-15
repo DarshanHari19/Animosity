@@ -196,20 +196,27 @@ const LOOK_MS = 24, FINEST_MS = 2;
 /** The least daylight between the two outlines, in pixels. */
 const SKIN = 3;
 
+type Box = ReturnType<typeof bounds>;
+/** Margins beyond this are all the same to the search, which only has to tell near from far. */
+const FAR = 100;
+
 /** One instant of a dodge, with the attacker where it would be with no lunge at all. */
 type Instant = {
   advance: number; need: number; back: number;
-  mine: Vec[][]; corners: Vec[]; own: ReturnType<typeof bounds>; tips: Vec[];
-  them: Vec[][]; theirs: Vec[]; box: ReturnType<typeof bounds>;
+  mine: Vec[][]; corners: Vec[]; own: Box[]; tips: Vec[];
+  them: Vec[][]; theirs: Vec[]; boxes: Box[];
 };
 
 /** How far `corners` slid right by `dx` keep from `polys` beyond `need`, or `best` if nothing comes nearer. */
-function daylight(corners: Vec[], dx: number, polys: Vec[][], box: Instant["box"], need: number, best: number): number {
-  for (const [x, y] of corners) {
-    // No point of a drawing is nearer than its bounding box is.
-    const out = Math.max(box.minX - x - dx, x + dx - box.maxX, box.minY - y, y - box.maxY);
-    if (out - need >= best) continue;
-    best = Math.min(best, signedDistance([x + dx, y], polys) - need);
+function daylight(corners: Vec[], dx: number, polys: Vec[][], boxes: Box[], need: number, best: number): number {
+  for (const [at, y] of corners) {
+    const x = at + dx, reach = best + need;
+    // No shape is nearer than its bounding box is, so only the boxes within reach are measured.
+    const near = polys.filter((_, i) => {
+      const b = boxes[i]!;
+      return Math.max(b.minX - x, x - b.maxX, b.minY - y, y - b.maxY) < reach;
+    });
+    if (near.length) best = Math.min(best, signedDistance([x, y], near) - need);
   }
   return best;
 }
@@ -233,12 +240,12 @@ function keepClear(scene: Scene, attacker: Side, lunge: Track, dodger: Track) {
     const me = clipFighter(scene, attacker, { ...lunge, reach: 0 }, wall);
     const mine = fighterPolygons(scene, attacker, me);
     const them = fighterPolygons(scene, other(attacker), fighterAt(scene, other(attacker), dodger, wall));
-    const own = bounds(mine.flat());
+    const back = bounds(mine.flat());
     found = {
       advance: me.pose.root.advance, need: Math.abs(wall - CONTACT_MS) <= 120 ? 10 : 4,
-      back: dir === 1 ? own.minX : scene.width - own.maxX,
-      mine, corners: mine.flat(), own, tips: strikes.map((name) => anchorPoint(scene, attacker, me, name)),
-      them, theirs: them.flat(), box: bounds(them.flat()),
+      back: dir === 1 ? back.minX : scene.width - back.maxX,
+      mine, corners: mine.flat(), own: mine.map(bounds), tips: strikes.map((name) => anchorPoint(scene, attacker, me, name)),
+      them, theirs: them.flat(), boxes: them.map(bounds),
     };
     seen.set(wall, found);
     return found;
@@ -247,8 +254,8 @@ function keepClear(scene: Scene, attacker: Side, lunge: Track, dodger: Track) {
   const slid = (i: Instant) => dir * Math.max(lunge.reach * i.advance, 2 - i.back);
   const room = (i: Instant) => {
     const dx = slid(i);
-    let best = daylight(i.tips, dx, i.them, i.box, i.need, Infinity);
-    best = daylight(i.corners, dx, i.them, i.box, SKIN, best);
+    let best = daylight(i.tips, dx, i.them, i.boxes, i.need, FAR);
+    best = daylight(i.corners, dx, i.them, i.boxes, SKIN, best);
     return daylight(i.theirs, -dx, i.mine, i.own, SKIN, best);
   };
   /** Where they last met: the first place to look again, which settles most shorter lunges at once. */
