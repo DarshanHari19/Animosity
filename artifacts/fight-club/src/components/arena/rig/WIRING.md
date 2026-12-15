@@ -28,8 +28,9 @@ Copy the decisions into that PR.
 - `pages/home.tsx` imports `BoutStage` eagerly, so whatever `BoutStage` imports statically lands in the
   entry chunk. `bout.ts` is small.
 - Call `loadBout([red, blue])` as the VS screen goes up, so the chunks are there before the bout is.
-- Start the clock in `onReady`, not on mount: it is called once, when the first frame is painted. Until then
-  the stage shows the two standing.
+- **Required:** the live bout must not start the clock before `onReady`. It is called once, when the first
+  frame is painted; until then the stage shows the two standing. Starting on mount would run the beat ahead
+  of the picture. The lab does not wait, and is not the pattern to copy.
 - If the fetch fails, `LazyRigStage` shows `still` (by default a line naming the two) and calls `onError`.
   No `onReady` follows, so `onError` must carry the bout on to its verdict. A rejected `loadBout` at the VS
   screen needs a `catch` too.
@@ -47,11 +48,14 @@ Copy the decisions into that PR.
 
 ## Sizes
 
-Production build, gzip JS, with a page importing `LazyRigStage`, `loadBout` and `buildBout`:
+Production build (Vite 8, framer-motion 15), gzip JS, with a page importing `LazyRigStage`, `loadBout` and
+`buildBout`:
 
-- The entry chunk grows 1.5 kB.
-- Lion against elephant then fetches 40.9 kB: stage 27.2, clock and Motion's `animateValue` 8.1, the two
+- The entry chunk grows 1.7 kB (150.9 to 152.7 kB). Motion is not in it.
+- Lion against elephant then fetches 48.1 kB: stage 26.2, clock and Motion's `animateValue` 16.3, the two
   animals 5.1, shared pieces the rest.
+- Motion 15 doubled what `animateValue` costs (7.8 kB under 12, 16.4 kB under 15, same bundler), which is
+  one more reason to call `loadBout` as early as the VS screen.
 
 ## Contact rules a new rig has to meet
 
