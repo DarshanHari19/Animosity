@@ -193,7 +193,8 @@ export const CROCODILE: Rig = {
     back: ["body"], flank: ["body"], leg: ["nf1", "nf2", "nf3", "ff1", "ff2", "ff3", "nh1", "nh2", "nh3", "fh1", "fh2", "fh3"],
   },
   guards: [{ j: { neck: -15, head: -15 } }],
-  holds: [{}, { j: { neck: -12, head: -14 } }, { j: { neck: 14, head: 12 } }, { rot: -14, lifted: ["nf", "ff"] }, { rot: -24, lift: 30, lifted: ["nf", "nh", "ff", "fh"] }],
+  /** How it holds and is held: one authored hold per pair of body types (holds.ts). */
+  body: "long",
   marks: { scratch: ["mark_shoulder", "mark_flank", "mark_haunch"], scuff: ["mark_chest", "mark_belly", "mark_tail"] },
   feet: {
     front: [{ joint: "nf3", at: [172, 136] }, { joint: "ff3", at: [156, 133] }],

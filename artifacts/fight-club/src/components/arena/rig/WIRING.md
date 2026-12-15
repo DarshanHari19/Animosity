@@ -23,21 +23,23 @@ Copy the decisions into that PR.
 
 Known and deliberately not done in the prototype; none of them blocks a rig being authored.
 
-- **Lion's stance in the 25-unit lift** (`holds`, `lift: 25`) looks as though it is hanging; the 50 and 110
-  variants have never been checked by eye or measured.
+- **Lion's hold on a swimmer** (`quad>swimmer` in `holds.ts`, `lift: 25`) looks as though the lion is hanging;
+  judge it on the contact sheets before keeping it.
 - **Elephant's fast window** (`QUICK`) covers its body as well as its trunk; it should be narrowed to the trunk
   and what hangs off it.
 - **Croc's near foreleg** is declared off the ground for longer than the roll needs; trim the window.
-- **Per-pair solver benchmark.** The worst full beat is 803 ms at 4× CPU slowdown. Time every pairing, floor
-  and size, not only the longest, before deciding what to slice or precompute.
+- **Per-pair solver benchmark.** Authored holds cut a grapple beat to 5 ms on average and 11 ms at worst at 4×
+  CPU slowdown (every pairing, floor and size). What is left is the strikes and dodges, which still search:
+  the worst beat is 158 ms (elephant against crocodile, a finish) and the worst whole six-beat bout 463 ms
+  (mean 238 ms), over six rigs. Replace their search the same way (batch 1, step 2) before slicing anything.
 - **The elephant's trunk is hard to see** when it grapples the crocodile in the shallows (the water and the
   croc's body hide it); give it a pose that shows.
 - **Komodo belly support.** There is no way to declare a belly that rests on the floor; add it with the Komodo
   (see "Feet" below).
-- **"Elephant holding" plants its feet; "elephant caught" may rear.** The `holds` stances of a holder keep every
-  foot planted. The caught stances (`CAUGHT` in `timeline.ts`) may lift the front feet (`lifted: ["nf","ff"]`)
-  and rear to -10° (-14° took the elephant out of the top of the stage on a phone); a stance that leaves the
-  stage is costed, not refused.
+- **"Elephant holding" plants its feet; "elephant held" may rear.** A cell's `holder` stance keeps every foot
+  planted unless it says `lifted`; a `held` stance may lift the front feet (`lifted: ["nf","ff"]`) and rear
+  (-14° on `heavy>heavy`; -20° took the elephant out of the top of the stage on a phone). `look.ts` refuses a
+  hold that leaves the stage or goes under the caption.
 - **Weapon limbs and `REACH` (2.2).** Excused overlap inside a zone, measured over every pair and floor:
   croc head against orca head 21.7 px (grapple, desktop shallows); elephant trunk against lion neck 20.5;
   croc head against orca head in a bite 19.5; elephant trunk against lion forearm 16.8 and jaw 16.6; croc head
@@ -114,10 +116,17 @@ Production build (Vite 8, framer-motion 15), gzip JS, with a page importing `Laz
 - Every other attack lists exactly one `strike` anchor.
 - `limp` parts either bend (`bend`) or, if they swing under the floor from both sides like a trunk,
   foreshorten (`squash`).
-- `holds` lists the stances a grapple may take hold from. Without one that reaches, the grip opens or a
-  fighter is painted over.
+- `body` names the rig's body type (`long`, `quad`, `heavy`, `swimmer`, `upright`). Holds are authored once for
+  each ordered pair of body types in `holds.ts` (`CELLS`): both stances, which anchor of the held each gripping
+  limb takes, and who is painted in front. A size variant (`holder>held/smaller`, `/larger`) is added only where
+  one pose can't serve both sizes. If a hold looks wrong, change its cell, never a single pair of animals. A new
+  rig with an existing body type needs no new hold; a new body type needs a row and a column of cells.
 - `guards` lists poses a victim may take up so that a blow can reach it.
-- `acceptance-*.test.tsx` checks footing, ink overlap, grips, snapping and attack travel over every pairing,
+- `hold-look.test.tsx` reads a hold as painted, for every ordered pair, floor and size, at three moments: each
+  eye fully visible and at least 80% of each face uncovered, each gripping limb at least 60% visible and within
+  6 px of what it holds, both animals inside the stage and clear of the caption. It takes a few seconds.
+- `acceptance-*.test.tsx` checks footing, ink overlap (strikes and dodges; a hold is read by `hold-look`), grips,
+  snapping and attack travel over every pairing,
   on the four hand-written sequences and on every bout the lab's adapter narrates (mirrors included; the
   count is pinned in `regressions.test.tsx`); `contact-dense-*.test.tsx` checks holds, dodge clearance and
   anchor movement between frames.
@@ -141,7 +150,7 @@ loudly, and a rig that declares too much hides a fault. Declare the least that i
   ramps in over 90 ms, so open a window about that long before the foot actually leaves. Do not infer a lift
   from the pose's own `lift`, and do not declare one only to pass: the elephant's front feet in a grapple are
   planted.
-- A stance that takes feet off the ground (`Lean.lifted` on a `hold`) says which. An upright animal (a grizzly
+- A stance that takes feet off the ground (`Lean.lifted` in a cell of `holds.ts`) says which. An upright animal (a grizzly
   rearing, a gorilla) lists its front feet there and in a `rear` lift on the clips that raise it.
 - A leg may stretch to reach the floor, but only to `LEG_STRETCH` (1.4) times its drawn length. A low-bellied
   animal (a Komodo dragon) must be drawn with legs long enough for its belly to clear the floor at that limit;
@@ -186,7 +195,7 @@ loudly, and a rig that declares too much hides a fault. Declare the least that i
 **Before wiring a new animal**
 
 - Register it (`rigs/registry.ts`, `rigs/index.ts`); the pairing tests then run it against every animal on
-  every floor, at both sizes. Expect to add stances to `holds` until every pairing finds a clean hold.
+  every floor, at both sizes. Give it a `body` type; `hold-look.test.tsx` then judges its hold against every other rig.
 - A mirror charge has to reach 24 px on the phone, and each of a mirrored pair has to be seen closing at least
   12 px in the approach. Two of a kind are drawn smaller where the stage is short of room (`layoutScene`:
   `KEEP_GAP`, `LUNGE_ROOM` and `MIRROR_CLOSE` set how much), so a new animal's mirror pair changes size on a

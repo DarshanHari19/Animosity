@@ -2,9 +2,11 @@
 import { CROCODILE } from "./crocodile";
 import { ELEPHANT } from "./elephant";
 import { LION } from "./lion";
+import { GORILLA } from "./gorilla";
 import { ORCA } from "./orca";
+import { SHARK } from "./shark";
 import { RIGS, SPECIES } from "./registry";
 
-Object.assign(RIGS, { Lion: LION, "Saltwater crocodile": CROCODILE, "African bush elephant": ELEPHANT, Orca: ORCA });
+Object.assign(RIGS, { Lion: LION, "Saltwater crocodile": CROCODILE, "African bush elephant": ELEPHANT, Orca: ORCA, Gorilla: GORILLA, "Great white shark": SHARK });
 
 export { RIGS, SPECIES };

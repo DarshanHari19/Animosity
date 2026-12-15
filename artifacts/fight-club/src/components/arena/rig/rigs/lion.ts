@@ -178,27 +178,8 @@ export const LION: Rig = {
     face: ["head", "jaw"], head: ["head", "jaw"], neck: ["neck"], shoulder: ["body", "nf1", "ff1"],
     back: ["body"], flank: ["body"], leg: ["nf1", "nf2", "nf3", "ff1", "ff2", "ff3", "nh1", "nh2", "nh3", "fh1", "fh2", "fh3"],
   },
-  // Rears so the paws lead and the face stays out of the other's way, braces low for a low hold, or
-  // leaps up at something much bigger.
-  holds: [
-    { rot: -30, j: { neck: -24, head: 2, nh1: 30, fh1: 26 } },
-    { rot: -48, j: { neck: -30, head: 6, nh1: 46, fh1: 42 } },
-    { rot: -8, j: { neck: -34, head: -10 } },
-    { rot: -20, j: { neck: -46, head: -24 } },
-    { rot: -40, lift: 25, j: { neck: -36, head: 0, nh1: 40, fh1: 36 }, lifted: ["nf", "nh", "ff", "fh"] },
-    { rot: -10, j: { neck: -50, head: -25, nh1: 40, fh1: 36 } },
-    { rot: -45, j: { neck: -30, head: -25, nh1: 40, fh1: 36 } },
-    { rot: -10, j: { neck: -50, head: -25, nh1: 10, fh1: 8 } },
-    { rot: -45, j: { neck: -50, head: -25, nh1: 60, fh1: 54 } },
-    { rot: -30, lift: 50, j: { neck: -18, head: 6 }, lifted: ["nf", "nh", "ff", "fh"] },
-    { rot: -30, lift: 110, j: { neck: -10, head: 8 }, lifted: ["nf", "nh", "ff", "fh"] },
-    // With the mane held to the standard of the elephant's leg, a few more ways to carry the head clear of it.
-    { rot: -25, j: { neck: -60, head: -30, nh1: 20, fh1: 18 } },
-    { rot: -55, j: { neck: -45, head: -20, nh1: 66, fh1: 60 } },
-    { rot: -35, j: { neck: 10, head: 20, nh1: 34, fh1: 30 } },
-    { rot: -15, j: { neck: 24, head: 20 } },
-    {},
-  ],
+  /** How it holds and is held: one authored hold per pair of body types (holds.ts). */
+  body: "quad",
   marks: { scratch: ["mark_shoulder", "mark_flank", "mark_haunch"], scuff: ["mark_chest", "mark_belly", "mark_thigh"] },
   feet: {
     front: [{ joint: "nf3", at: [162, 136] }, { joint: "ff3", at: [144, 133] }],

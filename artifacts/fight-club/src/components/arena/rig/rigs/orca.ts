@@ -124,7 +124,8 @@ export const ORCA: Rig = {
     back: ["body", "dorsal"], flank: ["body"], leg: ["body", "fin", "farfin"],
   },
   guards: [{ j: { head: 30 } }],
-  holds: [{}, { j: { head: -14 } }, { j: { head: 12 } }, { rot: -16 }, { rot: -24, lift: 40 }],
+  /** How it holds and is held: one authored hold per pair of body types (holds.ts). */
+  body: "swimmer",
   marks: { scratch: ["mark_shoulder", "mark_flank", "mark_haunch"], scuff: ["mark_chest", "mark_belly", "mark_tail"] },
   // Fins stand in for feet: they are what breaks the surface.
   feet: { front: [{ joint: "fin", at: [150, 134] }], hind: [{ joint: "tail3", at: [16, 96] }] },

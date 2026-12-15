@@ -73,6 +73,9 @@ const star = (x: number, y: number, r: number): [number, number][] => Array.from
 
 function paint(nodes: Nodes, scene: Scene, frame: Frame) {
   for (const side of SIDES) paintFighter(nodes, scene, side, frame.fighters[side]);
+  // The one a hold puts in front is painted after the other; otherwise blue is, as ever.
+  const [back, front] = frame.front === "red" ? (["blue", "red"] as const) : (["red", "blue"] as const);
+  if (nodes.figure[back].nextElementSibling !== nodes.figure[front]) nodes.figure[back].after(nodes.figure[front]);
   const { fx } = frame;
 
   write(nodes.scene, "transform", `translate(${Math.round(fx.shake.x * 100) / 100} ${Math.round(fx.shake.y * 100) / 100})`);

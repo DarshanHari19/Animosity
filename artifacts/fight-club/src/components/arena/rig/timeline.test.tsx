@@ -1,17 +1,17 @@
 import { describe, expect, it } from "vitest";
 import { BEAT_MS, HOLD_MS, PHASE_MS, totalMs } from "./clock";
 import { getClip } from "./clips";
-import { GROUND, samplePose, shapePoints } from "./pose";
-import { RIGS, SPECIES } from "./rigs";
-import { anchorPoint, fighterMatrices, fighterPolygons, layoutScene, SOLE_INK, toStage } from "./scene";
+import { GROUND } from "./pose";
+import { mass } from "./contact-bouts";
+import { SPECIES } from "./rigs";
+import { anchorPoint, fighterPolygons, layoutScene, SOLE_INK, toStage } from "./scene";
 import { buildTimeline, clipTime, CONTACT_MS, FULL_BOUT, frameAt, heldFrame, soloSegments } from "./timeline";
 import type { Side, Species } from "./types";
 
-const MASS: Record<Species, number> = { Lion: 188, "Saltwater crocodile": 408, "African bush elephant": 6000, Orca: 4860 };
 const PHONE = { width: 358, height: 340 };
 const WIDE = { width: 920, height: 440 };
 const scene = (red: Species, blue: Species, size = PHONE) =>
-  layoutScene(size, { species: red, mass: MASS[red] }, { species: blue, mass: MASS[blue] });
+  layoutScene(size, { species: red, mass: mass(red) }, { species: blue, mass: mass(blue) });
 const PAIRS: [Species, Species][] = SPECIES.flatMap((a) => SPECIES.map((b) => [a, b] as [Species, Species]));
 const other = (s: Side): Side => (s === "red" ? "blue" : "red");
 

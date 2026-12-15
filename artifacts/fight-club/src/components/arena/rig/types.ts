@@ -1,9 +1,11 @@
 /** Rigged arcade figures: shared types. Presentation only; nothing here reads or changes a verdict. */
 
-export type Species = "Lion" | "Saltwater crocodile" | "African bush elephant" | "Orca";
+export type Species = "Lion" | "Saltwater crocodile" | "African bush elephant" | "Orca" | "Gorilla" | "Great white shark";
 /** The arena floor, as named by TERRAINS. */
 export type Terrain = "sand" | "shallows" | "ocean";
-export type Family = "feline" | "reptile" | "heavy" | "swimmer";
+/** How a body clinches: what holds what, and from where. */
+export type Body = "long" | "quad" | "heavy" | "swimmer" | "upright";
+export type Family = "feline" | "reptile" | "heavy" | "swimmer" | "primate";
 export type Side = "red" | "blue";
 export type Vec = [number, number];
 
@@ -92,8 +94,8 @@ export type Rig = {
   contacts: Record<Attack, Contact>;
   /** The limbs that make up each target region another animal's `onto` can name. */
   regions: Record<string, string[]>;
-  /** The stances it can hold from, best first: the grip takes whichever keeps its body clear and its feet down. */
-  holds: Lean[];
+  /** The kind of body it holds and is held with. */
+  body: Body;
   /** Ways to carry itself as a blow comes in, so the blow meets it where it is meant to and not on the way. */
   guards?: Lean[];
   /** Where the kth hit mark of a kind sits. */

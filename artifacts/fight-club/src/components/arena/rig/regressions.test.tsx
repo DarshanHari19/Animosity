@@ -3,15 +3,15 @@ import { describe, expect, it } from "vitest";
 import traits from "../../../../../api-server/server/traits.json";
 import { narrated } from "./acceptance";
 import { buildBout } from "./bout";
-import { meeting } from "./ink";
 import { labFight } from "./lab-bout";
 import { ACTIONS, getClip } from "./clips";
-import { apply, neutralPose, owners, posedPolygons, samplePose } from "./pose";
+import { apply, neutralPose, posedPolygons, samplePose } from "./pose";
 import { OUTLINE } from "./rig-art";
 import { RIGS } from "./rigs";
 import { fighterMatrices, fighterPolygons, layoutScene, signedDistance, toStage, type Fighter, type Scene } from "./scene";
 import { BEAT_MS, PHASE_MS } from "./clock";
-import { buildTimeline, frameAt } from "./timeline";
+import { lookAt } from "./look-audit";
+import { buildTimeline, frameAt, leader } from "./timeline";
 import type { Side, Species, Terrain } from "./types";
 
 const SIZES = [{ width: 358, height: 340 }, { width: 920, height: 440 }];
@@ -105,21 +105,16 @@ describe("each planted foot of an elephant grappling a lion", () => {
 });
 
 describe("an elephant grappling a crocodile in the shallows", () => {
-  it("never paints the crocodile into the tusk, which takes no part in the hold", () => {
+  // Was: never paints the crocodile into the tusk. Bodies may overlap in a hold now; what has to stay readable is
+  // each face and eye, the grip and the frame (look.ts), at the two instants the tusk was caught on.
+  it("keeps both faces and the grip in view, and both animals on the stage", () => {
     const size = SIZES[1]!;
     const s = scene(size, "African bush elephant", "Saltwater crocodile", "shallows");
     const tl = buildTimeline(s, [{ action: "grapple", actor: "red" }], 4);
     const found: string[] = [];
     for (const t of [750, 1076]) {
-      const f = frameAt(tl, t);
-      const m = fighterMatrices(s, "red", f.fighters.red);
-      const tusk = RIGS["African bush elephant"].parts.filter((part) => part.joint === "head")
-        .flatMap((part) => part.shapes.filter((shape) => !shape.detail && shape.fill === "cream")
-          .map((shape) => shape.pts.map((pt) => toStage(s.red, apply(m.head!, pt), f.fighters.red.dx, f.fighters.red.dy))));
-      expect(tusk).toHaveLength(1);
-      const croc = fighterPolygons(s, "blue", f.fighters.blue);
-      const depth = Math.max(0, ...croc.flat().map((v) => -signedDistance(v, tusk)));
-      if (meeting(tusk, croc)) found.push(`${t}ms: ink meets, ${depth.toFixed(2)}px deep`);
+      const w = lookAt(s, "red", t, tl);
+      if (w.face > 0 || w.eye > 0 || w.grip > 0 || w.gap > 0 || w.frame > 0) found.push(`${t}ms: ${JSON.stringify(w)}`);
     }
     expect(found).toEqual([]);
   });
@@ -153,15 +148,17 @@ describe("elephant against elephant, as the lab narrates it", () => {
 describe("the narrated bouts the audit plays", () => {
   it("covers every bout the lab adapter narrates, mirrors included", () => {
     const all = (["sand", "shallows", "ocean"] as const).flatMap((terrain) => narrated(terrain));
-    // 4 species, 3 floors and 2 modes make 96 bouts; the unnarrated ones are the pairs with no verdict to act.
-    expect(all.length).toBe(72);
-    expect(all.filter((bout) => bout.red !== bout.blue).length).toBe(54);
+    // 6 species, 3 floors and 2 modes make 216 bouts; the unnarrated ones are the pairs with no verdict to act.
+    expect(all.length).toBe(138);
+    expect(all.filter((bout) => bout.red !== bout.blue).length).toBe(116);
     expect(all.every((bout) => bout.specs.length === 6)).toBe(true);
   });
 });
 
 describe("a lion and an orca on land, as the lab narrates it", () => {
-  it("keeps the lion's muzzle and mane clear of the orca all through the hold", () => {
+  // Was: the lion's muzzle and mane clear of the orca all through the hold. Bodies may overlap in a hold now; the
+  // faces, the eyes and the grip are what are read (look.ts).
+  it("keeps both faces, both eyes and the grip in view all through the hold", () => {
     const [red, blue] = ["Lion", "Orca"] as const;
     const fight = labFight(red, blue, "land", "forced_fight");
     const bout = buildBout({ beats: fight.beats, outcome: fight.result.outcome, mode: "forced_fight", environment: "land", red, blue });
@@ -169,18 +166,13 @@ describe("a lion and an orca on land, as the lab narrates it", () => {
     expect(beat).toBe(4);
     const s = scene(SIZES[1]!, red, blue, bout.terrain);
     const tl = buildTimeline(s, bout.segments, 4);
-    const deepest = { mane: 0, head: 0 };
+    const holder = bout.segments[beat]!.actor ?? leader(s);
+    const worst = { face: -1, eye: -1, grip: -1, gap: -Infinity, frame: 0 };
     for (let wall = 750; wall <= 2250; wall += 25) {
-      const f = frameAt(tl, beat * BEAT_MS + wall);
-      const lion = fighterPolygons(s, "red", f.fighters.red), names = owners(RIGS[red], f.fighters.red.pose.eyes);
-      const orca = fighterPolygons(s, "blue", f.fighters.blue);
-      for (const [part, limbs] of [["mane", ["neck"]], ["head", ["head", "jaw"]]] as const) {
-        const mine = lion.filter((_, i) => limbs.includes(names[i]! as never));
-        const into = Math.max(0, ...mine.flat().map((v) => -signedDistance(v, orca)), ...orca.flat().map((v) => Math.max(...mine.map((poly) => -signedDistance(v, [poly])))));
-        deepest[part] = Math.max(deepest[part], into);
-      }
+      const w = lookAt(s, holder, beat * BEAT_MS + wall, tl);
+      for (const k of Object.keys(worst) as (keyof typeof worst)[]) worst[k] = Math.max(worst[k], w[k]);
     }
-    expect(deepest, "px of overlap between the orca and the lion's mane and head").toEqual({ mane: 0, head: 0 });
+    expect(Object.values(worst).every((v) => v <= 0), JSON.stringify(worst)).toBe(true);
   });
 });
 

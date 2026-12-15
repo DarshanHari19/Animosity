@@ -453,7 +453,126 @@ const SWIMMER: Record<ActionName, Clip> = {
   ]),
 };
 
-const FAMILY: Record<Family, Record<ActionName, Clip>> = { feline: FELINE, reptile: REPTILE, heavy: HEAVY, swimmer: SWIMMER };
+/**
+ * A knuckle-walker: the forelimbs are arms, the hands are fists, and the figure can come up onto its hind legs.
+ * Negative arm angles swing the hand forward and up; the family reads as a big ape, with the same four limbs
+ * and timings as the others so the feet, grips and stances need nothing of their own.
+ */
+const PRIMATE: Record<ActionName, Clip> = {
+  approach: clip("approach", 1200, 900, "plant", 1200, [
+    { t: 0 },
+    { t: 220, root: { advance: 0.1, lift: 3, rot: -3 }, j: { ...legs([-24, 10], [14, -8], [12], [-16, 10]), neck: 6, head: -2 } },
+    { t: 450, root: { advance: 0.22, rot: -2 }, j: { ...legs([-10, 6], [-12, 8], [-24, 10], [12]), neck: 4 } },
+    { t: 680, root: { advance: 0.34, lift: 3, rot: -3 }, j: { ...legs([12], [-14, 10], [-12, 6], [10]), neck: 6, head: -2 } },
+    { t: 900, root: { advance: 0.45 }, j: { ...legs([-6], [6]), neck: 4 } },
+    { t: 1200, root: { advance: 0.45 } },
+  ], [up("stride", ["nf", "fh"], 0, 450), up("stride", ["ff"], 220, 680), up("stride", ["nh"], 220, 900)]),
+  retreat: clip("retreat", 1200, 900, "plant", 1200, [
+    { t: 0 },
+    { t: 220, root: { shift: -8, lift: 3 }, j: { ...legs([16, 8], [18, -8], [-10, 14], [-12]), neck: 12, head: -8 } },
+    { t: 450, root: { shift: -18 }, j: { ...legs([-12, 10], [-12, 12], [16], [16]), neck: 12, head: -8 } },
+    { t: 700, root: { shift: -28, lift: 3 }, j: { ...legs([16, 8], [18, -8], [-10, 12], [-10]), neck: 10, head: -6 } },
+    { t: 900, root: { shift: -34 }, j: { neck: 6, head: -4 } },
+    { t: 1200, root: { shift: -34 } },
+  ], [up("stride", ["ff", "fh"], 0, 450), up("stride", ["nf", "nh"], 220, 700), up("stride", ["ff", "fh"], 450, 900)]),
+  // A swinging knuckle: it gathers low, throws itself up and forward, and the near fist leads.
+  charge: clip("charge", 1300, 720, "hit", 900, [
+    { t: 0 },
+    { t: 280, root: { advance: -0.04, sx: 1.04, sy: 0.9, rot: 4 }, j: { ...legs([34, -16], [22, -30, 14], [-10, 10], [20, -26, 12]), neck: 12, head: -6, jaw: 12 } },
+    { t: 520, ease: "out", root: { advance: 0.6, lift: 12, rot: -16, sx: 1.06, sy: 0.96 }, j: { ...legs([-70, -20], [30, -10], [-30, 8], [20, -6]), neck: -4, head: -8, jaw: 30 } },
+    { t: 720, ease: "in", root: { advance: 1, lift: 4, rot: -4 }, j: { ...legs([-84, -26, -8], [20, 6], [-24, 6], [14, 6]), neck: 8, head: 6, jaw: 36 } },
+    { t: 900, ease: "out", root: { advance: 0.98, rot: 0 }, j: { ...legs([-40, -10], [-6, 12], [-10, 6]), neck: 10, head: 2, jaw: 10 } },
+    { t: 1100, root: { advance: 0.45, lift: 3 }, j: { ...legs([10, 8], [-14, 14], [-10, 8], [10]) } },
+    { t: 1300 },
+  ], [up("leap", FRONT, 190, 990), up("leap", HIND, 380, 620)]),
+  bite: clip("bite", 1200, 620, "hit", 850, [
+    { t: 0 },
+    { t: 300, root: { advance: 0.12, sy: 1.02, rot: -10 }, j: { ...legs([-10, 8], [12, -10], [-10, 6]), neck: -22, head: -14, jaw: 44 } },
+    { t: 520, root: { advance: 0.8, lift: 3, rot: -6 }, j: { ...legs([-14, 8], [14, -10], [-12], [10, -8]), neck: -10, head: -8, jaw: 42 } },
+    { t: 620, ease: "snap", root: { advance: 1, rot: 2 }, j: { ...legs([-10, 6], [10, -6], [-8]), neck: 12, head: 10, jaw: 4 } },
+    { t: 740, root: { advance: 1 }, j: { ...legs([-10, 6], [10, -6]), neck: 8, head: -6, jaw: 6 } },
+    { t: 850, root: { advance: 0.98 }, j: { ...legs([-8, 6], [8]), neck: 10, head: 8, jaw: 8 } },
+    { t: 1200 },
+  ]),
+  dodge: clip("dodge", 1100, 700, "land", 870, [
+    { t: 0 },
+    { t: 180, root: { sx: 1.07, sy: 0.88 }, j: { ...legs([20, -10], [26, -40, 20], [14], [22, -36, 18]), neck: 14, head: 4 } },
+    { t: 420, ease: "out", root: { shift: -30, lift: 34, rot: -14 }, j: { ...legs([-40, 30], [-30, 44, -18], [-30, 20], [-22, 36]), neck: -6, head: 8, jaw: 16 } },
+    { t: 700, ease: "in", root: { shift: -40, sx: 1.05, sy: 0.9 }, j: { ...legs([-22, 12], [16, -28, 14], [-16, 10], [12, -22]), neck: 10, head: -6 } },
+    { t: 870, root: { shift: -36 }, j: { neck: 4, head: -2 } },
+    { t: 990, root: { shift: -16, lift: 5 }, j: { ...legs([-16, 20], [-12, 18]) } },
+    { t: 1100 },
+  ], [up("leap", ALL, 90, 790), up("leap", ALL, 790, 1100)]),
+  // Up on its hind legs, both arms out in front to close on whatever is there.
+  grapple: clip("grapple", 1400, 520, "hit", 1000, [
+    { t: 0 },
+    { t: 220, root: { advance: 0.25, sy: 0.94, rot: -8 }, j: { ...legs([-30, -10], [22, -36, 18], [-30, -10], [18, -30, 14]), neck: 8 } },
+    { t: 520, ease: "in", root: { advance: 1, rot: -50 }, j: { ...legs([-86, -22, 6], [40, -20], [-92, -24, 6], [36, -18]), neck: -6, head: 8, jaw: 22 } },
+    { t: 760, root: { advance: 1.03, rot: -46 }, j: { ...legs([-78, -26], [38, -22], [-84, -28], [34, -20]), neck: -4, head: 4, jaw: 14 } },
+    { t: 1000, root: { advance: 0.95, rot: -52 }, j: { ...legs([-90, -20], [42, -20], [-86, -24], [38, -18]), neck: -8, head: 8, jaw: 20 } },
+    { t: 1400 },
+  ], [up("rear", FRONT, 220, 1400)]),
+  // Both fists high over its head, then brought down together.
+  finish: clip("finish", 1800, 800, "hit", 1050, [
+    { t: 0 },
+    { t: 400, root: { advance: 0.15, rot: -44 }, j: { ...legs([-150, -20, 10], [34, -20], [-156, -16, 10], [30, -18]), neck: -14, head: -16, jaw: 40 } },
+    { t: 620, ease: "out", root: { advance: 0.7, lift: 12, rot: -40 }, j: { ...legs([-168, -14], [30, -8], [-170, -12], [26, -8]), neck: -16, head: -14, jaw: 44 } },
+    { t: 800, ease: "in", root: { advance: 1, lift: 2, rot: -24 }, j: { ...legs([-68, -16], [24, 6], [-74, -14], [22, 6]), neck: 12, head: 10, jaw: 24 } },
+    { t: 1050, root: { advance: 1, rot: -18 }, j: { ...legs([-44, -8], [16], [-50, -8], [14]), neck: 10, head: 8, jaw: 8 } },
+    { t: 1400, root: { advance: 0.62, lift: 3, rot: -8 }, j: { ...legs([-14, 8], [-12, 14], [-16], [-10, 12]), neck: 4 } },
+    { t: 1800, root: { advance: 0.45 }, j: { ...legs([-10], [8], [-8]), neck: -10, head: -8, jaw: 30 } },
+  ], [up("rear", FRONT, 0, 1250), up("leap", HIND, 480, 1100)]),
+  // Knocked back on its heels and over onto its back, arms and legs in the air.
+  knockdown: clip("knockdown", 1400, 720, "ground", 1400, [
+    { t: 0 },
+    { t: 120, ease: "out", root: { shift: -10, rot: -10 }, j: { ...legs([-24, 20], [8], [-20, 16]), neck: -20, head: -16, jaw: 26 } },
+    { t: 420, ease: "out", root: { shift: -24, lift: 18, rot: -96, sx: 0.85 }, j: { ...legs([-70, 30], [-40, 40], [-60, 24], [-30, 30]), neck: -10, head: -6, jaw: 30 }, eyes: "dazed" },
+    { t: 720, ease: "in", root: { shift: -34, rot: -180 }, j: { ...legs([-40, 40], [-30, 44], [10, 30], [14, 20]), neck: 4, head: 8, jaw: 18 }, eyes: "dazed" },
+    { t: 880, ease: "out", root: { shift: -37, lift: 6, rot: -180 }, j: { ...legs([-52, 34], [-20, 34], [4, 22], [22, 14]), neck: -4, jaw: 24 }, eyes: "dazed" },
+    { t: 1040, ease: "in", root: { shift: -38, rot: -180 }, j: { ...legs([-28, 50], [-36, 48], [16, 28], [10, 24]), neck: 8, head: 10, jaw: 22 }, eyes: "dazed" },
+    { t: 1400, root: { shift: -38, rot: -180 }, j: { ...legs([-20, 54], [-42, 46], [22, 26], [4, 28]), neck: 14, head: 14, jaw: 26 }, eyes: "dazed" },
+  ], [up("fall", ALL, 0)]),
+  hit: clip("hit", 520, 110, "hit", 230, [
+    { t: 0 },
+    { t: 110, ease: "out", root: { shift: -10, rot: -9, sx: 0.94, sy: 1.04 }, j: { ...legs([-18, 22], [-8], [-12, 16]), neck: -18, head: -15, jaw: 22 } },
+    { t: 230, root: { shift: -13, rot: -6 }, j: { ...legs([-10, 12], [-6]), neck: -12, head: -8, jaw: 14 } },
+    { t: 520 },
+  ], [up("recoil", FRONT, 0, 520)]),
+  // Held: braced against the grip, both arms pushing, head wrenched away.
+  grappled: clip("grappled", 1400, 500, "hit", 1040, [
+    { t: 0 },
+    { t: 250, root: { advance: 0.4, sy: 0.96 }, j: { ...legs([-10], [12, -16]), neck: -6 } },
+    { t: 500, root: { advance: 1, rot: 5 }, j: { ...legs([-40, 12], [20, -26, 14], [-36, 10], [16, -20]), neck: -16, head: -14, jaw: 24 } },
+    { t: 760, root: { advance: 0.98, rot: 8 }, j: { ...legs([-46, 16], [24, -30, 16]), neck: -6, head: 8, jaw: 30 } },
+    { t: 1040, root: { advance: 1, rot: 4 }, j: { ...legs([-36, 10], [18, -24, 12]), neck: -18, head: -12, jaw: 20 } },
+    { t: 1400 },
+  ]),
+  // Rises on its hind legs, roars and beats its chest with both fists. No blow.
+  threat: clip("threat", 1800, 620, "plant", 1400, [
+    { t: 0 },
+    { t: 320, root: { advance: 0.14, sy: 0.94, rot: -10 }, j: { ...legs([-10, 8], [22, -34, 16], [-10], [18, -28, 12]), neck: 8, head: 6 } },
+    { t: 620, ease: "out", root: { advance: 0.3, rot: -56 }, j: { ...legs([-70, -86, -30], [38, -18], [-64, -80, -30], [34, -16]), neck: -14, head: -16, jaw: 44 } },
+    { t: 800, root: { advance: 0.3, rot: -54 }, j: { ...legs([-30, -96, -40], [38, -18], [-66, -84, -34], [34, -16]), neck: -10, head: -12, jaw: 36 } },
+    { t: 1000, root: { advance: 0.3, rot: -56 }, j: { ...legs([-70, -84, -30], [38, -18], [-26, -100, -42], [34, -16]), neck: -14, head: -16, jaw: 44 } },
+    { t: 1200, root: { advance: 0.3, rot: -54 }, j: { ...legs([-32, -96, -40], [38, -18], [-66, -84, -34], [34, -16]), neck: -10, head: -12, jaw: 36 } },
+    { t: 1400, root: { advance: 0.3, rot: -56 }, j: { ...legs([-70, -84, -30], [38, -18], [-26, -100, -42], [34, -16]), neck: -14, head: -16, jaw: 44 } },
+    { t: 1800, root: { advance: 0.3, rot: -10 }, j: { neck: -4, head: -4, jaw: 8 } },
+  ], [up("rear", FRONT, 320, 1700)]),
+  // Turns and knuckle-runs away.
+  flee: clip("flee", 1700, 140, "plant", 1700, [
+    { t: 0 },
+    { t: 140, root: { shift: -4, sy: 0.94 }, j: { neck: 12, head: 10 } },
+    { t: 240, ease: "linear", root: { shift: -8, sx: 0.08 }, j: { neck: 12, head: 10 } },
+    { t: 340, ease: "linear", root: { shift: -14, sx: -1 }, j: { neck: 16, head: 12 } },
+    { t: 620, root: { shift: -28, sx: -1, lift: 3 }, j: { ...legs([-24, 12], [14, -10], [14], [-14, 10]), neck: 16, head: 12 } },
+    { t: 900, root: { shift: -38, sx: -1 }, j: { ...legs([14], [-14, 10], [-24, 12], [14, -10]), neck: 18, head: 14 } },
+    { t: 1180, root: { shift: -52, sx: -1, lift: 3 }, j: { ...legs([-24, 12], [14, -10], [14], [-14, 10]), neck: 16, head: 12 } },
+    { t: 1450, root: { shift: -62, sx: -1 }, j: { ...legs([14], [-14, 10], [-24, 12], [14, -10]), neck: 18, head: 14 } },
+    { t: 1700, root: { shift: -68, sx: -1 }, j: { ...legs([-20, 10]), neck: 18, head: 14 } },
+  ], [up("stride", ["nh"], 620, 1180), up("stride", ["nh"], 1180, 1700)]),
+};
+
+const FAMILY: Record<Family, Record<ActionName, Clip>> = { feline: FELINE, reptile: REPTILE, heavy: HEAVY, swimmer: SWIMMER, primate: PRIMATE };
 
 /**
  * The fast stretches of each action, in clip time, as measured on the bouts the stage plays: the joints that
@@ -469,7 +588,7 @@ const QUICK: Record<Family, Partial<Record<ActionName, Quick[]>>> = {
     charge: [quick("strike", 220, 780)],
     bite: [quick("strike", 330, 680)],
     finish: [quick("strike", 130, 860)],
-    grapple: [quick("strike", 280, 450, ["nf1", "nh1"])],
+    grapple: [quick("strike", 280, 760)],
     dodge: [quick("leap", 130, 240, HEAD)],
     flee: [quick("turn", 90, 200, HEAD)],
     hit: [quick("impact", 1, 50, HEAD)],
@@ -489,11 +608,23 @@ const QUICK: Record<Family, Partial<Record<ActionName, Quick[]>>> = {
     dodge: [quick("leap", 130, 740, HEAD)],
     flee: [quick("turn", 85, 380)],
   },
+  primate: {
+    charge: [quick("strike", 220, 780)],
+    bite: [quick("strike", 330, 680)],
+    finish: [quick("strike", 130, 860)],
+    // Rearing up swings the whole body round its hips; the chest-beat swings are blows of a sort.
+    grapple: [quick("strike", 100, 560), quick("strike", 560, 1100, ["nf1", "ff1"])],
+    threat: [quick("leap", 300, 700), quick("strike", 620, 1500, ["nf1", "ff1"])],
+    dodge: [quick("leap", 130, 240, HEAD)],
+    flee: [quick("turn", 90, 200, HEAD)],
+    hit: [quick("impact", 1, 50, HEAD)],
+    knockdown: [quick("impact", 1, 760)],
+  },
   heavy: {
     charge: [quick("strike", 70, 740)],
     bite: [quick("strike", 490, 780)],
     finish: [quick("strike", 110, 1000)],
-    grapple: [quick("strike", 35, 195, ["trunk1"])],
+    grapple: [quick("strike", 35, 195, ["trunk1"]), quick("strike", 400, 760)],
     dodge: [quick("leap", 150, 750, HEAD)],
     flee: [quick("turn", 100, 445)],
     hit: [quick("impact", 1, 230)],

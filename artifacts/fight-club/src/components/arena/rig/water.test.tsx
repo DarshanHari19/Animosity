@@ -138,7 +138,8 @@ describe("water", () => {
           at(ms);
           const body = renderedPolygons(stage, other);
           const gap = signedSeparation(renderedAnchor(stage, actor, species[actor], RIGS[species[actor]].contacts[action].strike[0]!), body);
-          if (gap > 6 || gap < -Math.max(8, heightOf(body) * 0.1)) faults.push(`${red} v ${blue} ${terrain} ${actor} ${action} ${size.width} ${ms}: ${gap.toFixed(1)}`);
+          // A grip sunk into a body drawn over it is fine in a hold (hold-look.test.tsx judges what shows); a blow is not.
+          if (gap > 6 || (action !== "grapple" && gap < -Math.max(8, heightOf(body) * 0.1))) faults.push(`${red} v ${blue} ${terrain} ${actor} ${action} ${size.width} ${ms}: ${gap.toFixed(1)}`);
         }
         view.unmount();
       }

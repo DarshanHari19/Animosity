@@ -2,16 +2,16 @@
 import { describe, expect, it } from "vitest";
 import { BEAT_MS } from "./clock";
 import { shapePoints } from "./pose";
+import { mass } from "./contact-bouts";
 import { RIGS, SPECIES } from "./rigs";
 import { fighterMatrices, layoutScene, toStage } from "./scene";
 import { buildTimeline, FULL_BOUT, frameAt } from "./timeline";
 import type { Species } from "./types";
 
-const MASS: Record<Species, number> = { Lion: 188, "Saltwater crocodile": 408, "African bush elephant": 6000, Orca: 4860 };
 const PHONE = { width: 358, height: 340 };
 const WIDE = { width: 920, height: 440 };
 const scene = (red: Species, blue: Species, size = PHONE) =>
-  layoutScene(size, { species: red, mass: MASS[red] }, { species: blue, mass: MASS[blue] });
+  layoutScene(size, { species: red, mass: mass(red) }, { species: blue, mass: mass(blue) });
 const PAIRS: [Species, Species][] = SPECIES.flatMap((a) => SPECIES.map((b) => [a, b] as [Species, Species]));
 
 describe("footing", () => {

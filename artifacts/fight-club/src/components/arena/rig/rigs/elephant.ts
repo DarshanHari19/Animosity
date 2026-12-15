@@ -201,7 +201,8 @@ export const ELEPHANT: Rig = {
     back: ["body"], flank: ["body"], leg: ["nf1", "nf2", "ff1", "ff2"],
   },
   guards: [{ j: { trunk1: -30 } }],
-  holds: [{}, { j: { neck: -16, head: -18 } }, { j: { neck: 14, head: 10 } }, { rot: -18, lifted: ["nf", "ff"] }],
+  /** How it holds and is held: one authored hold per pair of body types (holds.ts). */
+  body: "heavy",
   marks: { scratch: ["mark_shoulder", "mark_flank", "mark_haunch"], scuff: ["mark_chest", "mark_belly", "mark_thigh"] },
   feet: {
     front: [{ joint: "nf2", at: [155, 136] }, { joint: "ff2", at: [131, 134] }],

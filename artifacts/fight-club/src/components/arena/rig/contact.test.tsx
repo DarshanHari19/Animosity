@@ -106,7 +106,11 @@ describe("contact, from rendered positions", { timeout: 60_000 }, () => {
       const tip = renderedAnchor(stage, c.actor, attacker, pair.strike[0]!);
       const gap = signedSeparation(tip, body);
       if (!stage.querySelector('[data-fx="burst"]')!.getAttribute("points")) faults.push(`${label(c, action)}: no burst on the blow`);
-      if (gap > 4 || gap < -Math.max(6, height * 0.08)) faults.push(`${label(c, action)}: separation ${gap.toFixed(1)}`);
+      // A hold is read by the visual rules (hold-look.test.tsx): the grip may sit in a body that is drawn over it,
+      // the bodies may overlap, and the point held is the hold's own, not one of the strike's regions.
+      const held = action === "grapple";
+      if (gap > 4 || (!held && gap < -Math.max(6, height * 0.08))) faults.push(`${label(c, action)}: separation ${gap.toFixed(1)}`);
+      if (held) { view.unmount(); continue; }
       const near = Math.min(...pair.onto.map((name) => {
         const [x, y] = renderedAnchor(stage, other(c.actor), victim, name);
         return Math.hypot(tip[0] - x, tip[1] - y);
@@ -128,7 +132,8 @@ describe("contact, from rendered positions", { timeout: 60_000 }, () => {
         at(ms);
         const body = renderedPolygons(stage, other(c.actor));
         const gap = signedSeparation(renderedAnchor(stage, c.actor, c[c.actor], strike), body);
-        if (gap > 6 || gap < -Math.max(8, heightOf(body) * 0.1)) faults.push(`${label(c, "grapple")} at ${ms}: ${gap.toFixed(1)}`);
+        // Sunk into a body that is drawn over it is a grip like any other (hold-look.test.tsx judges what shows).
+        if (gap > 6) faults.push(`${label(c, "grapple")} at ${ms}: ${gap.toFixed(1)}`);
       }
       view.unmount();
     }

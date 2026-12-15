@@ -28,7 +28,8 @@ describe("switching species", () => {
         expect(rigOf(side), `${side} ${from} -> ${to}`).toBe(to);
       }
     }
-  });
+    // Every ordered pair of the six animals, on both sides.
+  }, 30_000);
 });
 
 describe("playback cleanup", () => {
