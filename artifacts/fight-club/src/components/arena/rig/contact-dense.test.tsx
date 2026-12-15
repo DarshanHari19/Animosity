@@ -136,12 +136,11 @@ describe("contact between frames", { timeout: 180_000 }, () => {
     const faults = worst();
     const points = (scene: Scene, f: Frame, side: Side) =>
       Object.keys(RIGS[scene[side].species].anchors).map((name) => [name, anchorPoint(scene, side, f.fighters[side], name)] as const);
-    for (const size of SIZES) for (const [a, b] of PAIRS) for (const terrain of ["sand", "shallows"] as const) {
+    for (const size of SIZES) for (const [a, b] of PAIRS) for (const terrain of TERRAINS) {
       const scene = layoutScene(size, { species: a, mass: mass(a) }, { species: b, mass: mass(b) }, terrain);
       const tl = buildTimeline(scene, FULL_BOUT, 4);
-      // The dodge, the grapple and the finish: where poses are solved, not just sampled from a clip.
       let last: Record<Side, ReturnType<typeof points>> | null = null;
-      for (let t = 3 * BEAT_MS; t <= 6 * BEAT_MS; t += 5) {
+      for (let t = 0; t <= tl.total; t += 5) {
         const f = frameAt(tl, t);
         const now = { red: points(scene, f, "red"), blue: points(scene, f, "blue") };
         if (last) for (const side of SIDES) now[side].forEach(([name, [x, y]], i) => {
