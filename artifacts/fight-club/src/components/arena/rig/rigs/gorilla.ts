@@ -147,15 +147,15 @@ export const GORILLA: Rig = {
   },
   contacts: {
     // A knuckle swung in, a bite, a two-handed clinch, and both fists brought down together.
-    charge: { strike: ["hand_r"], limb: ["nf2", "nf3"], onto: ["neck", "shoulder", "flank", "back", "leg"], aim: { nf1: 1 } },
-    bite: { strike: ["jaw"], limb: ["head", "jaw"], onto: ["neck", "shoulder", "flank", "back", "leg"], aim: { neck: 1 } },
+    charge: { strike: ["hand_r"], limb: ["nf2", "nf3"], onto: ["face", "head", "neck", "shoulder", "flank", "back", "leg"], aim: { nf1: 1 } },
+    bite: { strike: ["jaw"], limb: ["head", "jaw"], onto: ["face", "head", "neck", "shoulder", "flank", "back", "leg"], aim: { neck: 1 } },
     grapple: { strike: ["hand_r", "hand_l"], limb: ["nf2", "nf3", "ff2", "ff3"], onto: ["neck", "shoulder", "back", "leg"], spare: ["trunk"], aim: { nf1: 1 },
       // A fist may rest on the mane, ear or crest at the top of the other's neck, each within reach of its own hand.
       also: [
         { at: "hand_r", limb: ["nf2", "nf3"], onto: ["head"], reach: 40 },
         { at: "hand_l", limb: ["ff2", "ff3"], onto: ["head"], reach: 40 },
       ] },
-    finish: { strike: ["hand_r"], limb: ["nf1", "nf2", "nf3", "ff1", "ff2", "ff3"], onto: ["neck", "shoulder", "back", "flank", "leg"], aim: { nf1: 1 } },
+    finish: { strike: ["hand_r"], limb: ["nf1", "nf2", "nf3", "ff1", "ff2", "ff3"], onto: ["face", "head", "neck", "shoulder", "back", "flank", "leg"], aim: { nf1: 1 } },
   },
   regions: {
     face: ["head", "jaw"], head: ["head", "jaw"], neck: ["neck"], shoulder: ["body", "nf1", "ff1"],

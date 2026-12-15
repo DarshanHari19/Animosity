@@ -52,8 +52,8 @@ const SIGNATURE: Partial<Record<ActionName, Override>> = {
   }),
   knockdown: tracks({
     ear: [0, 18, 6, -24, -10, -26, -28],
-    trunk1: [0, -56, -14, -46, -30, -52, -56],
-    trunk2: [0, -44, -6, -42, -22, -46, -48],
+    trunk1: [0, -36, -14, -28, -22, -32, -36],
+    trunk2: [0, -30, -6, -28, -18, -30, -32],
     trunk3: [0, -28, 0, -20, -8, -24, -26],
   }),
   hit: tracks({ ear: [0, 18, 10], trunk1: [0, -30, -16], trunk2: [0, -22, -10], trunk3: [0, -14, -6] }),
