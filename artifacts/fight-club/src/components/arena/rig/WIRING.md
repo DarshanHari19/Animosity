@@ -19,6 +19,40 @@ Copy the decisions into that PR.
   unmount cleanup.
 - Measure frame times on an Android phone. They have not been measured.
 
+## Left for the rollout (fifth review)
+
+Known and deliberately not done in the prototype; none of them blocks a rig being authored.
+
+- **Lion's stance in the 25-unit lift** (`holds`, `lift: 25`) looks as though it is hanging; the 50 and 110
+  variants have never been checked by eye or measured.
+- **Elephant's fast window** (`QUICK`) covers its body as well as its trunk; it should be narrowed to the trunk
+  and what hangs off it.
+- **Croc's near foreleg** is declared off the ground for longer than the roll needs; trim the window.
+- **Per-pair solver benchmark.** The worst full beat is 803 ms at 4× CPU slowdown. Time every pairing, floor
+  and size, not only the longest, before deciding what to slice or precompute.
+- **The elephant's trunk is hard to see** when it grapples the crocodile in the shallows (the water and the
+  croc's body hide it); give it a pose that shows.
+- **Komodo belly support.** There is no way to declare a belly that rests on the floor; add it with the Komodo
+  (see "Feet" below).
+- **"Elephant holding" plants its feet; "elephant caught" may rear.** The `holds` stances of a holder keep every
+  foot planted. The caught stances (`CAUGHT` in `timeline.ts`) may lift the front feet (`lifted: ["nf","ff"]`)
+  and rear to -10° (-14° took the elephant out of the top of the stage on a phone); a stance that leaves the
+  stage is costed, not refused.
+- **Weapon limbs and `REACH` (2.2).** Excused overlap inside a zone, measured over every pair and floor:
+  croc head against orca head 21.7 px (grapple, desktop shallows); elephant trunk against lion neck 20.5;
+  croc head against orca head in a bite 19.5; elephant trunk against lion forearm 16.8 and jaw 16.6; croc head
+  against elephant trunk 15.5. The weapon lists behind them: lion `charge`/`bite` head, jaw and neck (the mane
+  is a weapon), `finish` those plus both forelegs; croc `grapple` head, jaw and neck (the roll needs them),
+  `charge`/`bite`/`finish` head and jaw; orca head and jaw for all four moves; elephant tusk for `charge`,
+  `bite` and `finish`, trunk 1-3 and `clash: [tusk]` for `grapple`. Only the lion's grapple was narrowed this
+  round. Lowering `REACH` to 1.5 was tried and broke the lion against the elephant and the snap audit, because
+  the solver searches with the same discs; it needs the other three rigs' contacts split like the lion's
+  (`also`) first.
+- **Solver is sensitive to the discs.** A change to a rig's `limb`, `onto`, `also` or `reach` re-picks the stance
+  of every pairing it touches, and a pairing that was clean can pick up a 13 px snap or a late ink contact
+  (this round: the lion against the elephant on a phone). Run the whole `rig/` suite after any such change,
+  not only the acceptance of the pair.
+
 ## Moved here from the fourth review: measure on the real page
 
 None of these affects how a rig is authored, and each has to be measured in the real page, not the lab. The
@@ -99,7 +133,9 @@ loudly, and a rig that declares too much hides a fault. Declare the least that i
   hip is `<foot>1`; the sole is the lowest of the leg's shapes. A leg with two joints (the elephant's) is
   fine. Far legs are drawn a little higher, as the others are.
 - Every foot is planted unless declared off the ground. A planted foot is held to its own sole, stroke
-  included, within 2 px of the floor: not just the lowest foot of the animal.
+  included, within 2 px of the floor: not just the lowest foot of the animal. The 4.5 px outline reaches 2.25 px
+  past the polygon, so a figure stands `SOLE_INK` above the floor line and the *ink* rests on it (0.00 px, not
+  2.25); anything that stands a figure on the floor must use `SOLE_INK` too.
 - Declare each lift per foot and per window, in clip time, on the clip (`Clip.lifts`: `feet`, `from`, `to`,
   `why` of `stride`, `leap`, `rear`, `recoil`, `fall` or `roll`). With no `to` the feet stay up. The weight
   ramps in over 90 ms, so open a window about that long before the foot actually leaves. Do not infer a lift
@@ -127,6 +163,16 @@ loudly, and a rig that declares too much hides a fault. Declare the least that i
 - `clash` lists the limbs that only take part when both animals fight the same way and neither is shown
   winning (the elephants' tusks in a mirror match). They may meet the other's `limb` and `clash`, and nothing
   else.
+- List in `limb` only what grips or strikes, never a whole forelimb, head or neck "to be safe": each limb is
+  excused within a disc of `contactRadius * REACH` (up to 88 px) around its anchor, so a broad list excuses
+  whatever lies there. The lion's grapple once listed both forelimbs, head, jaw and neck, and an orca's snout
+  could lie 15 px inside its mane for the whole hold. Now only the forearms and paws grip.
+- A part that takes part in a hold in its own way (the lion's head and mane against a body) is a separate
+  contact: `also: [{ at, limb, onto, reach }]`, with its own anchor, receiving regions and `reach` in art units
+  (scaled by the animal), and none of the regions of a face or head it must not cover. `spare` lists regions
+  the primary strike may not grip even where `onto` includes them (the lion's paws and a trunk).
+- Every name in `onto` is also an anchor name on every rig (the grips look it up), so a new region name needs an
+  anchor on all four rigs, or has to be a name that already is one.
 
 **Fast moments**
 
@@ -141,5 +187,10 @@ loudly, and a rig that declares too much hides a fault. Declare the least that i
 
 - Register it (`rigs/registry.ts`, `rigs/index.ts`); the pairing tests then run it against every animal on
   every floor, at both sizes. Expect to add stances to `holds` until every pairing finds a clean hold.
-- A mirror charge has to reach 24 px on the phone. The approaches before one leave `LUNGE_ROOM` extra between
-  the two; check the new animal's mirror charge in `regressions.test.tsx` style before relying on it.
+- A mirror charge has to reach 24 px on the phone, and each of a mirrored pair has to be seen closing at least
+  12 px in the approach. Two of a kind are drawn smaller where the stage is short of room (`layoutScene`:
+  `KEEP_GAP`, `LUNGE_ROOM` and `MIRROR_CLOSE` set how much), so a new animal's mirror pair changes size on a
+  phone; check both in the mirrored-pairs test in `regressions.test.tsx` before relying on it.
+- A body that turns over (`root.sy` below zero) is drawn at 40% of its height or more while it passes edge-on
+  (`EDGE_ON` in `pose.ts`); the clip may still key `sy` through zero. A new rig's turnovers are checked against
+  35% of its standing height, in the clip test and in the narrated bouts.
