@@ -13,7 +13,7 @@ import { anchorPoint, fighterMatrices, fighterPolygons, fighterShapes, layoutSce
 import { buildBout } from "./bout";
 import { BEAT_MS, PHASE_MS } from "./clock";
 import { labFight } from "./lab-bout";
-import { buildTimeline, frameAt, leader, type Timeline } from "./timeline";
+import { buildTimeline, frameAt, type Timeline } from "./timeline";
 import type { Attack, Foot, SegmentSpec, Side, Species, Terrain } from "./types";
 
 const mass = (name: Species) => (traits as unknown as { name: string; mass_kg: number }[]).find((a) => a.name === name)!.mass_kg;
@@ -167,7 +167,7 @@ function auditBout(found: ReturnType<typeof collector>, scene: Scene, specs: rea
       // A hold is read by the visual rules instead (look-audit.ts): bodies may overlap in a clinch.
       if (met && spec.action !== "grapple") found.note("ink", where, 1, `ink meets at ${met.map((v) => v.toFixed(0))} at ${wall}`);
       if (spec.action === "grapple" && wall >= PHASE_MS && wall <= BEAT_MS - PHASE_MS) {
-        for (const side of spec.actor ? actors : [leader(scene)]) for (const name of RIGS[scene[side].species].contacts.grapple.strike) {
+        for (const side of spec.actor ? actors : SIDES) for (const name of RIGS[scene[side].species].contacts.grapple.strike) {
           const gap = signedDistance(anchorPoint(scene, side, f.fighters[side], name), polys[other(side)]);
           found.note("grip", `${where} ${side} ${name}`, gap - 6, `${gap.toFixed(1)}px off at ${wall}`);
         }

@@ -9,7 +9,7 @@ import { getClip } from "./clips";
 import { CLEARANCE, contactRadius, headway, meetingOf, type Box, type Zone } from "./ink";
 import { burstPoints, dashLines, dustPuffs, DUST_LIFE, rng, shakeAt, type Line, type Offset, type Puff } from "./effects";
 import { gripTargets, limbAngles, solveHold, type GripPoint, type Hold } from "./grip";
-import { cellFor } from "./holds";
+import { cellFor, LOCKS, lockStance } from "./holds";
 import { apply, bounds, samplePose } from "./pose";
 import { RIGS } from "./rigs/registry";
 import { behindWall, KEEP_GAP, LUNGE_ROOM, signedDistance, anchorPoint, fighterMatrices, fighterPolygons, fighterShapes, seat, strikeZones, toStage, type Fighter, type Scene } from "./scene";
@@ -35,6 +35,8 @@ const isAttack = (move: Move): move is Attack => HITS.has(move);
 const GRAPPLE_SHARE = 0.6;
 /** How far a clinch rocks, as a share of the stage, and how quickly. */
 const SWAY = 0.006, SWAY_MS = 130;
+/** How far apart a second gripping anchor sits from the first when both press the same place. */
+const PAWS_APART = 5;
 
 /** How long before the blow, and after the hit-stop, a strike may be in contact with what it strikes. */
 const STRIKE_IN_MS = 100, STRIKE_OUT_MS = 175;
@@ -81,9 +83,9 @@ type Track = {
   /** Extra pitch of one joint, eased in with the advance. */
   aim: number;
   aimWith?: AimWeights;
-  /** Holding on to the other animal, posed by `on`, at `points` of its body. */
+  /** Holding on to the other animal, posed by `on`, at `points` of its body, or at `fixed` places of the stage. */
   grip?: {
-    on: Track; points: GripPoint[];
+    on: Track; points: GripPoint[]; fixed?: Vec[];
     /** The grip as it is first and last held, kept once solved. */
     ends?: Map<number, { then: Fighter } & Solved>;
   };
@@ -212,9 +214,8 @@ type Solved = { dx: number; dy: number; hold: Hold };
 function solveAt(scene: Scene, side: Side, own: Fighter, grip: NonNullable<Track["grip"]>, wall: number, holder: Track): Solved {
   const them = other(side);
   const anchors = RIGS[scene[side].species].contacts.grapple.strike;
-  const held = fighterAt(scene, them, grip.on, wall, false);
   const back = eased(holder, wall, scene.width);
-  const targets = gripTargets(scene, them, held, grip.points);
+  const targets = grip.fixed ?? gripTargets(scene, them, fighterAt(scene, them, grip.on, wall, false), grip.points);
   // The holder may be eased back from where it would stand, so its limbs are solved from where it will
   // really be; the travel returned is the one before easing, which the caller then takes off again.
   const meant = back ? solveHold(scene, side, own, anchors, targets).dx : undefined;
@@ -304,15 +305,42 @@ function holdOn(scene: Scene, side: Side, mine: Track, theirs: Track): { track: 
 }
 
 /**
- * With no known actor a grapple is a clinch: the one with the stiffer limbs has fewer places to reach from, so it
- * takes the hold and the other braces in its cell. Neither is shown winning, because the sway is the same either way.
+ * A lock-up: with no named actor both take the authored stance of their body type and close on the same place,
+ * the midpoint of where their gripping anchors would stand, each by the same travel. Nothing is searched.
  */
-export function leader(scene: Scene): Side {
-  const flex = (side: Side) => {
-    const rig = RIGS[scene[side].species];
-    return rig.chains[rig.contacts.grapple.strike[0]!]!.joints.length;
+function lockUp(scene: Scene, tracks: Record<Side, Track>): Side | undefined {
+  const sides = ["red", "blue"] as const;
+  for (const side of sides) tracks[side].lean.use = lockStance(RIGS[scene[side].species].body, RIGS[scene[other(side)].species].body);
+  const own = Object.fromEntries(sides.map((side) => [side, clipFighter(scene, side, tracks[side], CONTACT_MS)])) as Record<Side, Fighter>;
+  const tips = sides.map((side) => anchorPoint(scene, side, own[side], RIGS[scene[side].species].contacts.grapple.strike[0]!));
+  const middle: Vec = [(tips[0]![0] + tips[1]![0]) / 2, (tips[0]![1] + tips[1]![1]) / 2];
+  const start = Object.fromEntries(sides.map((side) => [side, clipFighter(scene, side, tracks[side], 0).dx])) as Record<Side, number>;
+  /** Each side closed on `at`: how far its body travels to do it, and the grip that lands there. */
+  const close = (at: Vec) => {
+    const one = (side: Side) => {
+      const fixed = RIGS[scene[side].species].contacts.grapple.strike.map((_, i): Vec => [at[0], at[1] + i * PAWS_APART]);
+      const grip = { on: tracks[other(side)], points: [], fixed };
+      const solved = solveAt(scene, side, own[side], grip, CONTACT_MS, tracks[side]);
+      const tip = anchorPoint(scene, side, { ...own[side], dx: solved.dx, dy: solved.dy, bend: solved.hold.to }, RIGS[scene[side].species].contacts.grapple.strike[0]!);
+      return { grip, travel: solved.dx - start[side], miss: Math.hypot(tip[0] - fixed[0]![0], tip[1] - fixed[0]![1]), y: tip[1] };
+    };
+    return { red: one("red"), blue: one("blue") };
   };
-  return flex("blue") < flex("red") ? "blue" : "red";
+  // Limbs reach unequally far, so the midpoint of the anchors leaves one body travelling further than the other:
+  // the meeting point is moved by half the difference, toward whoever travelled further, and the two close again.
+  const first = close(middle);
+  const lean = (first.red.travel - first.blue.travel) / 2;
+  // A limb that can't reach as high or low as the other sets the height they meet at.
+  const stiff = first.red.miss > first.blue.miss ? first.red : first.blue;
+  const meet: Vec = [middle[0] - lean * scene.red.dir, stiff.miss > 1 ? stiff.y : middle[1]];
+  const closed = close(meet);
+  for (const side of sides) {
+    const mine = tracks[side], { advance } = own[side].pose.root;
+    mine.grip = closed[side].grip;
+    if (advance > 0.05) mine.reach += (start[side] + closed[side].travel - own[side].dx) / advance;
+  }
+  const [red, blue] = sides.map((side) => LOCKS[RIGS[scene[side].species].body].depth) as [number, number];
+  return red === blue ? undefined : red > blue ? "red" : "blue";
 }
 
 /** When the dodger is highest: the instant the attack has to miss. */
@@ -504,9 +532,8 @@ function* holdApart(scene: Scene, tracks: Record<Side, Track>, order: Side[], sp
 function* buildSegment(scene: Scene, spec: SegmentSpec, stance: Record<Side, number>, seed: number, reserve = 0): Work<Segment> {
   const action = spec.action;
   // With no known actor both sides act the move, and neither is shown winning it.
-  const clinching = spec.actor === null && action === "grapple";
-  const actor = spec.actor ?? (clinching ? leader(scene) : "red"), target = other(actor);
-  const symmetric = spec.actor === null && !clinching;
+  const actor = spec.actor ?? "red", target = other(actor);
+  const symmetric = spec.actor === null;
   const hitStop = hitStopOf(action, seed);
   const gives: Record<Side, number[]> = { red: [], blue: [] };
   const still = (side: Side): Track => ({ clip: null, time: () => 0, stance: stance[side], reach: 0, aim: 0, give: gives[side], frozen: hitStop, lean: { use: null } });
@@ -559,6 +586,7 @@ function* buildSegment(scene: Scene, spec: SegmentSpec, stance: Record<Side, num
         both[side] = action === "grapple" ? { ...both[side], reach: travel / 2 } : { ...both[side], reach: travel / 2, aim, aimWith };
       }
     }
+    if (action === "grapple") front = lockUp(scene, both);
     actorTrack = both.red;
     targetTrack = both.blue;
   } else {
@@ -626,7 +654,7 @@ function* buildSegment(scene: Scene, spec: SegmentSpec, stance: Record<Side, num
     dust(when(actor, actorTrack.clip!.keys[1]!.t), actor, "hind");
     dust(CONTACT_MS + hitStop, actor, "all");
   } else if (action === "bite" || action === "grapple") {
-    dust(CONTACT_MS, actor, "front");
+    for (const side of symmetric ? (["red", "blue"] as const) : [actor]) dust(CONTACT_MS, side, "front");
   } else if (action === "dodge") {
     dust(when(actor, actorTrack.clip!.keys[1]!.t), actor, "hind");
     dust(when(actor), actor, "all");
@@ -634,7 +662,8 @@ function* buildSegment(scene: Scene, spec: SegmentSpec, stance: Record<Side, num
   }
   if (action === "finish" || action === "knockdown") dust(when(target) + hitStop, target, "all");
 
-  if (isAttack(action)) {
+  // A lock-up is no blow: nothing bursts where the two meet.
+  if (isAttack(action) && !(symmetric && action === "grapple")) {
     const tip = (side: Side) => anchorPoint(scene, side, fighterAt(scene, side, tracks[side], CONTACT_MS),
       RIGS[scene[side].species].contacts[action].strike[0]!);
     // A clash with no named actor sparks between the two.

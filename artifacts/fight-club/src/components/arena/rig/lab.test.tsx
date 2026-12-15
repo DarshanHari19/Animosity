@@ -59,6 +59,16 @@ describe("rig lab", () => {
     expect(screen.getByTestId("toggle-play").textContent).toBe("Pause");
   });
 
+  it("plays a grapple with neither side acting as a lock-up", () => {
+    open("red=Lion&blue=Gorilla&env=land&mode=forced_fight");
+    act(() => { fireEvent.click(screen.getByTestId("actor-neither")); });
+    expect(screen.getByTestId("actor-neither").getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByTestId("actor-red").getAttribute("aria-pressed")).toBe("false");
+    act(() => { fireEvent.click(screen.getByTestId("play-grapple")); });
+    act(() => { scrub(1500); });
+    expect(screen.getByTestId("rig-stage")).toBeTruthy();
+  });
+
   it("steps through beats and follows the floor picked", () => {
     open("red=Orca&blue=Saltwater+crocodile&env=deep_water&mode=realistic");
     act(() => { fireEvent.click(screen.getByTestId("play-full")); });

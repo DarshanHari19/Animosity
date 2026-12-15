@@ -109,7 +109,7 @@ const Compare = memo(function Compare() {
   );
 });
 
-type Show = { move: Solo | "full"; side: Side; run: number; autoplay: boolean };
+type Show = { move: Solo | "full"; side: Side | null; run: number; autoplay: boolean };
 
 export default function RigLab() {
   const query = new URLSearchParams(window.location.search);
@@ -118,7 +118,7 @@ export default function RigLab() {
   const [blue, setBlue] = useState<Species>(() => fromQuery("blue", SPECIES, "Saltwater crocodile"));
   const [env, setEnv] = useState<Env>(() => fromQuery("env", ENVIRONMENTS, "land"));
   const [mode, setMode] = useState<Mode>(() => fromQuery("mode", MODES, "forced_fight"));
-  const [actor, setActor] = useState<Side>("red");
+  const [actor, setActor] = useState<Side | null>("red");
   const [show, setShow] = useState<Show>({ move: "full", side: "red", run: 0, autoplay: false });
   const system = useReducedMotion();
   const [override, setOverride] = useState<boolean | null>(null);
@@ -195,6 +195,7 @@ export default function RigLab() {
               {s === "red" ? red : blue} acts
             </button>
           ))}
+          <button type="button" className="rl-role" aria-pressed={actor === null} data-testid="actor-neither" onClick={() => setActor(null)}>Neither acts</button>
         </div>
         {SOLO_ACTIONS.map((a) => (
           <button key={a} type="button" data-testid={`play-${a}`} aria-pressed={show.move === a} onClick={() => play(a)}>{a}</button>

@@ -50,3 +50,24 @@ export const CELLS: Record<string, Cell> = {
 
 /** The hold of a `holder` body type on a `held` one. */
 export const cellFor = (holder: Body, held: Body): Cell => CELLS[`${holder}>${held}`]!;
+
+/**
+ * Authored lock-ups, for a clinch with no named actor: one stance for each body type, and where another body type
+ * does better with a different one, a stance against that body type in `vs`. Both animals take their own and meet
+ * at the midpoint with their gripping anchors pressed together: paws, jaws or trunks. Nothing is solved between
+ * the two. `depth` is only the paint order of the body types where they overlap, so faces stay clear: the higher
+ * is painted over the lower, and two of one body type are painted blue over red. It says nothing about who leads.
+ */
+export const LOCKS: Record<Body, { stance: Lean; depth: number; vs?: Partial<Record<Body, Lean>> }> = {
+  quad: { stance: { rot: -45, j: { neck: -50, head: 0 }, lifted: ["nf", "ff"] }, depth: 3 },
+  long: { stance: { j: { neck: -12, head: -14 } }, depth: 2 },
+  heavy: { stance: {}, depth: 1 },
+  swimmer: { stance: {}, depth: 0 },
+  upright: {
+    stance: { rot: -34, j: { neck: -25, head: 20 }, lifted: ["nf", "ff"] }, depth: 4,
+    vs: { quad: { rot: -10, j: { neck: -10, head: 0 }, lifted: ["nf", "ff"] } },
+  },
+};
+
+/** How a `body` stands in a lock-up with a `partner`. */
+export const lockStance = (body: Body, partner: Body): Lean => LOCKS[body].vs?.[partner] ?? LOCKS[body].stance;

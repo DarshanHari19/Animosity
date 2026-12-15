@@ -11,7 +11,7 @@ import { RIGS } from "./rigs";
 import { fighterMatrices, fighterPolygons, layoutScene, signedDistance, toStage, type Fighter, type Scene } from "./scene";
 import { BEAT_MS, PHASE_MS } from "./clock";
 import { lookAt } from "./look-audit";
-import { buildTimeline, frameAt, leader } from "./timeline";
+import { buildTimeline, frameAt } from "./timeline";
 import type { Side, Species, Terrain } from "./types";
 
 const SIZES = [{ width: 358, height: 340 }, { width: 920, height: 440 }];
@@ -166,9 +166,9 @@ describe("a lion and an orca on land, as the lab narrates it", () => {
     expect(beat).toBe(4);
     const s = scene(SIZES[1]!, red, blue, bout.terrain);
     const tl = buildTimeline(s, bout.segments, 4);
-    const holder = bout.segments[beat]!.actor ?? leader(s);
+    const named = bout.segments[beat]!.actor;
     const worst = { face: -1, eye: -1, grip: -1, gap: -Infinity, frame: 0 };
-    for (let wall = 750; wall <= 2250; wall += 25) {
+    for (let wall = 750; wall <= 2250; wall += 25) for (const holder of named ? [named] : (["red", "blue"] as const)) {
       const w = lookAt(s, holder, beat * BEAT_MS + wall, tl);
       for (const k of Object.keys(worst) as (keyof typeof worst)[]) worst[k] = Math.max(worst[k], w[k]);
     }
