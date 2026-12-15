@@ -39,6 +39,9 @@ export type Contact = { strike: string[]; onto: string[]; aim: AimWeights };
 export type Attack = "charge" | "bite" | "grapple" | "finish";
 export type MarkKind = "scratch" | "scuff";
 
+/** Rewrites a family clip into an animal's own version of the move. */
+export type Override = (base: Clip) => Clip;
+
 /**
  * A part that never bears the animal's weight. Over sand it either turns one way about its joint until it lies
  * along the floor, or, for one that swings under it from either side, foreshortens up toward the joint.
@@ -54,6 +57,10 @@ export type Rig = {
   /** Named points bound to joints: weapons, target regions and hit-mark slots. */
   /** Parts that bend rather than bear weight, parents first. `bend` is the turn that raises the part. */
   limp: Limp[];
+  /** The moves this animal makes its own way; the rest are its family's. */
+  signature?: Partial<Record<ActionName, Override>>;
+  /** Signature moves that only make sense done to someone: skipped when both act the move and neither wins it. */
+  oneSided?: ActionName[];
   /**
    * The limb that holds with each gripping anchor: one joint, or two with `bend` choosing which way the
    * middle one points. Every name in a grapple's `strike` needs one.

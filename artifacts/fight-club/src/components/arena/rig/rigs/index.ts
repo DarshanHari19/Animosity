@@ -1,14 +1,10 @@
-import type { Rig, Species } from "../types";
+/** Every animal, loaded up front: for the lab and the tests. Pages go through `./registry`. */
 import { CROCODILE } from "./crocodile";
 import { ELEPHANT } from "./elephant";
 import { LION } from "./lion";
 import { ORCA } from "./orca";
+import { RIGS, SPECIES } from "./registry";
 
-export const RIGS: Record<Species, Rig> = {
-  Lion: LION,
-  "Saltwater crocodile": CROCODILE,
-  "African bush elephant": ELEPHANT,
-  Orca: ORCA,
-};
+Object.assign(RIGS, { Lion: LION, "Saltwater crocodile": CROCODILE, "African bush elephant": ELEPHANT, Orca: ORCA });
 
-export const SPECIES = Object.keys(RIGS) as Species[];
+export { RIGS, SPECIES };

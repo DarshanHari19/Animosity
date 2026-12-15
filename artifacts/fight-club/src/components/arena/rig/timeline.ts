@@ -9,7 +9,7 @@ import { getClip } from "./clips";
 import { burstPoints, dashLines, dustPuffs, DUST_LIFE, rng, shakeAt, type Line, type Offset, type Puff } from "./effects";
 import { chooseGrips, gripTargets, solveHold, type GripPoint, type Hold } from "./grip";
 import { apply, bounds, samplePose } from "./pose";
-import { RIGS } from "./rigs";
+import { RIGS } from "./rigs/registry";
 import { anchorPoint, fighterMatrices, fighterPolygons, seat, signedDistance, toStage, type Fighter, type Scene } from "./scene";
 import type { AimWeights, Attack, Clip, Move, Role, SegmentSpec, Side, Vec } from "./types";
 

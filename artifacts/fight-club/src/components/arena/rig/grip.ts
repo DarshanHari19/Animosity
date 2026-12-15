@@ -3,7 +3,7 @@
  * fixed to the other animal's body. There are no solved frames to fall between, so a grip can't come apart.
  */
 import { apply, invert, jointMatrices, multiply, type Matrices } from "./pose";
-import { RIGS } from "./rigs";
+import { RIGS } from "./rigs/registry";
 import { anchorPoint, fighterMatrices, fighterPolygons, signedDistance, toStage, type Fighter, type Scene } from "./scene";
 import type { Rig, Side, Vec } from "./types";
 

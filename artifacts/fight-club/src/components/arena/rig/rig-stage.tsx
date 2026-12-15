@@ -10,7 +10,7 @@ import { marksAt, type Bout } from "./bout";
 import type { Playhead, Snapshot } from "./playhead";
 import { apply } from "./pose";
 import { matrixAttr, paintRig, pointsAttr, RigArt, show, write } from "./rig-art";
-import { RIGS } from "./rigs";
+import { RIGS } from "./rigs/registry";
 import { fighterMatrices, layoutScene, toStage, type Fighter, type Scene } from "./scene";
 import { buildTimeline, frameAt, heldFrame, type Frame, type Segment } from "./timeline";
 import type { Side, Species } from "./types";

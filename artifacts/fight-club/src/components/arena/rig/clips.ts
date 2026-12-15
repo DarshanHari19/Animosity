@@ -5,22 +5,13 @@
  * drops the nose, a positive jaw opens, a positive leg swings the foot back, a positive tail lifts.
  * Times are milliseconds. A channel a key leaves out is neutral.
  */
-import { RIGS } from "./rigs";
+import { legs } from "./clip-tools";
+import { RIGS } from "./rigs/registry";
 import type { ActionName, Clip, Family, Key, Move, Role, Species } from "./types";
 
 export const ACTIONS: ActionName[] = [
   "approach", "charge", "bite", "dodge", "grapple", "retreat", "finish", "knockdown", "hit", "grappled", "threat", "flee",
 ];
-
-type Angles = [number, number?, number?];
-/** Leg angles, upper to paw: near front, near hind, then the far pair. */
-function legs(nf: Angles = [0], nh: Angles = [0], ff: Angles = [0], fh: Angles = [0]): Record<string, number> {
-  const out: Record<string, number> = {};
-  for (const [leg, angles] of [["nf", nf], ["nh", nh], ["ff", ff], ["fh", fh]] as const) {
-    angles.forEach((a, i) => { if (a) out[`${leg}${i + 1}`] = a; });
-  }
-  return out;
-}
 
 const clip = (name: ActionName, duration: number, t: number, kind: Clip["contact"]["kind"], recover: number, keys: Key[]): Clip =>
   ({ name, duration, contact: { t, kind }, recover, keys });
@@ -460,77 +451,6 @@ const SWIMMER: Record<ActionName, Clip> = {
 
 const FAMILY: Record<Family, Record<ActionName, Clip>> = { feline: FELINE, reptile: REPTILE, heavy: HEAVY, swimmer: SWIMMER };
 
-/** Adds joint tracks to a family clip, one value per key. */
-function withTracks(base: Clip, tracks: Record<string, number[]>): Clip {
-  return {
-    ...base,
-    keys: base.keys.map((key, i) => {
-      const j = { ...key.j };
-      // A written 0 counts: it is how an override cancels an inherited angle.
-      for (const [id, values] of Object.entries(tracks)) if (values[i] !== undefined) j[id] = values[i];
-      return { ...key, j };
-    }),
-  };
-}
-
-type Override = (base: Clip) => Clip;
-const tracks = (t: Record<string, number[]>): Override => (base) => withTracks(base, t);
-
-/** The elephant's trunk and ears, one value per family key. Positive trunk curls back under the chin. */
-const ELEPHANT: Partial<Record<ActionName, Override>> = {
-  approach: tracks({
-    ear: [0, 9, -5, 8, 0], trunk1: [0, -8, 8, -7, 0], trunk2: [0, -12, 12, -10, 0], trunk3: [0, -10, 14, -12, 4],
-  }),
-  retreat: tracks({
-    ear: [0, 14, 8, 14, 6], trunk1: [0, -20, -12, -18, -8], trunk2: [0, -26, -16, -22, -10], trunk3: [0, -20, -12, -18, -8],
-  }),
-  charge: tracks({
-    ear: [0, -12, 10, 18, 16, 4], trunk1: [0, 30, 36, -32, -40, -6], trunk2: [0, 46, 50, -36, -42, -4], trunk3: [0, 40, 40, -36, -42],
-  }),
-  bite: tracks({ ear: [0, 16, -6, 8], trunk1: [0, 40, 22, -20], trunk2: [0, 54, 34, -16], trunk3: [0, 44, 30, -10] }),
-  dodge: tracks({ ear: [0, -8, 20, -6, 4], trunk1: [0, 8, -40, -10, -6], trunk2: [0, 10, -44, -8, -4], trunk3: [0, 6, -40] }),
-  grapple: tracks({
-    ear: [0, 10, 16, 20, 8], trunk1: [0, -34, -30, -52, -20], trunk2: [0, -22, -52, -74, -40], trunk3: [0, -16, -72, -90, -58],
-  }),
-  finish: tracks({
-    ear: [0, 18, 22, -14, -6, 6, 18], trunk1: [0, -18, -22, 8, 4, -10, -22], trunk2: [0, -38, -46, 22, 14, -8, -44], trunk3: [0, -50, -60, 26, 18, -4, -56],
-  }),
-  knockdown: tracks({
-    ear: [0, 18, 6, -24, -10, -26, -28],
-    trunk1: [0, -56, -14, -46, -30, -52, -56],
-    trunk2: [0, -44, -6, -42, -22, -46, -48],
-    trunk3: [0, -28, 0, -20, -8, -24, -26],
-  }),
-  hit: tracks({ ear: [0, 18, 10], trunk1: [0, -34, -18], trunk2: [0, -26, -12], trunk3: [0, -16, -8] }),
-};
-
-/** The saltwater crocodile's signature: it rolls while it holds on. */
-const CROC_DEATH_ROLL: Override = (base) => ({
-  ...base,
-  duration: 1500,
-  recover: 1160,
-  keys: [
-    base.keys[0]!, base.keys[1]!, base.keys[2]!,
-    { t: 660, ease: "in", root: { advance: 1, sy: 0.55, lift: 4 }, j: { ...legs([-30, 20], [30, -16]), jaw: 4, tail2: 20, tail3: 24 } },
-    { t: 710, ease: "linear", root: { advance: 1, sy: -0.55, lift: 4 }, j: { ...legs([-36, 26], [34, -18]), jaw: 4, tail2: 6, tail3: 8 } },
-    { t: 840, ease: "out", root: { advance: 1, sy: -1, lift: 4 }, j: { ...legs([-40, 30], [36, -20], [-20, 14], [22]), jaw: 4, tail2: -16, tail3: -20 } },
-    { t: 940, ease: "in", root: { advance: 1, sy: -0.55, lift: 4 }, j: { ...legs([-24, 16], [24, -10]), jaw: 4, tail2: 4, tail3: 6 } },
-    { t: 990, ease: "linear", root: { advance: 1, sy: 0.55, lift: 4 }, j: { ...legs([-10], [14]), jaw: 4, tail2: 20, tail3: 24 } },
-    { t: 1160, root: { advance: 1 }, j: { ...legs([-30, 10], [20]), head: -12, jaw: 4, tail2: -12 } },
-    { t: 1500 },
-  ],
-});
-
-const SPECIES_OVERRIDES: Record<Species, Partial<Record<ActionName, Override>>> = {
-  Lion: {},
-  "Saltwater crocodile": { grapple: CROC_DEATH_ROLL },
-  "African bush elephant": ELEPHANT,
-  Orca: {},
-};
-
-/** Signature moves that only make sense done to someone: skipped when both act the move and neither wins it. */
-const ONE_SIDED = new Set<Override>([CROC_DEATH_ROLL]);
-
 const cache = new Map<string, Clip>();
 
 /** Which clip each side of a move plays. The target gets its own, never a copy of the attacker's. */
@@ -576,11 +496,12 @@ export function getClip(species: Species, move: Move | ActionName, role: Role = 
   const key = `${species}:${action}:${afloat}:${mutual}`;
   let found = cache.get(key);
   if (!found) {
-    const base = FAMILY[RIGS[species].family][action];
-    const signature = SPECIES_OVERRIDES[species][action];
-    found = (signature && !(mutual && ONE_SIDED.has(signature)) ? signature(base) : base);
+    const { family, signature, oneSided } = RIGS[species];
+    const base = FAMILY[family][action];
+    const own = mutual && oneSided?.includes(action) ? undefined : signature?.[action];
+    found = own ? own(base) : base;
     // A fallen animal floats as it fell.
-    if (afloat && action !== "knockdown") found = swim(found, RIGS[species].family);
+    if (afloat && action !== "knockdown") found = swim(found, family);
     cache.set(key, found);
   }
   return found;

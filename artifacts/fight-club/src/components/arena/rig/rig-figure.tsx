@@ -3,7 +3,7 @@
 // The pragma lets the share-poster build (which loads files outside the app bundler) compile the JSX.
 import { bounds, GROUND, neutralPose, posedPolygons } from "./pose";
 import { OUTLINE, RigArt } from "./rig-art";
-import { RIGS } from "./rigs";
+import { RIGS } from "./rigs/registry";
 import type { Pose, Species } from "./types";
 
 const WIDTH = 240, HEIGHT = 140;

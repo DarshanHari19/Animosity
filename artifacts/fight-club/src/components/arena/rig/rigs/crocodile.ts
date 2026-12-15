@@ -1,5 +1,6 @@
 import { edged, facet, farCopy, poly } from "../shapes";
-import type { Rig } from "../types";
+import { legs } from "../clip-tools";
+import type { Override, Rig } from "../types";
 
 const foreUpper = [
   poly("base", "144,108 160,106 172,119 166,128 154,124 143,117"),
@@ -23,6 +24,23 @@ const hindFoot = [
   facet("cream", "94,134 100,136 94,136"),
   facet("cream", "85,134 88,136 84,136"),
 ];
+
+/** The saltwater crocodile's signature: it rolls while it holds on. */
+const DEATH_ROLL: Override = (base) => ({
+  ...base,
+  duration: 1500,
+  recover: 1160,
+  keys: [
+    base.keys[0]!, base.keys[1]!, base.keys[2]!,
+    { t: 660, ease: "in", root: { advance: 1, sy: 0.55, lift: 4 }, j: { ...legs([-30, 20], [30, -16]), jaw: 4, tail2: 20, tail3: 24 } },
+    { t: 710, ease: "linear", root: { advance: 1, sy: -0.55, lift: 4 }, j: { ...legs([-36, 26], [34, -18]), jaw: 4, tail2: 6, tail3: 8 } },
+    { t: 840, ease: "out", root: { advance: 1, sy: -1, lift: 4 }, j: { ...legs([-40, 30], [36, -20], [-20, 14], [22]), jaw: 4, tail2: -16, tail3: -20 } },
+    { t: 940, ease: "in", root: { advance: 1, sy: -0.55, lift: 4 }, j: { ...legs([-24, 16], [24, -10]), jaw: 4, tail2: 4, tail3: 6 } },
+    { t: 990, ease: "linear", root: { advance: 1, sy: 0.55, lift: 4 }, j: { ...legs([-10], [14]), jaw: 4, tail2: 20, tail3: 24 } },
+    { t: 1160, root: { advance: 1 }, j: { ...legs([-30, 10], [20]), head: -12, jaw: 4, tail2: -12 } },
+    { t: 1500 },
+  ],
+});
 
 export const CROCODILE: Rig = {
   species: "Saltwater crocodile",
@@ -140,6 +158,8 @@ export const CROCODILE: Rig = {
     { joint: "tail2", bend: 1 },
     { joint: "tail3", bend: 1 },
   ],
+  signature: { grapple: DEATH_ROLL },
+  oneSided: ["grapple"],
   chains: {
     jaw: { joints: ["neck"], bend: 1 },
   },

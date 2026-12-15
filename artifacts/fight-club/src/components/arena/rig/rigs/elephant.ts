@@ -1,5 +1,6 @@
 import { edged, facet, farCopy, poly } from "../shapes";
-import type { Rig } from "../types";
+import { tracks } from "../clip-tools";
+import type { ActionName, Override, Rig } from "../types";
 
 const foreUpper = [
   poly("base", "138,74 166,72 172,90 168,112 142,113"),
@@ -26,6 +27,34 @@ const hindLower = [
   facet("cream", "54,136 55,130 60,130 62,136"),
   facet("cream", "63,136 64,131 68,131 70,136"),
 ];
+
+/** The elephant's trunk and ears, one value per family key. Positive trunk curls back under the chin. */
+const SIGNATURE: Partial<Record<ActionName, Override>> = {
+  approach: tracks({
+    ear: [0, 9, -5, 8, 0], trunk1: [0, -8, 8, -7, 0], trunk2: [0, -12, 12, -10, 0], trunk3: [0, -10, 14, -12, 4],
+  }),
+  retreat: tracks({
+    ear: [0, 14, 8, 14, 6], trunk1: [0, -20, -12, -18, -8], trunk2: [0, -26, -16, -22, -10], trunk3: [0, -20, -12, -18, -8],
+  }),
+  charge: tracks({
+    ear: [0, -12, 10, 18, 16, 4], trunk1: [0, 30, 36, -32, -40, -6], trunk2: [0, 46, 50, -36, -42, -4], trunk3: [0, 40, 40, -36, -42],
+  }),
+  bite: tracks({ ear: [0, 16, -6, 8], trunk1: [0, 40, 22, -20], trunk2: [0, 54, 34, -16], trunk3: [0, 44, 30, -10] }),
+  dodge: tracks({ ear: [0, -8, 20, -6, 4], trunk1: [0, 8, -40, -10, -6], trunk2: [0, 10, -44, -8, -4], trunk3: [0, 6, -40] }),
+  grapple: tracks({
+    ear: [0, 10, 16, 20, 8], trunk1: [0, -34, -30, -52, -20], trunk2: [0, -22, -52, -74, -40], trunk3: [0, -16, -72, -90, -58],
+  }),
+  finish: tracks({
+    ear: [0, 18, 22, -14, -6, 6, 18], trunk1: [0, -18, -22, 8, 4, -10, -22], trunk2: [0, -38, -46, 22, 14, -8, -44], trunk3: [0, -50, -60, 26, 18, -4, -56],
+  }),
+  knockdown: tracks({
+    ear: [0, 18, 6, -24, -10, -26, -28],
+    trunk1: [0, -56, -14, -46, -30, -52, -56],
+    trunk2: [0, -44, -6, -42, -22, -46, -48],
+    trunk3: [0, -28, 0, -20, -8, -24, -26],
+  }),
+  hit: tracks({ ear: [0, 18, 10], trunk1: [0, -34, -18], trunk2: [0, -26, -12], trunk3: [0, -16, -8] }),
+};
 
 export const ELEPHANT: Rig = {
   species: "African bush elephant",
@@ -136,6 +165,7 @@ export const ELEPHANT: Rig = {
     { joint: "tail1", bend: 1 },
     { joint: "tail2", bend: 1 },
   ],
+  signature: SIGNATURE,
   chains: {
     trunk: { joints: ["trunk1", "trunk2"], bend: 1 },
   },

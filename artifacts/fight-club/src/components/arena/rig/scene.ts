@@ -2,7 +2,7 @@
 import { cubeRootScale } from "@/lib/arena";
 import { ACTIONS, getClip } from "./clips";
 import { apply, bounds, GROUND, jointMatrices, neutralPose, bendJoints, posedPolygons, rigExtent, samplePose, type Afloat, type Matrices } from "./pose";
-import { RIGS } from "./rigs";
+import { RIGS } from "./rigs/registry";
 import type { AimWeights, Contact, Pose, Side, Species, Terrain, Vec } from "./types";
 
 export type Size = { width: number; height: number };
