@@ -183,10 +183,14 @@ export const CROCODILE: Rig = {
     mark_tail: { joint: "tail1", at: [76, 112] },
   },
   contacts: {
-    charge: { strike: ["jaw"], onto: ["face", "neck", "shoulder", "head", "leg", "flank"], aim: { neck: 1 } },
-    bite: { strike: ["jaw"], onto: ["face", "neck", "shoulder", "head", "leg", "flank"], aim: { neck: 1 } },
-    grapple: { strike: ["jaw"], onto: ["face", "neck", "shoulder", "head", "leg", "flank"], aim: { neck: 1 } },
-    finish: { strike: ["jaw"], onto: ["face", "neck", "shoulder", "head", "leg", "flank"], aim: { neck: 1 } },
+    charge: { strike: ["jaw"], limb: ["head", "jaw"], onto: ["face", "neck", "shoulder", "head", "leg", "flank"], aim: { neck: 1 } },
+    bite: { strike: ["jaw"], limb: ["head", "jaw"], onto: ["face", "neck", "shoulder", "head", "leg", "flank"], aim: { neck: 1 } },
+    grapple: { strike: ["jaw"], limb: ["head", "jaw", "neck"], onto: ["face", "neck", "shoulder", "head", "leg", "flank"], aim: { neck: 1 } },
+    finish: { strike: ["jaw"], limb: ["head", "jaw"], onto: ["face", "neck", "shoulder", "head", "leg", "flank"], aim: { neck: 1 } },
+  },
+  regions: {
+    face: ["head", "jaw"], head: ["head", "jaw"], neck: ["neck"], shoulder: ["body", "nf1", "ff1"],
+    back: ["body"], flank: ["body"], leg: ["nf1", "nf2", "nf3", "ff1", "ff2", "ff3", "nh1", "nh2", "nh3", "fh1", "fh2", "fh3"],
   },
   guards: [{ j: { neck: -15, head: -15 } }],
   holds: [{}, { j: { neck: -12, head: -14 } }, { j: { neck: 14, head: 12 } }, { rot: -14, lifted: ["nf", "ff"] }, { rot: -24, lift: 30, lifted: ["nf", "nh", "ff", "fh"] }],

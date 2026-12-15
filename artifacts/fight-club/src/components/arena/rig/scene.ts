@@ -1,10 +1,10 @@
 /** Placing two rigs on a stage and finding where a strike lands. Pure geometry, in stage pixels. */
 import { cubeRootScale } from "@/lib/arena";
-import { contactRadius, headway, shapes } from "./ink";
+import { contactRadius, headway, REACH, shapes, type Shapes, type Zone } from "./ink";
 import { ACTIONS, getClip } from "./clips";
-import { apply, bounds, extremes, GROUND, jointMatrices, neutralPose, posedPolygons, rigExtent, samplePose, type Afloat, type Matrices } from "./pose";
+import { apply, bounds, extremes, GROUND, jointMatrices, neutralPose, owners, posedPolygons, rigExtent, samplePose, type Afloat, type Matrices } from "./pose";
 import { RIGS } from "./rigs/registry";
-import type { AimWeights, Contact, Pose, Rig, Side, Species, Terrain, Vec } from "./types";
+import type { AimWeights, Attack, Contact, Pose, Rig, Side, Species, Terrain, Vec } from "./types";
 
 export type Size = { width: number; height: number };
 export type Placement = {
@@ -168,6 +168,41 @@ export function fighterPolygons(scene: Scene, side: Side, f: Fighter): Vec[][] {
   return posedPolygons(RIGS[p.species], f.pose, m, (pt) => toStage(p, pt, f.dx, f.dy));
 }
 
+/** A fighter's outlines, each still known by its limb. */
+export function fighterShapes(scene: Scene, side: Side, f: Fighter): Shapes {
+  return shapes(fighterPolygons(scene, side, f), { side, owners: owners(RIGS[scene[side].species], f.pose.eyes) });
+}
+
+/** The limbs of `side` that a strike on any of `onto` may land on. */
+export const receiving = (scene: Scene, side: Side, onto: readonly string[]): Set<string> =>
+  new Set(onto.flatMap((region) => RIGS[scene[side].species].regions[region] ?? []));
+
+/**
+ * Where `by`'s strike may meet the other: about each striking anchor, its striking limb against the receiving
+ * regions. Where both strike at once (`clash`), the two striking limbs may also meet each other.
+ */
+export function strikeZones(
+  scene: Scene, by: Side, f: Fighter, move: Attack, r: number, { clash = false, still = false } = {},
+): Zone[] {
+  const other: Side = by === "red" ? "blue" : "red";
+  const contact = RIGS[scene[by].species].contacts[move];
+  const limb = new Set(contact.limb);
+  const onto = receiving(scene, other, contact.onto);
+  const weapons = new Set<string>();
+  if (clash) {
+    const theirs = RIGS[scene[other].species].contacts[move];
+    for (const part of [...theirs.limb, ...(theirs.clash ?? [])]) weapons.add(part);
+    for (const part of weapons) onto.add(part);
+  }
+  const zones: Zone[] = contact.strike.map((name) => ({ at: anchorPoint(scene, by, f, name), r: r * REACH, still, by, limb, onto }));
+  // What only comes into play in a clash meets the other's weapons and nothing else.
+  if (clash && contact.clash?.length) {
+    const extra = new Set(contact.clash);
+    for (const zone of [...zones]) zones.push({ ...zone, limb: extra, onto: weapons });
+  }
+  return zones;
+}
+
 /** A named anchor of one fighter, in stage pixels. */
 export function anchorPoint(scene: Scene, side: Side, f: Fighter, name: string, m: Matrices = fighterMatrices(scene, side, f)): Vec {
   const p = scene[side];
@@ -260,7 +295,8 @@ export function seat(scene: Scene, actor: Side, fighter: Fighter, target: Fighte
   const polys = fighterPolygons(scene, other, target);
   const b = bounds(polys.flat());
   const zones = pair.onto.map((name) => anchorPoint(scene, other, target, name, matrices));
-  const body = shapes(polys);
+  const body = fighterShapes(scene, other, target);
+  const limb = new Set(pair.limb), onto = receiving(scene, other, pair.onto);
   const radius = contactRadius(scene[actor].scale) * 0.8;
 
   let best: (Seat & { score: number }) | null = null;
@@ -277,8 +313,8 @@ export function seat(scene: Scene, actor: Side, fighter: Fighter, target: Fighte
     const near = Math.min(...zones.map(([zx, zy]) => Math.hypot(edge - zx, y - zy)));
     // Something else may get there before the strike does, and then that is as far as the lunge goes.
     const posed = { ...fighter, aim, aimWith: pair.aim };
-    const points = pair.strike.map((name) => ({ at: anchorPoint(scene, actor, posed, name), r: radius }));
-    const room = headway(shapes(fighterPolygons(scene, actor, posed)), body, dir, points);
+    const points = pair.strike.map((name) => ({ at: anchorPoint(scene, actor, posed, name), r: radius * REACH, by: actor, limb, onto }));
+    const room = headway(fighterShapes(scene, actor, posed), body, dir, points);
     const wanted = (edge - tip[0]) * dir + BITE_IN;
     const short = Math.max(0, wanted - room - BITE_IN);
     const score = near + Math.abs(tip[1] - y) * 4 + Math.abs(aim) * 0.2 + Math.abs(aim - from) * 0.5 + short * 6;

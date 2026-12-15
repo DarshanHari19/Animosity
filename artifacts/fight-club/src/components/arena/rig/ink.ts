@@ -3,7 +3,7 @@
  * reaches 2.25 px past its geometry, and edges can cross where no corner of either is inside the other.
  */
 import { OUTLINE } from "./rig-art";
-import type { Vec } from "./types";
+import type { Side, Vec } from "./types";
 
 /** Overlap of the two outlines that can't be seen. */
 const FORGIVEN = 2;
@@ -15,6 +15,13 @@ export type Zone = {
   at: Vec; r: number;
   /** For `headway`: this contact point is the other figure's, so it stays put while `mine` slides. */
   still?: boolean;
+  /**
+   * Whose strike this is. Only its `limb` against the other figure's `onto` is excused; anything else meeting
+   * here is a fault like any other. A zone with no `by` excuses whatever lies in it.
+   */
+  by?: Side;
+  limb?: ReadonlySet<string>;
+  onto?: ReadonlySet<string>;
 };
 export type Box = { minX: number; maxX: number; minY: number; maxY: number };
 
@@ -32,9 +39,12 @@ export function boxOf(points: readonly Vec[]): Box {
 const apart = (a: Box, b: Box, by: number) =>
   a.minX - b.maxX >= by || b.minX - a.maxX >= by || a.minY - b.maxY >= by || b.minY - a.maxY >= by;
 
+/** Which figure some outlines are, and the limb each belongs to. */
+export type Owned = { side: Side; owners: readonly string[] };
+
 /** A figure's polygons with their boxes, worked out once for any number of comparisons. */
-export type Shapes = { polys: Vec[][]; boxes: Box[]; box: Box };
-export function shapes(polys: Vec[][]): Shapes {
+export type Shapes = { polys: Vec[][]; boxes: Box[]; box: Box; of?: Owned };
+export function shapes(polys: Vec[][], of?: Owned): Shapes {
   const boxes = polys.map(boxOf);
   const box = { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity };
   for (const b of boxes) {
@@ -43,7 +53,7 @@ export function shapes(polys: Vec[][]): Shapes {
     if (b.minY < box.minY) box.minY = b.minY;
     if (b.maxY > box.maxY) box.maxY = b.maxY;
   }
-  return { polys, boxes, box };
+  return { polys, boxes, box, of };
 }
 
 function inside(x: number, y: number, poly: Vec[]): boolean {
@@ -76,7 +86,16 @@ function near(a: Vec, b: Vec, c: Vec, d: Vec, gap: number): Vec | null {
   return beside(a, c, d, gap) ?? beside(b, c, d, gap) ?? beside(c, a, b, gap) ?? beside(d, a, b, gap);
 }
 
-const excused = ([x, y]: Vec, zones: readonly Zone[]) => zones.some((z) => (x - z.at[0]) ** 2 + (y - z.at[1]) ** 2 <= z.r * z.r);
+/** Whether this zone lets polygon `i` of `a` and polygon `j` of `b` meet at all. */
+function allows(z: Zone, a: Shapes, i: number, b: Shapes, j: number): boolean {
+  if (!z.by) return true;
+  const mine = a.of?.side === z.by;
+  const striker = mine ? a.of?.owners[i] : b.of?.owners[j], receiver = mine ? b.of?.owners[j] : a.of?.owners[i];
+  return !!striker && !!receiver && !!z.limb?.has(striker) && !!z.onto?.has(receiver);
+}
+
+const excused = ([x, y]: Vec, zones: readonly Zone[], a: Shapes, i: number, b: Shapes, j: number) =>
+  zones.some((z) => (x - z.at[0]) ** 2 + (y - z.at[1]) ** 2 <= z.r * z.r && allows(z, a, i, b, j));
 
 /**
  * The first place outside every zone where the outlines of `a` and `b` are nearer than CLEARANCE, or one is
@@ -97,11 +116,11 @@ export function meetingOf(a: Shapes, b: Shapes, zones: readonly Zone[] = [], gap
           || Math.min(from[1], to[1]) - bj.maxY >= gap || bj.minY - Math.max(from[1], to[1]) >= gap) continue;
         for (let m = 0, n = q.length - 1; m < q.length; n = m++) {
           const found = near(from, to, q[n]!, q[m]!, gap);
-          if (found && !excused(found, zones)) return found;
+          if (found && !excused(found, zones, a, i, b, j)) return found;
         }
       }
-      for (const [x, y] of p) if (inside(x, y, q) && !excused([x, y], zones)) return [x, y];
-      for (const [x, y] of q) if (inside(x, y, p) && !excused([x, y], zones)) return [x, y];
+      for (const [x, y] of p) if (inside(x, y, q) && !excused([x, y], zones, a, i, b, j)) return [x, y];
+      for (const [x, y] of q) if (inside(x, y, p) && !excused([x, y], zones, a, i, b, j)) return [x, y];
     }
   }
   return null;
@@ -115,6 +134,8 @@ const SPACING = 4;
 
 /** The radius, in pixels, of an intended contact point: a mouthful or a paw's width at the striker's scale. */
 export const contactRadius = (scale: number) => Math.min(40, Math.max(10, 20 * scale));
+/** How far from its anchor a striking limb may lie on the other: a jaw reaches back along its head. */
+export const REACH = 2.2;
 
 /**
  * How far `mine` can slide toward `dir` (+1 is right) before its ink meets `theirs`; negative is how far it
@@ -143,7 +164,7 @@ export function headway(mine: Shapes, theirs: Shapes, dir: 1 | -1, zones: readon
   // Cut up only the polygons that are ever compared.
   const movers: (Vec[] | undefined)[] = [], others: (Vec[] | undefined)[] = [];
   /** Every corner of `corners` against every edge of `edges`; `corners` move when `moving` is true. */
-  const sweep = (corners: Vec[], edges: Vec[], moving: boolean) => {
+  const sweep = (corners: Vec[], edges: Vec[], moving: boolean, mineAt: number, theirsAt: number) => {
     for (let i = 0, j = edges.length - 1; i < edges.length; j = i++) {
       const [ax, ay] = edges[j]!, [bx, by] = edges[i]!;
       const low = Math.min(ay, by), high = Math.max(ay, by), rise = by - ay;
@@ -163,7 +184,7 @@ export function headway(mine: Shapes, theirs: Shapes, dir: 1 | -1, zones: readon
         for (const z of zones) {
           const onCorner = moving !== !!z.still;
           const dx = (onCorner ? cx : x) - z.at[0], dy = (onCorner ? cy : y) - z.at[1];
-          if (dx * dx + dy * dy <= z.r * z.r) { spared = true; break; }
+          if (dx * dx + dy * dy <= z.r * z.r && allows(z, mine, mineAt, theirs, theirsAt)) { spared = true; break; }
         }
         if (!spared) best = slide;
       }
@@ -183,8 +204,8 @@ export function headway(mine: Shapes, theirs: Shapes, dir: 1 | -1, zones: readon
   pairs.sort((a, b) => a[0] - b[0]);
   for (const [soonest, i, j] of pairs) {
     if (soonest >= best) break;
-    sweep(movers[i] ??= spots(mine.polys[i]!, mine.boxes[i]!, false), theirs.polys[j]!, true);
-    sweep(others[j] ??= spots(theirs.polys[j]!, theirs.boxes[j]!, true), mine.polys[i]!, false);
+    sweep(movers[i] ??= spots(mine.polys[i]!, mine.boxes[i]!, false), theirs.polys[j]!, true, i, j);
+    sweep(others[j] ??= spots(theirs.polys[j]!, theirs.boxes[j]!, true), mine.polys[i]!, false, i, j);
   }
   return best;
 }

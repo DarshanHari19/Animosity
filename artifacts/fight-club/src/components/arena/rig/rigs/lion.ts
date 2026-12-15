@@ -162,10 +162,14 @@ export const LION: Rig = {
     mark_thigh: { joint: "nh1", at: [78, 92] },
   },
   contacts: {
-    charge: { strike: ["jaw"], onto: ["face", "neck", "shoulder", "head", "leg"], aim: { neck: 1 } },
-    bite: { strike: ["jaw"], onto: ["face", "neck", "shoulder", "head", "leg"], aim: { neck: 1 } },
-    grapple: { strike: ["paw_r", "paw_l"], onto: ["face", "neck", "shoulder", "head", "back", "leg"], aim: { nf1: 1 } },
-    finish: { strike: ["jaw"], onto: ["face", "neck", "shoulder", "back", "head", "leg"], aim: { neck: 1 } },
+    charge: { strike: ["jaw"], limb: ["head", "jaw", "neck"], onto: ["face", "neck", "shoulder", "head", "leg"], aim: { neck: 1 } },
+    bite: { strike: ["jaw"], limb: ["head", "jaw", "neck"], onto: ["face", "neck", "shoulder", "head", "leg"], aim: { neck: 1 } },
+    grapple: { strike: ["paw_r", "paw_l"], limb: ["nf1", "nf2", "nf3", "ff1", "ff2", "ff3", "head", "jaw", "neck"], onto: ["face", "neck", "shoulder", "head", "back", "leg"], aim: { nf1: 1 } },
+    finish: { strike: ["jaw"], limb: ["head", "jaw", "neck", "nf1", "nf2", "nf3", "ff1", "ff2", "ff3"], onto: ["face", "neck", "shoulder", "back", "head", "leg"], aim: { neck: 1 } },
+  },
+  regions: {
+    face: ["head", "jaw"], head: ["head", "jaw"], neck: ["neck"], shoulder: ["body", "nf1", "ff1"],
+    back: ["body"], flank: ["body"], leg: ["nf1", "nf2", "nf3", "ff1", "ff2", "ff3", "nh1", "nh2", "nh3", "fh1", "fh2", "fh3"],
   },
   // Rears so the paws lead and the face stays out of the other's way, braces low for a low hold, or
   // leaps up at something much bigger.

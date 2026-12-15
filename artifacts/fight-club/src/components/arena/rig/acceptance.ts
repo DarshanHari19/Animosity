@@ -4,10 +4,10 @@
  */
 import { describe, expect, it, beforeAll } from "vitest";
 import traits from "../../../../../api-server/server/traits.json";
-import { meetingOf, shapes, type Zone } from "./ink";
+import { meetingOf, REACH, type Zone } from "./ink";
 import { apply } from "./pose";
 import { RIGS, SPECIES } from "./rigs";
-import { anchorPoint, fighterMatrices, fighterPolygons, layoutScene, signedDistance, toStage, type Fighter, type Scene } from "./scene";
+import { anchorPoint, fighterMatrices, fighterPolygons, fighterShapes, layoutScene, signedDistance, toStage, type Fighter, type Scene } from "./scene";
 import { BEAT_MS, PHASE_MS } from "./clock";
 import { buildTimeline, frameAt, type Timeline } from "./timeline";
 import type { Attack, Foot, SegmentSpec, Side, Species, Terrain } from "./types";
@@ -30,7 +30,9 @@ export const SEQUENCES: Record<string, SegmentSpec[]> = {
 
 const ATTACKS = new Set(["charge", "bite", "grapple", "finish"]);
 /** The disc around an intended contact point inside which ink may meet: a mouthful or a paw's width. */
-const zoneRadius = (scale: number) => Math.min(40, Math.max(10, 20 * scale));
+const zoneRadius = (scale: number) => Math.min(40, Math.max(10, 20 * scale)) * REACH;
+/** When a strike may be in contact, in beat time: as it lands and through the longest hit-stop; a hold, while it is on. */
+const STRIKE = [650, PHASE_MS + 250] as const, HOLD = [PHASE_MS - 250, BEAT_MS - PHASE_MS + 650] as const;
 const OFFSET = 2.5, FRAME = 1000 / 60;
 
 export type Faults = Record<"ground" | "ink" | "grip" | "snap" | "travel", string[]>;
@@ -92,6 +94,29 @@ function soles(scene: Scene, side: Side, fighter: Fighter): [Foot, number][] {
   return [...low].map(([foot, y]) => [foot, y - scene.groundY]);
 }
 
+/** The places the two may meet just now: the declared striking limb against the declared receiving regions. */
+export function declaredZones(scene: Scene, spec: SegmentSpec, fighters: Record<Side, Fighter>, wall: number): Zone[] {
+  const attack = ATTACKS.has(spec.action) ? (spec.action as Attack) : null;
+  const actors: readonly Side[] = spec.actor ? [spec.actor] : SIDES;
+  const open = attack === "grapple" ? HOLD : STRIKE;
+  if (!attack || wall < open[0] || wall > open[1]) return [];
+  return actors.flatMap((by) => {
+    const pair = RIGS[scene[by].species].contacts[attack];
+    const them = RIGS[scene[other(by)].species];
+    const onto = new Set(pair.onto.flatMap((region) => them.regions[region]!));
+    // Two that strike at once may cross weapons.
+    const weapons = new Set<string>();
+    if (actors.length > 1) for (const limb of [...them.contacts[attack].limb, ...(them.contacts[attack].clash ?? [])]) weapons.add(limb);
+    for (const limb of weapons) onto.add(limb);
+    return pair.strike.flatMap((name) => {
+      const at = anchorPoint(scene, by, fighters[by], name), r = zoneRadius(scene[by].scale);
+      const zones: Zone[] = [{ at, r, by, limb: new Set(pair.limb), onto }];
+      if (actors.length > 1 && pair.clash?.length) zones.push({ at, r, by, limb: new Set(pair.clash), onto: weapons });
+      return zones;
+    });
+  });
+}
+
 function auditBout(found: ReturnType<typeof collector>, scene: Scene, specs: readonly SegmentSpec[], label: string, step: number) {
   const tl = buildTimeline(scene, specs, 4);
   const phone = scene.width < 500;
@@ -111,12 +136,8 @@ function auditBout(found: ReturnType<typeof collector>, scene: Scene, specs: rea
         if (up && ((falls(side) && wall > PHASE_MS) || authored(tl, beat * BEAT_MS + wall, side) === "roll")) continue;
         found.note("ground", `${where} ${side} ${foot}`, (up ? below : Math.abs(below)) - 2, `${foot} ${below.toFixed(1)}px below at ${wall}`);
       }
-      const zones: Zone[] = attack ? actors.flatMap((side) => {
-        const pair = RIGS[scene[side].species].contacts[attack];
-        return pair.strike.map((name) =>
-          ({ at: anchorPoint(scene, side, f.fighters[side], name), r: zoneRadius(scene[side].scale) }));
-      }) : [];
-      const met = meetingOf(shapes(polys.red), shapes(polys.blue), zones);
+      const zones = declaredZones(scene, spec, f.fighters, wall);
+      const met = meetingOf(fighterShapes(scene, "red", f.fighters.red), fighterShapes(scene, "blue", f.fighters.blue), zones);
       if (met) found.note("ink", where, 1, `ink meets at ${met.map((v) => v.toFixed(0))} at ${wall}`);
       if (spec.action === "grapple" && wall >= PHASE_MS && wall <= BEAT_MS - PHASE_MS) {
         for (const side of actors) for (const name of RIGS[scene[side].species].contacts.grapple.strike) {

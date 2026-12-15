@@ -27,6 +27,8 @@ export type Shape = {
   /** A crisp line of its own, for features that must read against same-colour art. */
   edge?: boolean;
   eyes?: "open" | "dazed";
+  /** The limb this outline is, for contact: its joint's name unless it is something of its own, like a tusk. */
+  limb?: string;
 };
 
 export type Part = { joint: string; layer: Layer; shapes: Shape[] };
@@ -34,8 +36,18 @@ export type Anchor = { joint: string; at: Vec };
 
 /** Degrees each joint turns for one degree of aim. */
 export type AimWeights = Record<string, number>;
-/** A strike: the anchors that do it (first one leads), the target regions it is meant for, and how to pitch to reach. */
-export type Contact = { strike: string[]; onto: string[]; aim: AimWeights };
+/**
+ * A strike: the anchors that do it (first one leads), the limbs that carry them, the target regions it is meant
+ * for, and how to pitch to reach. Ink may only meet between one of `limb` and a part of a region in `onto`.
+ */
+export type Contact = {
+  strike: string[]; limb: string[]; onto: string[]; aim: AimWeights;
+  /**
+   * Limbs that only take part when both animals fight the same way and neither is shown winning: they may meet
+   * the other's `limb` and `clash`, and nothing else.
+   */
+  clash?: string[];
+};
 export type Attack = "charge" | "bite" | "grapple" | "finish";
 export type MarkKind = "scratch" | "scuff";
 
@@ -71,6 +83,8 @@ export type Rig = {
   chains: Partial<Record<string, { joints: [string] | [string, string]; bend: 1 | -1 }>>;
   anchors: Record<string, Anchor>;
   contacts: Record<Attack, Contact>;
+  /** The limbs that make up each target region another animal's `onto` can name. */
+  regions: Record<string, string[]>;
   /** The stances it can hold from, best first: the grip takes whichever keeps its body clear and its feet down. */
   holds: Lean[];
   /** Ways to carry itself as a blow comes in, so the blow meets it where it is meant to and not on the way. */

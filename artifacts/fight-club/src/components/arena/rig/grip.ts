@@ -2,10 +2,10 @@
  * Holding on. Each gripping limb is solved from scratch, at whatever moment is asked for, against a point
  * fixed to the other animal's body. There are no solved frames to fall between, so a grip can't come apart.
  */
-import { contactRadius, headway, shapes, type Zone } from "./ink";
+import { contactRadius, headway, REACH, type Zone } from "./ink";
 import { apply, invert, jointMatrices, multiply, type Matrices } from "./pose";
 import { RIGS } from "./rigs/registry";
-import { anchorPoint, buried, fighterMatrices, fighterPolygons, signedDistance, toStage, type Fighter, type Scene } from "./scene";
+import { anchorPoint, buried, fighterMatrices, fighterPolygons, fighterShapes, receiving, signedDistance, toStage, type Fighter, type Scene } from "./scene";
 import type { Rig, Side, Vec } from "./types";
 
 /** A point on the held animal, riding one of its joints. */
@@ -151,11 +151,11 @@ function reachFor(
 }
 
 /** Points along the outline of a figure that are really on its surface, each tied to the joint it rides. */
-function surface(scene: Scene, side: Side, fighter: Fighter): { point: GripPoint; stage: Vec }[] {
+function surface(scene: Scene, side: Side, fighter: Fighter): { point: GripPoint; stage: Vec; limb: string }[] {
   const rig = RIGS[scene[side].species];
   const m = fighterMatrices(scene, side, fighter);
   const polys = fighterPolygons(scene, side, fighter);
-  const found: { point: GripPoint; stage: Vec }[] = [];
+  const found: { point: GripPoint; stage: Vec; limb: string }[] = [];
   for (const part of rig.parts) for (const shape of part.shapes) {
     if (shape.detail || (shape.eyes && shape.eyes !== fighter.pose.eyes)) continue;
     shape.pts.forEach((a, i) => {
@@ -165,7 +165,7 @@ function surface(scene: Scene, side: Side, fighter: Fighter): { point: GripPoint
       const spots: Vec[] = ja === jb ? [a, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]] : [a];
       for (const at of spots) {
         const stage = toStage(scene[side], apply(m[ja]!, at), fighter.dx, fighter.dy);
-        if (!buried(stage, polys, 1.5)) found.push({ point: { joint: ja, at }, stage });
+        if (!buried(stage, polys, 1.5)) found.push({ point: { joint: ja, at }, stage, limb: shape.limb ?? part.joint });
       }
     });
   }
@@ -210,7 +210,8 @@ const EASED_REACH = 5;
  */
 export function* chooseGrips(
   scene: Scene, side: Side, holder: Fighter, held: Fighter,
-  options: { fixed?: number; theirs?: readonly Zone[]; taken?: ReadonlySet<string>; thorough?: boolean } = {},
+  options: { fixed?: number; theirs?: readonly Zone[]; taken?: ReadonlySet<string>; thorough?: boolean;
+    sweep?: (points: GripPoint[]) => number } = {},
 ): Generator<void, Choice, void> {
   const other: Side = side === "red" ? "blue" : "red";
   const pair = RIGS[scene[side].species].contacts.grapple;
@@ -221,9 +222,18 @@ export function* chooseGrips(
   const height = Math.max(...ys) - Math.min(...ys), middle = (Math.max(...xs) + Math.min(...xs)) / 2;
   const m = fighterMatrices(scene, other, held);
   const zones = pair.onto.map((name) => anchorPoint(scene, other, held, name, m));
-  const theirShapes = shapes(body);
+  const theirShapes = fighterShapes(scene, other, held);
+  // Only the regions the grip is meant for; where the two hold each other, the other's holding limbs as well.
+  const limb = new Set(pair.limb), onto = receiving(scene, other, pair.onto);
+  for (const zone of options.theirs ?? []) for (const part of zone.limb ?? []) onto.add(part);
+  const reachable = surface(scene, other, held).filter((c) => !options.taken?.has(c.point.joint));
+  const meant = reachable.filter((c) => onto.has(c.limb));
+  // The outlines of the held that a hold may not touch, and how near one may be to a point taken.
+  const apart = fighterShapes(scene, other, held).polys.filter((_, i) => !onto.has(theirShapes.of!.owners[i]!));
+  const keep = radius * 1.4;
+  const clear = options.theirs ? meant : meant.filter((c) => apart.every((poly) => signedDistance(c.stage, [poly]) > keep));
 
-  const candidates = surface(scene, other, held).filter((c) => !options.taken?.has(c.point.joint)).map((c) => {
+  const candidates = (clear.length >= 8 ? clear : meant.length ? meant : reachable).map((c) => {
     const zone = Math.min(...zones.map((z) => length(sub(c.stage, z))));
     const farSide = Math.max(0, (c.stage[0] - middle) * scene[side].dir);
     return { ...c, near: zone + farSide };
@@ -262,17 +272,19 @@ export function* chooseGrips(
       if (best && found.cost >= best.cost) break;
       const solved = { ...holder, dx: found.solved.dx, dy: found.solved.dy, bend: found.solved.to };
       const at: Zone[] = [
-        ...names.map((name) => ({ at: anchorPoint(scene, side, solved, name), r: radius })),
+        ...names.map((name) => ({ at: anchorPoint(scene, side, solved, name), r: radius * REACH, by: side, limb, onto })),
         ...(options.theirs ?? []),
       ];
-      const short = -headway(shapes(fighterPolygons(scene, side, solved)), theirShapes, scene[side].dir, at);
+      const short = -headway(fighterShapes(scene, side, solved), theirShapes, scene[side].dir, at);
       const off = offFloor(scene, side, solved);
       // The limbs must have the slack to hold on from a little further back.
       const stretched = solveHold(scene, side, holder, names,
         gripTargets(scene, other, held, [...chosen, found.c].map((x) => x.point)), found.solved.dx - GRIP_GIVE).miss;
+      // A hold that sweeps the body (a roll) must stay clear of the held all the way through.
+      const swept = options.sweep && n === pair.strike.length - 1 ? options.sweep([...chosen, found.c].map((x) => x.point)) : 0;
       const cost = found.cost + (short > 0 ? 60 + short * 12 : 0) + (off > 1.5 ? 60 + off * 12 : 0)
-        + (stretched > EASED_REACH ? 30 + stretched * 12 : 0);
-      if (!best || cost < best.cost) best = { ...found, cost, clean: found.gap <= IN_REACH && stretched <= EASED_REACH && short <= 0 && off <= 1.5 };
+        + (stretched > EASED_REACH ? 30 + stretched * 12 : 0) + (swept > 0 ? 60 + swept * 12 : 0);
+      if (!best || cost < best.cost) best = { ...found, cost, clean: found.gap <= IN_REACH && stretched <= EASED_REACH && short <= 0 && off <= 1.5 && swept <= 0 };
       yield;
     }
     chosen.push(best!.c);

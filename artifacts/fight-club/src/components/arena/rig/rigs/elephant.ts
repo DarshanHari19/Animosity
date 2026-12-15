@@ -44,6 +44,9 @@ const SIGNATURE: Partial<Record<ActionName, Override>> = {
   grapple: tracks({
     ear: [0, 10, 16, 20, 8], trunk1: [0, -34, -30, -52, -20], trunk2: [0, -22, -52, -74, -40], trunk3: [0, -16, -72, -90, -58],
   }),
+  grappled: tracks({
+    ear: [0, 8, 16, 12, 8, 0], trunk1: [0, 10, 24, 28, 20, 0], trunk2: [0, 18, 40, 46, 32, 0], trunk3: [0, 16, 38, 44, 30, 0],
+  }),
   finish: tracks({
     ear: [0, 18, 22, -14, -6, 6, 18], trunk1: [0, -13, -16, 6, 3, -8, -16], trunk2: [0, -27, -33, 16, 10, -6, -32], trunk3: [0, -36, -43, 19, 13, -3, -40],
   }),
@@ -53,7 +56,7 @@ const SIGNATURE: Partial<Record<ActionName, Override>> = {
     trunk2: [0, -44, -6, -42, -22, -46, -48],
     trunk3: [0, -28, 0, -20, -8, -24, -26],
   }),
-  hit: tracks({ ear: [0, 18, 10], trunk1: [0, -34, -18], trunk2: [0, -26, -12], trunk3: [0, -16, -8] }),
+  hit: tracks({ ear: [0, 18, 10], trunk1: [0, -30, -16], trunk2: [0, -22, -10], trunk3: [0, -14, -6] }),
 };
 
 export const ELEPHANT: Rig = {
@@ -89,7 +92,7 @@ export const ELEPHANT: Rig = {
     { joint: "fh1", layer: "far", shapes: farCopy(hindThigh, 30, -2) },
     { joint: "fh2", layer: "far", shapes: farCopy(hindLower, 30, -2) },
     // Far tusk, peeking past the trunk.
-    { joint: "head", layer: "far", shapes: [poly("shade", "202,70 218,82 232,80 242,66 242,82 232,92 214,91 198,80")] },
+    { joint: "head", layer: "far", shapes: [poly("shade", "202,70 218,82 232,80 242,66 242,82 232,92 214,91 198,80", { limb: "tusk" })] },
 
     { joint: "tail1", layer: "back", shapes: [poly("base", "34,46 36,56 22,76 13,70")] },
     { joint: "tail2", layer: "back", shapes: [
@@ -139,7 +142,7 @@ export const ELEPHANT: Rig = {
       facet("ink", "190,41 193,40 204,52 201,53", { eyes: "dazed" }),
       facet("ink", "201,40 204,42 193,54 190,52", { eyes: "dazed" }),
       // Near tusk sweeps forward and up past the trunk: the striking point.
-      edged("cream", "196,73 207,82 219,87 231,84 240,76 248,62 248,78 240,92 227,99 211,97 195,84", { detail: false }),
+      edged("cream", "196,73 207,82 219,87 231,84 240,76 248,62 248,78 240,92 227,99 211,97 195,84", { detail: false, limb: "tusk" }),
       facet("light", "198,75 209,84 221,89 232,86 224,92 210,90"),
     ] },
 
@@ -188,10 +191,14 @@ export const ELEPHANT: Rig = {
     mark_thigh: { joint: "nh1", at: [52, 84] },
   },
   contacts: {
-    charge: { strike: ["tusk"], onto: ["face", "shoulder", "neck", "head", "flank", "leg"], aim: { neck: 1, head: 0.5 } },
-    bite: { strike: ["tusk"], onto: ["face", "shoulder", "neck", "head", "flank", "leg"], aim: { neck: 1, head: 0.5 } },
-    grapple: { strike: ["trunk"], onto: ["face", "neck", "head", "shoulder", "back", "leg"], aim: { trunk1: 1, trunk2: 0.8, trunk3: 0.5, neck: 0.4 } },
-    finish: { strike: ["tusk"], onto: ["face", "shoulder", "neck", "head", "flank", "leg"], aim: { neck: 1, head: 0.5 } },
+    charge: { strike: ["tusk"], limb: ["tusk"], onto: ["face", "shoulder", "neck", "head", "flank", "leg"], aim: { neck: 1, head: 0.5 } },
+    bite: { strike: ["tusk"], limb: ["tusk"], onto: ["face", "shoulder", "neck", "head", "flank", "leg"], aim: { neck: 1, head: 0.5 } },
+    grapple: { strike: ["trunk"], limb: ["trunk1", "trunk2", "trunk3"], clash: ["tusk"], onto: ["face", "neck", "head", "shoulder", "back", "leg"], aim: { trunk1: 1, trunk2: 0.8, trunk3: 0.5, neck: 0.4 } },
+    finish: { strike: ["tusk"], limb: ["tusk"], onto: ["face", "shoulder", "neck", "head", "flank", "leg"], aim: { neck: 1, head: 0.5 } },
+  },
+  regions: {
+    face: ["head", "jaw", "trunk1", "trunk2", "trunk3"], head: ["head", "ear"], neck: ["neck", "ear"], shoulder: ["body", "nf1", "ff1"],
+    back: ["body"], flank: ["body"], leg: ["nf1", "nf2", "ff1", "ff2"],
   },
   guards: [{ j: { trunk1: -30 } }],
   holds: [{}, { j: { neck: -16, head: -18 } }, { j: { neck: 14, head: 10 } }, { rot: -18, lifted: ["nf", "ff"] }],

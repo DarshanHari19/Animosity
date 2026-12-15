@@ -6,12 +6,12 @@
  */
 import { BEAT_MS, PHASE_MS, readClock, totalMs } from "./clock";
 import { getClip } from "./clips";
-import { CLEARANCE, contactRadius, headway, meetingOf, shapes, type Box, type Zone } from "./ink";
+import { CLEARANCE, contactRadius, headway, meetingOf, REACH, type Box, type Zone } from "./ink";
 import { burstPoints, dashLines, dustPuffs, DUST_LIFE, rng, shakeAt, type Line, type Offset, type Puff } from "./effects";
 import { chooseGrips, GRIP_GIVE, gripTargets, offFloor, hanging, limbAngles, solveHold, type GripPoint, type Hold } from "./grip";
 import { apply, bounds, samplePose } from "./pose";
 import { RIGS } from "./rigs/registry";
-import { behindWall, signedDistance, anchorPoint, fighterMatrices, fighterPolygons, seat, toStage, type Fighter, type Scene } from "./scene";
+import { behindWall, signedDistance, anchorPoint, fighterMatrices, fighterPolygons, fighterShapes, receiving, seat, strikeZones, toStage, type Fighter, type Scene } from "./scene";
 import type { AimWeights, Attack, Clip, Lean, Move, Pose, Role, SegmentSpec, Side, Vec } from "./types";
 
 export type { SegmentSpec };
@@ -35,6 +35,9 @@ const GRAPPLE_SHARE = 0.6;
 const SWAY = 0.006, SWAY_MS = 130;
 /** The least share of the stage an approach leaves between the two. */
 const KEEP_GAP = 0.14;
+
+/** How long before the blow, and after the hit-stop, a strike may be in contact with what it strikes. */
+const STRIKE_IN_MS = 100, STRIKE_OUT_MS = 175;
 
 /** When the blow lands, in every beat. */
 export const CONTACT_MS = PHASE_MS;
@@ -304,7 +307,39 @@ const MISS_BY = 8.5, MISS_MS = 112;
 /** How far short of each other, in pixels, two fighting points may meet. */
 const APART = [0, 4, 7];
 /** How many pairings of stances a mutual grip may try: on the first look, and on each closer one. */
-const QUICK_TRIES = 24, CLOSE_TRIES = 12;
+const QUICK_TRIES = 64, CLOSE_TRIES = 32;
+
+/** How often to look at a rolling hold while it is turned over, in ms. */
+const ROLL_LOOK_MS = 60;
+
+/**
+ * For a rolling hold, how far the figure still lies over the one it holds anywhere through the roll, given the
+ * points it takes; undefined for a hold that doesn't turn over.
+ */
+function sweeps(scene: Scene, side: Side, mine: Track, theirs: Track): ((points: GripPoint[]) => number) | undefined {
+  if (!mine.clip || !mine.clip.quick?.some((q) => q.why === "roll")) return undefined;
+  const walls: number[] = [];
+  for (let wall = CONTACT_MS; wall <= BEAT_MS; wall += ROLL_LOOK_MS) {
+    if (clipFighter(scene, side, mine, wall).pose.root.sy < 0.95) walls.push(wall);
+  }
+  const pair = RIGS[scene[side].species].contacts.grapple;
+  const radius = contactRadius(scene[side].scale) * 0.9;
+  const limb = new Set(pair.limb), onto = receiving(scene, other(side), pair.onto);
+  return (points) => {
+    const grip = { on: theirs, points, give: ROLL_GIVE };
+    let worst = 0;
+    for (const wall of walls) {
+      const own = clipFighter(scene, side, mine, wall);
+      const at = solveAt(scene, side, own, grip, wall, mine);
+      const turned = { ...own, dx: at.dx, dy: at.dy, bend: at.hold.to };
+      const held = fighterAt(scene, other(side), theirs, wall, false);
+      const zones: Zone[] = pair.strike.map((name) => ({ at: anchorPoint(scene, side, turned, name), r: radius * REACH, by: side, limb, onto }));
+      const a = fighterShapes(scene, side, turned), b = fighterShapes(scene, other(side), held);
+      worst = Math.max(worst, -headway(a, b, scene[side].dir, zones), meetingOf(a, b, zones) ? 1 : 0);
+    }
+    return worst;
+  };
+}
 
 /**
  * Gives `side`'s track a grip on the other: tries its stances against the ways the other can be caught, keeps
@@ -325,7 +360,7 @@ function* takeHold(scene: Scene, side: Side, mine: Track, theirs: Track): Work<T
       mine.lean.use = lean;
       theirs.lean.use = caught;
       const holder = clipFighter(scene, side, mine, CONTACT_MS), held = fighterAt(scene, other(side), theirs, CONTACT_MS, false);
-      const found = yield* chooseGrips(scene, side, holder, held, { thorough });
+      const found = yield* chooseGrips(scene, side, holder, held, { thorough, sweep: sweeps(scene, side, mine, theirs) });
       const cost = found.cost + (lean.lift ?? 0) * 0.2;
       if (!best || found.clean || cost < best.cost) best = { lean, caught, points: found.points, cost };
       if (found.clean) break search;
@@ -353,8 +388,8 @@ function* lock(scene: Scene, red: Track, blue: Track): Work<[Track, Track]> {
   // Points may not ride the limbs that move to grip, so each side's grip can be solved on its own.
   const limbs = (side: Side) => new Set(names(side)
     .flatMap((n) => hanging(RIGS[scene[side].species], RIGS[scene[side].species].chains[n]!.joints[0])));
-  const touch = (side: Side, f: Fighter, still: boolean): Zone[] => names(side)
-    .map((n) => ({ at: anchorPoint(scene, side, f, n), r: contactRadius(scene[side].scale) * 0.9, still }));
+  const touch = (side: Side, f: Fighter, still: boolean): Zone[] =>
+    strikeZones(scene, side, f, "grapple", contactRadius(scene[side].scale) * 0.9, { clash: true, still });
   // The one with the stiffer limbs has fewer places it can reach from, so it is tried as leader first.
   const flex = (side: Side) => RIGS[scene[side].species].chains[names(side)[0]!]!.joints.length;
   const leaders: Side[] = flex("blue") < flex("red") ? ["blue", "red"] : ["red", "blue"];
@@ -370,7 +405,7 @@ function* lock(scene: Scene, red: Track, blue: Track): Work<[Track, Track]> {
   /** How far the finished pair must still be eased apart; anything meeting at all counts for something. */
   const overlap = (lead: Side, mine: Fighter, theirs: Fighter) => {
     const follow = other(lead);
-    const a = shapes(fighterPolygons(scene, lead, mine)), b = shapes(fighterPolygons(scene, follow, theirs));
+    const a = fighterShapes(scene, lead, mine), b = fighterShapes(scene, follow, theirs);
     const zones = [...touch(lead, mine, false), ...touch(follow, theirs, true)];
     return Math.max(-headway(a, b, scene[lead].dir, zones), meetingOf(a, b, zones) ? 1 : -Infinity);
   };
@@ -541,14 +576,17 @@ function* holdApart(scene: Scene, tracks: Record<Side, Track>, order: Side[], sp
     // A dodged blow has to be seen to miss, so about the instant it would land its point is kept well off.
     const wide = dodged && Math.abs(wall - CONTACT_MS) <= MISS_MS
       ? MISS_BY - signedDistance(anchorPoint(scene, dodged.by, posed[dodged.by], dodged.point), polys[other(dodged.by)]) : -Infinity;
-    const a = shapes(polys.red), b = shapes(polys.blue);
+    const a = fighterShapes(scene, "red", posed.red), b = fighterShapes(scene, "blue", posed.blue);
     // Further apart than anything asks about: the daylight between their boxes is answer enough.
     const daylight = scene.red.dir === 1 ? b.box.minX - a.box.maxX : a.box.minX - b.box.maxX;
     const boxes = [a.box, b.box];
     if (daylight >= scene.width * 0.06) return { short: -daylight, boxes };
-    const zones: Zone[] = !move ? [] : strikers.flatMap((side) => RIGS[scene[side].species].contacts[move].strike.map((name) => ({
-      at: anchorPoint(scene, side, posed[side], name), r: contactRadius(scene[side].scale) * 0.9, still: side === "blue",
-    })));
+    // Ink may meet only while the strike is landing, or while the hold is on.
+    const open = gripped ? wall >= CONTACT_MS - TAKE_HOLD_MS && wall <= SETTLE_MS + LET_GO_MS
+      : wall >= CONTACT_MS - STRIKE_IN_MS && wall <= landedBy + STRIKE_OUT_MS;
+    const zones: Zone[] = !move || !open ? [] : strikers.flatMap((side) => strikeZones(
+      scene, side, posed[side], move, contactRadius(scene[side].scale) * 0.9,
+      { clash: strikers.length > 1, still: side === "blue" }));
     // Most looks find them apart, which is quick to tell; how far one could slide is only worked out where
     // they meet. A miss is graded, for deciding where to look again.
     const gap = CLEARANCE + 0.5;

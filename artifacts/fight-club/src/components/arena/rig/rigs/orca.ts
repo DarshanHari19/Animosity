@@ -114,10 +114,14 @@ export const ORCA: Rig = {
     mark_tail: { joint: "tail1", at: [80, 96] },
   },
   contacts: {
-    charge: { strike: ["jaw"], onto: ["face", "neck", "shoulder", "head", "flank", "leg"], aim: { neck: 1 } },
-    bite: { strike: ["jaw"], onto: ["face", "neck", "shoulder", "head", "flank", "leg"], aim: { neck: 1 } },
-    grapple: { strike: ["jaw"], onto: ["face", "neck", "shoulder", "leg", "head", "flank"], aim: { neck: 1 } },
-    finish: { strike: ["jaw"], onto: ["face", "neck", "shoulder", "head", "flank", "leg"], aim: { neck: 1 } },
+    charge: { strike: ["jaw"], limb: ["head", "jaw"], onto: ["face", "neck", "shoulder", "head", "flank", "leg"], aim: { neck: 1 } },
+    bite: { strike: ["jaw"], limb: ["head", "jaw"], onto: ["face", "neck", "shoulder", "head", "flank", "leg"], aim: { neck: 1 } },
+    grapple: { strike: ["jaw"], limb: ["head", "jaw"], onto: ["face", "neck", "shoulder", "leg", "head", "flank"], aim: { neck: 1 } },
+    finish: { strike: ["jaw"], limb: ["head", "jaw"], onto: ["face", "neck", "shoulder", "head", "flank", "leg"], aim: { neck: 1 } },
+  },
+  regions: {
+    face: ["head", "jaw"], head: ["head", "jaw"], neck: ["neck"], shoulder: ["body", "fin", "farfin"],
+    back: ["body", "dorsal"], flank: ["body"], leg: ["body", "fin", "farfin"],
   },
   guards: [{ j: { head: 30 } }],
   holds: [{}, { j: { head: -14 } }, { j: { head: 12 } }, { rot: -16 }, { rot: -24, lift: 40 }],

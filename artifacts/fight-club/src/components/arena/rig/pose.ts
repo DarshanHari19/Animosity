@@ -135,6 +135,9 @@ function painted(rig: Rig, eyes: Pose["eyes"]): Painted[] {
   return found;
 }
 
+/** The limb of each outline `posedPolygons` returns, in the same order. */
+export const owners = (rig: Rig, eyes: Pose["eyes"]): string[] => painted(rig, eyes).map(({ shape, joint }) => shape.limb ?? joint);
+
 /** The painted outlines of a posed figure, with `place` applied to every point. */
 export function posedPolygons(rig: Rig, pose: Pose, m: Matrices = jointMatrices(rig, pose), place?: (p: Vec) => Vec): Vec[][] {
   return painted(rig, pose.eyes).map(({ shape, joint }) => shape.pts.map((p, i) => {
