@@ -6,7 +6,7 @@ import { describe, expect, it, beforeAll } from "vitest";
 import type { Env, Mode } from "@/lib/arena";
 import traits from "../../../../../api-server/server/traits.json";
 import { hanging } from "./grip";
-import { apart, headway, meetingOf, REACH, shapes, type Zone } from "./ink";
+import { apart, meetingOf, REACH, shapes, type Shapes, type Zone } from "./ink";
 import { FACE_VISIBLE, facesCovered, limbPolygons } from "./look";
 import { apply } from "./pose";
 import { RIGS, SPECIES } from "./rigs";
@@ -56,6 +56,32 @@ const zoneRadius = (scale: number) => Math.min(40, Math.max(10, 20 * scale)) * R
 const STRIKE = [650, PHASE_MS + 250] as const, HOLD = [PHASE_MS - 250, BEAT_MS - PHASE_MS + 650] as const;
 const OFFSET = 2.5, FRAME = 1000 / 60;
 
+/**
+ * How far the deepest corner of `from` reaches into `into`, in px. A corner is not counted where a blow is landing: in
+ * a zone, between the striking limb and what it strikes.
+ */
+function sunk(from: Shapes, into: Shapes, zones: readonly Zone[]): number {
+  let deep = 0;
+  const [mine, theirs] = [from.of!, into.of!];
+  from.polys.forEach((poly, i) => {
+    // The bodies: trunks, ears, heads and limbs reach where they like, and what must stay readable of those is the face.
+    if (mine.owners[i] !== "body" || apart(from.boxes[i]!, into.box, 0)) return;
+    for (const [x, y] of poly) {
+      if (x < into.box.minX || x > into.box.maxX || y < into.box.minY || y > into.box.maxY) continue;
+      into.polys.forEach((other, j) => {
+        if (theirs.owners[j] !== "body") return;
+        const d = -signedDistance([x, y], [other]);
+        if (d <= deep) return;
+        const excused = zones.some((z) => (x - z.at[0]) ** 2 + (y - z.at[1]) ** 2 <= z.r * z.r
+          && ((z.by === mine.side && !!z.limb?.has(mine.owners[i]!) && !!z.onto?.has(theirs.owners[j]!))
+            || (z.by === theirs.side && !!z.limb?.has(theirs.owners[j]!) && !!z.onto?.has(mine.owners[i]!))));
+        if (!excused) deep = d;
+      });
+    }
+  });
+  return deep;
+}
+
 export type Faults = Record<"ground" | "overlap" | "face" | "touch" | "clear" | "grip" | "snap" | "travel", string[]>;
 
 /** How far two bodies may overlap away from the blow itself, in px: the stage is about 2.6 times as wide on the desktop. */
@@ -66,7 +92,7 @@ export const CLEAR = 4, TOUCH = 6;
 export const COVER_MS = 100, FACE_STEP = 33;
 
 /** The worst fault per move, so a failure reads as a list of broken moves and not a wall of instants. */
-function collector() {
+export function collector() {
   const found = new Map<string, { kind: keyof Faults; by: number; text: string }>();
   return {
     note(kind: keyof Faults, where: string, by: number, text: string) {
@@ -151,7 +177,7 @@ export function declaredZones(scene: Scene, spec: SegmentSpec, fighters: Record<
   });
 }
 
-function auditBout(found: ReturnType<typeof collector>, scene: Scene, specs: readonly SegmentSpec[], label: string, step: number) {
+export function auditBout(found: ReturnType<typeof collector>, scene: Scene, specs: readonly SegmentSpec[], label: string, step: number, withSnaps = true) {
   const tl = buildTimeline(scene, specs, 4);
   const phone = scene.width < 500;
   specs.forEach((spec, beat) => {
@@ -160,7 +186,6 @@ function auditBout(found: ReturnType<typeof collector>, scene: Scene, specs: rea
     const actors: readonly Side[] = spec.actor ? [spec.actor] : SIDES;
     const falls = (side: Side) => (spec.action === "finish" || spec.action === "knockdown") && !actors.includes(side);
 
-    const { hitStop } = tl.segments[beat]!;
     const covered: Record<Side, number> = { red: 0, blue: 0 };
     const rolled: Record<Side, boolean> = { red: false, blue: false };
     for (let wall = OFFSET; wall < BEAT_MS; wall += step) {
@@ -177,8 +202,8 @@ function auditBout(found: ReturnType<typeof collector>, scene: Scene, specs: rea
       if (spec.action !== "grapple") {
         const zones = declaredZones(scene, spec, f.fighters, wall);
         const shape = { red: fighterShapes(scene, "red", f.fighters.red), blue: fighterShapes(scene, "blue", f.fighters.blue) };
-        // How far one would have to slide back to leave the other: the blow's own limb may be in what it strikes.
-        const deep = -headway(shape.red, shape.blue, scene.red.dir, zones.map((z) => ({ ...z, still: z.by === "blue" })), 0);
+        // How deep the one reaches into the other: the blow's own limb may be in what it strikes.
+        const deep = Math.max(sunk(shape.red, shape.blue, zones), sunk(shape.blue, shape.red, zones));
         found.note("overlap", where, deep - OVERLAP[phone ? "phone" : "desktop"], `bodies overlap ${deep.toFixed(1)}px at ${wall}`);
         if (spec.action === "dodge" && spec.actor) {
           const lunger = other(spec.actor);
@@ -190,10 +215,9 @@ function auditBout(found: ReturnType<typeof collector>, scene: Scene, specs: rea
         const front: Side = f.front ?? "blue", behind = other(front);
         if (Math.round((wall - OFFSET) / step) % Math.round(FACE_STEP / step) === 0 && !apart(shape.red.box, shape.blue.box, 0)) {
           const seen = facesCovered(scene, behind, f.fighters[behind], f.fighters[front]);
-          // A blow that lands on a face may cover it for as long as it lands.
-          const landing = attack && actors.includes(front) && wall >= PHASE_MS - 25 && wall <= PHASE_MS + hitStop + 25
-            && RIGS[scene[front].species].contacts[attack].onto.some((region) => region === "face" || region === "head");
-          if ((seen.face > 1 - FACE_VISIBLE || seen.eye > 0) && !landing) covered[behind] += FACE_STEP;
+          if (seen.face > 1 - FACE_VISIBLE || seen.eye > 0) covered[behind] += FACE_STEP;
+          // A blow that lands on a face may cover it, for a moment, like a roll or a fall.
+          if (attack && actors.some((side) => RIGS[scene[side].species].contacts[attack].onto.some((region) => region === "face" || region === "head"))) rolled[behind] = true;
         }
         if ((falls(behind) && wall > PHASE_MS) || authored(tl, beat * BEAT_MS + wall, behind) === "roll") rolled[behind] = true;
       }
@@ -205,7 +229,7 @@ function auditBout(found: ReturnType<typeof collector>, scene: Scene, specs: rea
       }
     }
 
-    // A face may be covered a little in a roll or a fall, and never otherwise (but as a blow lands on it).
+    // A face may be covered for a moment in a roll or a fall, or as a blow lands on it, and never otherwise.
     for (const side of SIDES) found.note("face", `${where} ${side}`, covered[side] - (rolled[side] ? COVER_MS : 0), `its face is covered for ${covered[side]} ms`);
     // A blow lands on its target: the striking anchor is at the other's surface, and not buried in it, once it has landed.
     if (attack && attack !== "grapple") for (const side of actors) {
@@ -224,7 +248,7 @@ function auditBout(found: ReturnType<typeof collector>, scene: Scene, specs: rea
       found.note("travel", `${where} ${side}`, 24 - travel, `travels ${travel.toFixed(1)}px`);
     }
   });
-  snaps(found, scene, tl, specs, label);
+  if (withSnaps) snaps(found, scene, tl, specs, label);
 }
 
 /** The fast moment, if any, the clip declares for this joint just now: its own joints and what hangs off them. */

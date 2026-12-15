@@ -4,7 +4,7 @@
  * Every measure takes draw order into account: only the animal painted in front can cover the one behind.
  */
 import { apply, owners } from "./pose";
-import { RIGS } from "./rigs";
+import { RIGS } from "./rigs/registry";
 import { anchorPoint, fighterMatrices, fighterPolygons, signedDistance, toStage, type Fighter, type Scene } from "./scene";
 import type { Side, Vec } from "./types";
 

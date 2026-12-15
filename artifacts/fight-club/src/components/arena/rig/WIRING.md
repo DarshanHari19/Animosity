@@ -121,7 +121,6 @@ Production build (Vite 8, framer-motion 15), gzip JS, with a page importing `Laz
   limb takes, and who is painted in front. A size variant (`holder>held/smaller`, `/larger`) is added only where
   one pose can't serve both sizes. If a hold looks wrong, change its cell, never a single pair of animals. A new
   rig with an existing body type needs no new hold; a new body type needs a row and a column of cells.
-- `guards` lists poses a victim may take up so that a blow can reach it.
 - `hold-look.test.tsx` reads a hold as painted, for every ordered pair, floor and size, at three moments: each
   eye fully visible and at least 80% of each face uncovered, each gripping limb at least 60% visible and within
   6 px of what it holds, both animals inside the stage and clear of the caption. It takes a few seconds.

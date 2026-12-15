@@ -123,7 +123,6 @@ export const ORCA: Rig = {
     face: ["head", "jaw"], head: ["head", "jaw"], neck: ["neck"], shoulder: ["body", "fin", "farfin"],
     back: ["body", "dorsal"], flank: ["body"], leg: ["body", "fin", "farfin"],
   },
-  guards: [{ j: { head: 30 } }],
   /** How it holds and is held: one authored hold per pair of body types (holds.ts). */
   body: "swimmer",
   marks: { scratch: ["mark_shoulder", "mark_flank", "mark_haunch"], scuff: ["mark_chest", "mark_belly", "mark_tail"] },

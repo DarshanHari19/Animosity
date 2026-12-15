@@ -1,6 +1,6 @@
 /** Placing two rigs on a stage and finding where a strike lands. Pure geometry, in stage pixels. */
 import { cubeRootScale } from "@/lib/arena";
-import { contactRadius, headway, REACH, shapes, type Shapes, type Zone } from "./ink";
+import { REACH, shapes, type Shapes, type Zone } from "./ink";
 import { ACTIONS, getClip } from "./clips";
 import { apply, bounds, extremes, GROUND, jointMatrices, neutralPose, owners, posedPolygons, rigExtent, samplePose, type Afloat, type Matrices } from "./pose";
 import { OUTLINE } from "./rig-art";
@@ -251,7 +251,7 @@ export function anchorPoint(scene: Scene, side: Side, f: Fighter, name: string, 
 }
 
 /** The strike anchor with the aim joint pitched: what a contact pair moves. */
-function strikePoint(scene: Scene, side: Side, f: Fighter, pair: Contact, aim: number): Vec {
+export function strikePoint(scene: Scene, side: Side, f: Fighter, pair: Contact, aim: number): Vec {
   return anchorPoint(scene, side, { ...f, aim, aimWith: pair.aim }, pair.strike[0]!);
 }
 
@@ -300,7 +300,7 @@ export function buried(point: Vec, polys: Vec[][], by: number): boolean {
 }
 
 /** The x where a horizontal line at `y` first meets the polygons, coming from the `dir` = +1 (left) side. */
-function frontEdge(polys: Vec[][], y: number, dir: 1 | -1): number | null {
+export function frontEdge(polys: Vec[][], y: number, dir: 1 | -1): number | null {
   let best: number | null = null;
   for (const poly of polys) {
     for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
@@ -313,52 +313,9 @@ function frontEdge(polys: Vec[][], y: number, dir: 1 | -1): number | null {
   return best;
 }
 
-/** How far a strike sinks into the surface it meets, in pixels. */
-const BITE_IN = 2;
-
 export type Seat = {
   /** Extra forward travel that puts the strike anchor on the target. */
   dx: number;
   /** Extra pitch of the aim joint. */
   aim: number;
 };
-
-/**
- * Seats the leading strike anchor on the target's surface, as close to one of the intended regions as the
- * pitch of the aim joint allows. `from` is the pitch in use a moment ago, to keep a held grip steady, and
- * `within` limits the search to pitches near it.
- */
-export function seat(scene: Scene, actor: Side, fighter: Fighter, target: Fighter, pair: Contact, from = 0, within = Infinity): Seat {
-  const other: Side = actor === "red" ? "blue" : "red";
-  const { dir } = scene[actor];
-  const matrices = fighterMatrices(scene, other, target);
-  const polys = fighterPolygons(scene, other, target);
-  const b = bounds(polys.flat());
-  const zones = pair.onto.map((name) => anchorPoint(scene, other, target, name, matrices));
-  const body = fighterShapes(scene, other, target);
-  const limb = new Set(pair.limb), onto = receiving(scene, other, pair.onto, pair.spare);
-  const radius = contactRadius(scene[actor].scale) * 0.8;
-
-  let best: (Seat & { score: number }) | null = null;
-  // Downward pitch may go further than upward.
-  for (let aim = Math.max(-30, from - within); aim <= Math.min(90, from + within); aim += 6) {
-    const tip = strikePoint(scene, actor, fighter, pair, aim);
-    // Above or below the whole target, only the nearest height that reaches it can be hit.
-    const y = Math.min(Math.max(tip[1], b.minY + 1), b.maxY - 2);
-    let edge: number | null = null;
-    for (let off = 0; edge === null && off <= b.maxY - b.minY; off += 1) {
-      edge = frontEdge(polys, y - off, dir) ?? frontEdge(polys, y + off, dir);
-    }
-    if (edge === null) continue;
-    const near = Math.min(...zones.map(([zx, zy]) => Math.hypot(edge - zx, y - zy)));
-    // Something else may get there before the strike does, and then that is as far as the lunge goes.
-    const posed = { ...fighter, aim, aimWith: pair.aim };
-    const points = pair.strike.map((name) => ({ at: anchorPoint(scene, actor, posed, name), r: radius * REACH, by: actor, limb, onto }));
-    const room = headway(fighterShapes(scene, actor, posed), body, dir, [...points, ...alsoZones(scene, actor, posed, pair)]);
-    const wanted = (edge - tip[0]) * dir + BITE_IN;
-    const short = Math.max(0, wanted - room - BITE_IN);
-    const score = near + Math.abs(tip[1] - y) * 4 + Math.abs(aim) * 0.2 + Math.abs(aim - from) * 0.5 + short * 6;
-    if (!best || score < best.score) best = { dx: Math.min(wanted, room), aim, score };
-  }
-  return best ? { dx: best.dx, aim: best.aim } : { dx: 0, aim: 0 };
-}

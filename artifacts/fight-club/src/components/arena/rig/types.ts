@@ -96,8 +96,6 @@ export type Rig = {
   regions: Record<string, string[]>;
   /** The kind of body it holds and is held with. */
   body: Body;
-  /** Ways to carry itself as a blow comes in, so the blow meets it where it is meant to and not on the way. */
-  guards?: Lean[];
   /** Where the kth hit mark of a kind sits. */
   marks: Record<MarkKind, string[]>;
   /** The feet or fins that raise dust on sand and splashes in water. */

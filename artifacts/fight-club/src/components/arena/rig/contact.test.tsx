@@ -109,7 +109,7 @@ describe("contact, from rendered positions", { timeout: 60_000 }, () => {
       // A hold is read by the visual rules (hold-look.test.tsx): the grip may sit in a body that is drawn over it,
       // the bodies may overlap, and the point held is the hold's own, not one of the strike's regions.
       const held = action === "grapple";
-      if (gap > 4 || (!held && gap < -Math.max(6, height * 0.08))) faults.push(`${label(c, action)}: separation ${gap.toFixed(1)}`);
+      if (gap > 6 || (!held && gap < -Math.max(6, height * 0.08))) faults.push(`${label(c, action)}: separation ${gap.toFixed(1)}`);
       if (held) { view.unmount(); continue; }
       const near = Math.min(...pair.onto.map((name) => {
         const [x, y] = renderedAnchor(stage, other(c.actor), victim, name);

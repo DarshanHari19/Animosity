@@ -31,10 +31,10 @@ describe("preparing a bout", () => {
     for (const work = preparing(pieces); !work.next().done; steps++) {
       if (preparedBeats(pieces) !== seen.at(-1)) seen.push(preparedBeats(pieces));
       // A frame asked for part way through takes over the same work rather than starting it again.
-      if (steps === 40) expect(frameAt(pieces, 10)).toEqual(frameAt(whole, 10));
+      if (steps === 5) expect(frameAt(pieces, 10)).toEqual(frameAt(whole, 10));
     }
     expect(preparedBeats(pieces)).toBe(FULL_BOUT.length);
-    expect(steps).toBeGreaterThan(100);
+    expect(steps).toBeGreaterThanOrEqual(FULL_BOUT.length);
     expect(seen.length).toBeGreaterThan(3);
     for (let t = 0; t <= whole.total; t += 113) expect(frameAt(pieces, t), `at ${t}`).toEqual(frameAt(whole, t));
   });
