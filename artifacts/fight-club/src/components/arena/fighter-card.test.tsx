@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { Animal } from "@workspace/api-client-react";
 import { FighterCard } from "./fighter-card";
 import { animals } from "../../test/fixtures";
+import { parseGridTracks } from "../../test/css";
 
 const lion: Animal = {
   ...animals[0]!,
@@ -76,7 +77,7 @@ describe("FighterCard", () => {
 
   it("stacks the Home floors label above its chips but keeps other rows label-left", () => {
     render(<FighterCard animal={lion} />);
-    expect(screen.getByTestId("stat-floors-lion").style.gridTemplateColumns).toBe("minmax(0, 1fr)");
+    expect(parseGridTracks(screen.getByTestId("stat-floors-lion").style.gridTemplateColumns)).toEqual([{ minPx: 0, fr: 1 }]);
     expect(screen.getByTestId("stat-weight-lion").style.gridTemplateColumns).toMatch(/^108px/);
   });
 
