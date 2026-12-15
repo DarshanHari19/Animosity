@@ -12,7 +12,21 @@ const pectoral = [
 ];
 
 /** A jaw-thrust bite: it drops the lower jaw, throws the snout up, and drives forward and shut. */
-const THRUST: Override = tracks({ head: [0, -22, -8, 6, 4, -4, 0, 0], jaw: [0, 50, 44, 2, 2, 2, 2, 0], neck: [0, -8, -4, 4, 0, 0, 0, 0] });
+const THROW = tracks({ head: [0, -22, -8, 6, 4, -4, 0, 0], jaw: [0, 50, 44, 2, 2, 2, 2, 0], neck: [0, -8, -4, 4, 0, 0, 0, 0] });
+/**
+ * It starts from further off than an orca does, so the last of its lunge is spread over the whole run in, evenly,
+ * and not snapped into the contact: the same lunge, slower where it can be, so no exemption is needed.
+ */
+const THRUST: Override = (base) => THROW({
+  ...base,
+  keys: base.keys.map((k) => {
+    const eased = k.ease === "snap" ? { ...k, ease: "linear" as const } : k;
+    // It lets go of what it bit as it shakes its head, backing off to clear the hold zone before the beat's recoil.
+    const back = RELEASE[k.t];
+    return back === undefined || !eased.root ? eased : { ...eased, root: { ...eased.root, advance: back } };
+  }),
+});
+const RELEASE: Record<number, number> = { 760: 0.85, 890: 0.6, 1010: 0.35 };
 
 export const SHARK: Rig = {
   species: "Great white shark",
@@ -142,10 +156,10 @@ export const SHARK: Rig = {
     mark_tail: { joint: "tail1", at: [80, 96] },
   },
   contacts: {
-    charge: { strike: ["jaw"], limb: ["head", "jaw"], onto: ["neck", "shoulder", "flank", "leg"], aim: { neck: 1 } },
-    bite: { strike: ["jaw"], limb: ["head", "jaw"], onto: ["neck", "shoulder", "flank", "leg"], aim: { neck: 1 } },
+    charge: { strike: ["jaw"], limb: ["head", "jaw"], onto: ["face", "neck", "shoulder", "flank", "leg"], aim: { neck: 1 } },
+    bite: { strike: ["jaw"], limb: ["head", "jaw"], onto: ["face", "neck", "shoulder", "flank", "leg"], aim: { neck: 1 } },
     grapple: { strike: ["jaw"], limb: ["head", "jaw"], onto: ["neck", "shoulder", "flank", "leg"], aim: { neck: 1 } },
-    finish: { strike: ["jaw"], limb: ["head", "jaw"], onto: ["neck", "shoulder", "flank", "leg"], aim: { neck: 1 } },
+    finish: { strike: ["jaw"], limb: ["head", "jaw"], onto: ["face", "neck", "shoulder", "flank", "leg"], aim: { neck: 1 } },
   },
   regions: {
     face: ["head", "jaw"], head: ["head", "jaw"], neck: ["neck"], shoulder: ["body", "fin", "farfin"],
