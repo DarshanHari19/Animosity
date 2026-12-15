@@ -12,7 +12,7 @@ const pectoral = [
 ];
 
 /** A jaw-thrust bite: it drops the lower jaw, throws the snout up, and drives forward and shut. */
-const THROW = tracks({ head: [0, -22, -8, 6, 4, -4, 0, 0], jaw: [0, 50, 44, 2, 2, 2, 2, 0], neck: [0, -8, -4, 4, 0, 0, 0, 0] });
+const THROW = tracks({ head: [0, -22, -8, 6, 4, -4, 0, 0], jaw: [0, 64, 58, 2, 2, 2, 2, 0], neck: [0, -8, -4, 4, 0, 0, 0, 0] });
 /**
  * It starts from further off than an orca does, so the last of its lunge is spread over the whole run in, evenly,
  * and not snapped into the contact: the same lunge, slower where it can be, so no exemption is needed.
@@ -26,6 +26,16 @@ const THRUST: Override = (base) => THROW({
     return back === undefined || !eased.root ? eased : { ...eased, root: { ...eased.root, advance: back } };
   }),
 });
+/** It shakes what it holds: the head whips side to side and the whole body rolls with it. */
+const SHAKE = tracks({ head: [0, -8, 4, -28, 26, 0], neck: [0, 0, 0, -12, 12, 0] });
+/** Where a root key of a clip is changed outright. */
+const rooted = (at: Record<number, Record<string, number>>): Override => (base) => ({
+  ...base,
+  keys: base.keys.map((k) => (at[k.t] && k.root ? { ...k, root: { ...k.root, ...at[k.t] } } : k)),
+});
+const THRASH: Override = (base) => rooted({ 760: { rot: -16 }, 1040: { rot: 13 } })(SHAKE(base));
+/** It banks out of the way: the whole body leans into the turn and comes back level. */
+const BANK = rooted({ 420: { rot: -38 }, 700: { rot: 22 } });
 const RELEASE: Record<number, number> = { 760: 0.85, 890: 0.6, 1010: 0.35 };
 
 export const SHARK: Rig = {
@@ -52,17 +62,17 @@ export const SHARK: Rig = {
 
     // The crescent: the upper lobe runs long, the lower short.
     { joint: "tail3", layer: "back", shapes: [
-      poly("base", "52,89 34,84 20,56 14,30 32,44 46,64 60,88"),
-      poly("base", "52,100 38,104 28,120 20,126 32,106 46,98"),
+      poly("base", "52,86 34,80 20,54 14,28 32,42 46,62 60,84"),
+      poly("base", "52,104 38,108 28,124 20,130 32,110 46,102"),
       facet("shade", "34,84 24,64 16,38 28,50 40,70"),
     ] },
     { joint: "tail2", layer: "back", shapes: [
-      poly("base", "76,84 44,89 44,101 74,106"),
-      facet("cream", "46,98 74,101 74,106 46,102"),
+      poly("base", "78,80 44,84 44,106 76,112"),
+      facet("cream", "46,100 76,104 76,112 46,106"),
     ] },
     { joint: "tail1", layer: "back", shapes: [
-      poly("base", "102,72 68,84 66,106 102,114"),
-      facet("cream", "70,100 102,104 102,114 68,106"),
+      poly("base", "102,70 66,80 64,110 102,118"),
+      facet("cream", "68,102 102,106 102,118 66,110"),
       facet("light", "72,85 100,75 98,81 74,89"),
     ] },
 
@@ -134,7 +144,7 @@ export const SHARK: Rig = {
     { joint: "tail2", bend: 1 },
     { joint: "tail3", bend: 1 },
   ],
-  signature: { bite: THRUST },
+  signature: { bite: THRUST, grapple: THRASH, dodge: BANK },
   chains: {
     jaw: { joints: ["neck"], bend: 1 },
   },
