@@ -3,7 +3,9 @@
  * readable is each face, who grips whom, and that both animals are on the stage and clear of the caption.
  * Every measure takes draw order into account: only the animal painted in front can cover the one behind.
  */
+import { hanging } from "./grip";
 import { apply, owners } from "./pose";
+import { OUTLINE } from "./rig-art";
 import { RIGS } from "./rigs/registry";
 import { anchorPoint, fighterMatrices, fighterPolygons, signedDistance, toStage, type Fighter, type Scene } from "./scene";
 import type { Side, Vec } from "./types";
@@ -50,6 +52,54 @@ export function coveredBy(points: readonly Vec[], polys: readonly Vec[][]): numb
   return n / points.length;
 }
 
+/** Half the width of the ink line round every painted shape: it is drawn this far out from the polygon. */
+export const HALF_INK = OUTLINE / 2;
+
+type Box = readonly [number, number, number, number];
+const boxOf = (poly: readonly Vec[], pad: number): Box => {
+  let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity;
+  for (const [x, y] of poly) { a = Math.min(a, x); b = Math.min(b, y); c = Math.max(c, x); d = Math.max(d, y); }
+  return [a - pad, b - pad, c + pad, d + pad];
+};
+const within = ([x, y]: Vec, [a, b, c, d]: Box) => x >= a && x <= c && y >= b && y <= d;
+
+/** Is the point on the polygon or no further than `r` from its edge? */
+function reached(p: Vec, poly: Vec[], r: number): boolean {
+  if (inside(p, poly)) return true;
+  if (r <= 0) return false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [ax, ay] = poly[j]!, [bx, by] = poly[i]!;
+    const dx = bx - ax, dy = by - ay, len = dx * dx + dy * dy;
+    const u = len ? Math.max(0, Math.min(1, ((p[0] - ax) * dx + (p[1] - ay) * dy) / len)) : 0;
+    if (Math.hypot(p[0] - (ax + u * dx), p[1] - (ay + u * dy)) <= r) return true;
+  }
+  return false;
+}
+
+/**
+ * How much of what `mine` paints, as one area, is painted over by `cover`: 0 to 1. Both are drawn with their ink
+ * line, `pad` px out from each polygon; a point that lies in two of `mine` counts once.
+ */
+export function paintedShare(mine: readonly Vec[][], cover: readonly Vec[][], step: number, pad: number): number {
+  if (!mine.length || !cover.length) return 0;
+  const mineBoxes = mine.map((p) => boxOf(p, pad));
+  const [x0, y0, x1, y1] = mineBoxes.reduce((s, b) => [Math.min(s[0], b[0]), Math.min(s[1], b[1]), Math.max(s[2], b[2]), Math.max(s[3], b[3])] as const);
+  // Only the part of the cover that can touch it matters.
+  const near = cover.filter((poly) => {
+    const [a, b, c, d] = boxOf(poly, HALF_INK);
+    return c >= x0 && a <= x1 && d >= y0 && b <= y1;
+  });
+  const nearBoxes = near.map((p) => boxOf(p, HALF_INK));
+  let total = 0, hidden = 0;
+  for (let x = x0 + step / 2; x < x1; x += step) for (let y = y0 + step / 2; y < y1; y += step) {
+    const p: Vec = [x, y];
+    if (!mine.some((poly, i) => within(p, mineBoxes[i]!) && reached(p, poly, pad))) continue;
+    total++;
+    if (near.some((poly, i) => within(p, nearBoxes[i]!) && reached(p, poly, HALF_INK))) hidden++;
+  }
+  return total ? hidden / total : 0;
+}
+
 /** The outlines of a figure's eyes as it is posed now, in stage pixels: the lit part, or the whole mark if it is all ink. */
 export function eyePolygons(scene: Scene, side: Side, f: Fighter): Vec[][] {
   const p = scene[side];
@@ -71,19 +121,26 @@ export function limbPolygons(scene: Scene, side: Side, f: Fighter, limbs: readon
 
 export type Looked = { face: number; eye: number };
 
-/** How much of `side`'s face and eye is painted over by `by`, 0 to 1 each. */
+/**
+ * How much of `side`'s face and eye is painted over by `by`, 0 to 1 each: the face (eye, muzzle, jaw) as one painted area, covered by the other with its ink line:
+ * painted area with its ink line, the eye on its lit part: the white and the pupil, not the dark lid round it.
+ */
 export function facesCovered(scene: Scene, side: Side, f: Fighter, by: Fighter): Looked {
   const them = fighterPolygons(scene, other(side), by);
   const face = limbPolygons(scene, side, f, RIGS[scene[side].species].regions.face!);
-  const eyes = eyePolygons(scene, side, f);
-  // The eye is judged on its lit part: the white and the pupil, not the dark lid round it.
-  return { face: coveredBy(sampled(face, 3), them), eye: coveredBy(sampled(eyes, 1), them) };
+  return { face: paintedShare(face, them, 2, 0), eye: paintedShare(eyePolygons(scene, side, f), them, 1, 0) };
 }
 
-/** How much of the gripping limbs of `side` is painted over by the other, 0 to 1. */
+/** The gripping limbs of `side`, one list of limb names for each gripping anchor: the limbs that anchor's joint hangs from. */
+export function gripLimbs(scene: Scene, side: Side): string[][] {
+  const rig = RIGS[scene[side].species], grip = rig.contacts.grapple;
+  return grip.strike.map((name) => grip.limb.filter((limb) => hanging(rig, limb).includes(rig.anchors[name]!.joint)));
+}
+
+/** How much of the most hidden gripping limb of `side` is painted over by the other, 0 to 1; each limb is judged by itself. */
 export function gripCovered(scene: Scene, side: Side, f: Fighter, by: Fighter): number {
-  const limbs = RIGS[scene[side].species].contacts.grapple.limb;
-  return coveredBy(sampled(limbPolygons(scene, side, f, limbs), 2), fighterPolygons(scene, other(side), by));
+  const them = fighterPolygons(scene, other(side), by);
+  return Math.max(0, ...gripLimbs(scene, side).map((limbs) => paintedShare(limbPolygons(scene, side, f, limbs), them, 2, 0)));
 }
 
 /** How far each gripping anchor of `side` is from the surface of the other, in px (negative inside). */

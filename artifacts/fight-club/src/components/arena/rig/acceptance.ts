@@ -7,7 +7,7 @@ import type { Env, Mode } from "@/lib/arena";
 import traits from "../../../../../api-server/server/traits.json";
 import { hanging } from "./grip";
 import { apart, meetingOf, REACH, shapes, type Shapes, type Zone } from "./ink";
-import { FACE_VISIBLE, facesCovered, limbPolygons } from "./look";
+import { FACE_VISIBLE, facesCovered, gripCovered, GRIP_VISIBLE, limbPolygons } from "./look";
 import { apply } from "./pose";
 import { RIGS, SPECIES } from "./rigs";
 import { anchorPoint, fighterMatrices, fighterPolygons, fighterShapes, layoutScene, signedDistance, SOLE_INK, toStage, type Fighter, type Scene } from "./scene";
@@ -186,8 +186,10 @@ export function auditBout(found: ReturnType<typeof collector>, scene: Scene, spe
     const actors: readonly Side[] = spec.actor ? [spec.actor] : SIDES;
     const falls = (side: Side) => (spec.action === "finish" || spec.action === "knockdown") && !actors.includes(side);
 
-    const covered: Record<Side, number> = { red: 0, blue: 0 };
-    const rolled: Record<Side, boolean> = { red: false, blue: false };
+    // How long each face is covered, in ms: while a roll, a fall or a blow on it is happening, and at any other time.
+    const during: Record<Side, number> = { red: 0, blue: 0 }, otherwise: Record<Side, number> = { red: 0, blue: 0 };
+    const blowOnFace = (behind: Side) => !!attack && actors.some((side) => side !== behind
+      && RIGS[scene[side].species].contacts[attack].onto.some((region) => region === "face" || region === "head"));
     for (let wall = OFFSET; wall < BEAT_MS; wall += step) {
       const f = frameAt(tl, beat * BEAT_MS + wall);
       const polys = { red: fighterPolygons(scene, "red", f.fighters.red), blue: fighterPolygons(scene, "blue", f.fighters.blue) };
@@ -198,10 +200,10 @@ export function auditBout(found: ReturnType<typeof collector>, scene: Scene, spe
         if (up && ((falls(side) && wall > PHASE_MS) || authored(tl, beat * BEAT_MS + wall, side) === "roll")) continue;
         found.note("ground", `${where} ${side} ${foot}`, (up ? below : Math.abs(below)) - 2, `${foot} ${below.toFixed(1)}px below at ${wall}`);
       }
+      const zones = declaredZones(scene, spec, f.fighters, wall);
+      const shape = { red: fighterShapes(scene, "red", f.fighters.red), blue: fighterShapes(scene, "blue", f.fighters.blue) };
       // A hold is read by the visual rules instead (look-audit.ts): bodies may overlap in a clinch.
       if (spec.action !== "grapple") {
-        const zones = declaredZones(scene, spec, f.fighters, wall);
-        const shape = { red: fighterShapes(scene, "red", f.fighters.red), blue: fighterShapes(scene, "blue", f.fighters.blue) };
         // How deep the one reaches into the other: the blow's own limb may be in what it strikes.
         const deep = Math.max(sunk(shape.red, shape.blue, zones), sunk(shape.blue, shape.red, zones));
         found.note("overlap", where, deep - OVERLAP[phone ? "phone" : "desktop"], `bodies overlap ${deep.toFixed(1)}px at ${wall}`);
@@ -211,15 +213,22 @@ export function auditBout(found: ReturnType<typeof collector>, scene: Scene, spe
           const hit = meetingOf(weapon, shape[spec.actor], [], CLEAR);
           if (hit) found.note("clear", where, 1, `the strike comes within ${CLEAR}px of the dodger at ${hit.map((v) => v.toFixed(0))} at ${wall}`);
         }
-        // Only the one painted behind can be covered, and boxes that don't meet can't cover anything.
-        const front: Side = f.front ?? "blue", behind = other(front);
-        if (Math.round((wall - OFFSET) / step) % Math.round(FACE_STEP / step) === 0 && !apart(shape.red.box, shape.blue.box, 0)) {
-          const seen = facesCovered(scene, behind, f.fighters[behind], f.fighters[front]);
-          if (seen.face > 1 - FACE_VISIBLE || seen.eye > 0) covered[behind] += FACE_STEP;
-          // A blow that lands on a face may cover it, for a moment, like a roll or a fall.
-          if (attack && actors.some((side) => RIGS[scene[side].species].contacts[attack].onto.some((region) => region === "face" || region === "head"))) rolled[behind] = true;
+      }
+      // Every beat, whole, at every look: only the one painted behind can be covered, and boxes that don't meet
+      // can't cover anything. A face is painted over for a moment in a roll, a fall or as a blow lands on it, and never otherwise.
+      const front: Side = f.front ?? "blue", behind = other(front);
+      if (Math.round((wall - OFFSET) / step) % Math.round(FACE_STEP / step) === 0 && !apart(shape.red.box, shape.blue.box, 0)) {
+        const seen = facesCovered(scene, behind, f.fighters[behind], f.fighters[front]);
+        if (seen.face > 1 - FACE_VISIBLE || seen.eye > 0) {
+          const now = beat * BEAT_MS + wall;
+          const event = authored(tl, now, behind) === "roll" || (falls(behind) && wall > PHASE_MS) || (blowOnFace(behind) && wall >= STRIKE[0] && wall <= STRIKE[1]);
+          (event ? during : otherwise)[behind] += FACE_STEP;
         }
-        if ((falls(behind) && wall > PHASE_MS) || authored(tl, beat * BEAT_MS + wall, behind) === "roll") rolled[behind] = true;
+        // Each gripping limb of the holder, by itself, stays at least 60% in view.
+        if (spec.action === "grapple" && spec.actor === behind && wall >= HOLD[0] && wall <= HOLD[1]) {
+          const hidden = gripCovered(scene, behind, f.fighters[behind], f.fighters[front]);
+          found.note("grip", `${where} ${behind} hidden`, hidden - (1 - GRIP_VISIBLE), `a gripping limb is ${(hidden * 100).toFixed(0)}% hidden at ${wall}`);
+        }
       }
       if (spec.action === "grapple" && wall >= PHASE_MS && wall <= BEAT_MS - PHASE_MS) {
         for (const side of spec.actor ? actors : SIDES) for (const name of RIGS[scene[side].species].contacts.grapple.strike) {
@@ -229,8 +238,10 @@ export function auditBout(found: ReturnType<typeof collector>, scene: Scene, spe
       }
     }
 
-    // A face may be covered for a moment in a roll or a fall, or as a blow lands on it, and never otherwise.
-    for (const side of SIDES) found.note("face", `${where} ${side}`, covered[side] - (rolled[side] ? COVER_MS : 0), `its face is covered for ${covered[side]} ms`);
+    for (const side of SIDES) {
+      found.note("face", `${where} ${side}`, otherwise[side], `its face is covered for ${otherwise[side]} ms outside any roll, fall or blow`);
+      found.note("face", `${where} ${side} event`, during[side] - COVER_MS, `its face is covered for ${during[side]} ms in a roll, fall or blow`);
+    }
     // A blow lands on its target: the striking anchor is at the other's surface, and not buried in it, once it has landed.
     if (attack && attack !== "grapple") for (const side of actors) {
       const f = frameAt(tl, beat * BEAT_MS + PHASE_MS + 1);
