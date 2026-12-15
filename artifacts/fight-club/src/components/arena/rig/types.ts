@@ -69,7 +69,6 @@ export type Rig = {
   joints: Joint[];
   parts: Part[];
   palette: Record<Color, string>;
-  /** Named points bound to joints: weapons, target regions and hit-mark slots. */
   /** Parts that bend rather than bear weight, parents first. `bend` is the turn that raises the part. */
   limp: Limp[];
   /** The moves this animal makes its own way; the rest are its family's. */
@@ -81,6 +80,7 @@ export type Rig = {
    * middle one points. Every name in a grapple's `strike` needs one.
    */
   chains: Partial<Record<string, { joints: [string] | [string, string]; bend: 1 | -1 }>>;
+  /** Named points bound to joints: weapons, target regions and hit-mark slots. */
   anchors: Record<string, Anchor>;
   contacts: Record<Attack, Contact>;
   /** The limbs that make up each target region another animal's `onto` can name. */
