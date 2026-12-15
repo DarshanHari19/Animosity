@@ -180,8 +180,12 @@ export function fighterShapes(scene: Scene, side: Side, f: Fighter): Shapes {
 }
 
 /** The limbs of `side` that a strike on any of `onto` may land on. */
-export const receiving = (scene: Scene, side: Side, onto: readonly string[]): Set<string> =>
-  new Set(onto.flatMap((region) => RIGS[scene[side].species].regions[region] ?? []));
+export const receiving = (scene: Scene, side: Side, onto: readonly string[], spare: readonly string[] = []): Set<string> => {
+  const regions = RIGS[scene[side].species].regions;
+  const out = new Set(onto.flatMap((region) => regions[region] ?? []));
+  for (const limb of spare.flatMap((region) => regions[region] ?? [])) out.delete(limb);
+  return out;
+};
 
 /**
  * Where `by`'s strike may meet the other: about each striking anchor, its striking limb against the receiving
@@ -193,7 +197,7 @@ export function strikeZones(
   const other: Side = by === "red" ? "blue" : "red";
   const contact = RIGS[scene[by].species].contacts[move];
   const limb = new Set(contact.limb);
-  const onto = receiving(scene, other, contact.onto);
+  const onto = receiving(scene, other, contact.onto, contact.spare);
   const weapons = new Set<string>();
   if (clash) {
     const theirs = RIGS[scene[other].species].contacts[move];
@@ -206,7 +210,16 @@ export function strikeZones(
     const extra = new Set(contact.clash);
     for (const zone of [...zones]) zones.push({ ...zone, limb: extra, onto: weapons });
   }
+  zones.push(...alsoZones(scene, by, f, contact, still));
   return zones;
+}
+
+/** The zones of a contact's secondary limbs, each about its own anchor. */
+export function alsoZones(scene: Scene, by: Side, f: Fighter, contact: Contact, still = false): Zone[] {
+  const other: Side = by === "red" ? "blue" : "red";
+  return (contact.also ?? []).map((extra) => ({
+    at: anchorPoint(scene, by, f, extra.at), r: extra.reach * scene[by].scale, still, by, limb: new Set(extra.limb), onto: receiving(scene, other, extra.onto),
+  }));
 }
 
 /** A named anchor of one fighter, in stage pixels. */
@@ -302,7 +315,7 @@ export function seat(scene: Scene, actor: Side, fighter: Fighter, target: Fighte
   const b = bounds(polys.flat());
   const zones = pair.onto.map((name) => anchorPoint(scene, other, target, name, matrices));
   const body = fighterShapes(scene, other, target);
-  const limb = new Set(pair.limb), onto = receiving(scene, other, pair.onto);
+  const limb = new Set(pair.limb), onto = receiving(scene, other, pair.onto, pair.spare);
   const radius = contactRadius(scene[actor].scale) * 0.8;
 
   let best: (Seat & { score: number }) | null = null;
@@ -320,7 +333,7 @@ export function seat(scene: Scene, actor: Side, fighter: Fighter, target: Fighte
     // Something else may get there before the strike does, and then that is as far as the lunge goes.
     const posed = { ...fighter, aim, aimWith: pair.aim };
     const points = pair.strike.map((name) => ({ at: anchorPoint(scene, actor, posed, name), r: radius * REACH, by: actor, limb, onto }));
-    const room = headway(fighterShapes(scene, actor, posed), body, dir, points);
+    const room = headway(fighterShapes(scene, actor, posed), body, dir, [...points, ...alsoZones(scene, actor, posed, pair)]);
     const wanted = (edge - tip[0]) * dir + BITE_IN;
     const short = Math.max(0, wanted - room - BITE_IN);
     const score = near + Math.abs(tip[1] - y) * 4 + Math.abs(aim) * 0.2 + Math.abs(aim - from) * 0.5 + short * 6;

@@ -164,7 +164,14 @@ export const LION: Rig = {
   contacts: {
     charge: { strike: ["jaw"], limb: ["head", "jaw", "neck"], onto: ["face", "neck", "shoulder", "head", "leg"], aim: { neck: 1 } },
     bite: { strike: ["jaw"], limb: ["head", "jaw", "neck"], onto: ["face", "neck", "shoulder", "head", "leg"], aim: { neck: 1 } },
-    grapple: { strike: ["paw_r", "paw_l"], limb: ["nf1", "nf2", "nf3", "ff1", "ff2", "ff3", "head", "jaw", "neck"], onto: ["face", "neck", "shoulder", "head", "back", "leg"], aim: { nf1: 1 } },
+    grapple: { strike: ["paw_r", "paw_l"], limb: ["nf2", "nf3", "ff2", "ff3"], onto: ["face", "neck", "shoulder", "head", "back", "leg"], spare: ["trunk"], aim: { nf1: 1 },
+      // It clings with its head and mane against the body: the muzzle and the mane may lie on the other's neck,
+      // shoulder, back, leg, or a trunk hanging there, each within its own reach of its own anchor; never on the
+      // other's face or head (an orca's snout), and the paws may not grip a trunk.
+      also: [
+        { at: "jaw", limb: ["head", "jaw"], onto: ["neck", "shoulder", "back", "leg", "trunk"], reach: 70 },
+        { at: "neck", limb: ["neck"], onto: ["neck", "shoulder", "back", "leg", "trunk"], reach: 90 },
+      ] },
     finish: { strike: ["jaw"], limb: ["head", "jaw", "neck", "nf1", "nf2", "nf3", "ff1", "ff2", "ff3"], onto: ["face", "neck", "shoulder", "back", "head", "leg"], aim: { neck: 1 } },
   },
   regions: {
@@ -185,6 +192,11 @@ export const LION: Rig = {
     { rot: -45, j: { neck: -50, head: -25, nh1: 60, fh1: 54 } },
     { rot: -30, lift: 50, j: { neck: -18, head: 6 }, lifted: ["nf", "nh", "ff", "fh"] },
     { rot: -30, lift: 110, j: { neck: -10, head: 8 }, lifted: ["nf", "nh", "ff", "fh"] },
+    // With the mane held to the standard of the elephant's leg, a few more ways to carry the head clear of it.
+    { rot: -25, j: { neck: -60, head: -30, nh1: 20, fh1: 18 } },
+    { rot: -55, j: { neck: -45, head: -20, nh1: 66, fh1: 60 } },
+    { rot: -35, j: { neck: 10, head: 20, nh1: 34, fh1: 30 } },
+    { rot: -15, j: { neck: 24, head: 20 } },
     {},
   ],
   marks: { scratch: ["mark_shoulder", "mark_flank", "mark_haunch"], scuff: ["mark_chest", "mark_belly", "mark_thigh"] },

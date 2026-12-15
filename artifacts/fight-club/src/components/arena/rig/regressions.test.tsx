@@ -5,7 +5,7 @@ import { narrated } from "./acceptance";
 import { buildBout } from "./bout";
 import { meeting } from "./ink";
 import { labFight } from "./lab-bout";
-import { apply } from "./pose";
+import { apply, owners } from "./pose";
 import { OUTLINE } from "./rig-art";
 import { RIGS } from "./rigs";
 import { fighterMatrices, fighterPolygons, layoutScene, signedDistance, toStage, type Fighter, type Scene } from "./scene";
@@ -156,5 +156,29 @@ describe("the narrated bouts the audit plays", () => {
     expect(all.length).toBe(72);
     expect(all.filter((bout) => bout.red !== bout.blue).length).toBe(54);
     expect(all.every((bout) => bout.specs.length === 6)).toBe(true);
+  });
+});
+
+describe("a lion and an orca on land, as the lab narrates it", () => {
+  it("keeps the lion's muzzle and mane clear of the orca all through the hold", () => {
+    const [red, blue] = ["Lion", "Orca"] as const;
+    const fight = labFight(red, blue, "land", "forced_fight");
+    const bout = buildBout({ beats: fight.beats, outcome: fight.result.outcome, mode: "forced_fight", environment: "land", red, blue });
+    const beat = bout.segments.findIndex((s) => s.action === "grapple");
+    expect(beat).toBe(4);
+    const s = scene(SIZES[1]!, red, blue, bout.terrain);
+    const tl = buildTimeline(s, bout.segments, 4);
+    const deepest = { mane: 0, head: 0 };
+    for (let wall = 750; wall <= 2250; wall += 25) {
+      const f = frameAt(tl, beat * BEAT_MS + wall);
+      const lion = fighterPolygons(s, "red", f.fighters.red), names = owners(RIGS[red], f.fighters.red.pose.eyes);
+      const orca = fighterPolygons(s, "blue", f.fighters.blue);
+      for (const [part, limbs] of [["mane", ["neck"]], ["head", ["head", "jaw"]]] as const) {
+        const mine = lion.filter((_, i) => limbs.includes(names[i]! as never));
+        const into = Math.max(0, ...mine.flat().map((v) => -signedDistance(v, orca)), ...orca.flat().map((v) => Math.max(...mine.map((poly) => -signedDistance(v, [poly])))));
+        deepest[part] = Math.max(deepest[part], into);
+      }
+    }
+    expect(deepest, "px of overlap between the orca and the lion's mane and head").toEqual({ mane: 0, head: 0 });
   });
 });

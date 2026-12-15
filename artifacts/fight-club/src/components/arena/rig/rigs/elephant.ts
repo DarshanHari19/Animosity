@@ -197,7 +197,7 @@ export const ELEPHANT: Rig = {
     finish: { strike: ["tusk"], limb: ["tusk"], onto: ["face", "shoulder", "neck", "head", "flank", "leg"], aim: { neck: 1, head: 0.5 } },
   },
   regions: {
-    face: ["head", "jaw", "trunk1", "trunk2", "trunk3"], head: ["head", "ear"], neck: ["neck", "ear"], shoulder: ["body", "nf1", "ff1"],
+    face: ["head", "jaw", "trunk1", "trunk2", "trunk3"], trunk: ["trunk2", "trunk3"], head: ["head", "ear"], neck: ["neck", "ear"], shoulder: ["body", "nf1", "ff1"],
     back: ["body"], flank: ["body"], leg: ["nf1", "nf2", "ff1", "ff2"],
   },
   guards: [{ j: { trunk1: -30 } }],

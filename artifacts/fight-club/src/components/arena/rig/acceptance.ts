@@ -125,16 +125,21 @@ export function declaredZones(scene: Scene, spec: SegmentSpec, fighters: Record<
     const pair = RIGS[scene[by].species].contacts[attack];
     const them = RIGS[scene[other(by)].species];
     const onto = new Set(pair.onto.flatMap((region) => them.regions[region]!));
+    for (const limb of (pair.spare ?? []).flatMap((region) => them.regions[region] ?? [])) onto.delete(limb);
     // Two that strike at once may cross weapons.
     const weapons = new Set<string>();
     if (actors.length > 1) for (const limb of [...them.contacts[attack].limb, ...(them.contacts[attack].clash ?? [])]) weapons.add(limb);
     for (const limb of weapons) onto.add(limb);
-    return pair.strike.flatMap((name) => {
+    const extras: Zone[] = (pair.also ?? []).map((extra) => {
+      const there = new Set(extra.onto.flatMap((region) => them.regions[region] ?? []));
+      return { at: anchorPoint(scene, by, fighters[by], extra.at), r: extra.reach * scene[by].scale, by, limb: new Set(extra.limb), onto: there };
+    });
+    return [...extras, ...pair.strike.flatMap((name) => {
       const at = anchorPoint(scene, by, fighters[by], name), r = zoneRadius(scene[by].scale);
       const zones: Zone[] = [{ at, r, by, limb: new Set(pair.limb), onto }];
       if (actors.length > 1 && pair.clash?.length) zones.push({ at, r, by, limb: new Set(pair.clash), onto: weapons });
       return zones;
-    });
+    })];
   });
 }
 

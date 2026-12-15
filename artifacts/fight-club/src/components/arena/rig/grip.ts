@@ -5,7 +5,7 @@
 import { contactRadius, headway, REACH, type Zone } from "./ink";
 import { apply, invert, jointMatrices, multiply, type Matrices } from "./pose";
 import { RIGS } from "./rigs/registry";
-import { anchorPoint, buried, fighterMatrices, fighterPolygons, fighterShapes, receiving, signedDistance, SOLE_INK, toStage, type Fighter, type Scene } from "./scene";
+import { alsoZones, anchorPoint, buried, fighterMatrices, fighterPolygons, fighterShapes, receiving, signedDistance, SOLE_INK, toStage, type Fighter, type Scene } from "./scene";
 import type { Rig, Side, Vec } from "./types";
 
 /** A point on the held animal, riding one of its joints. */
@@ -224,7 +224,7 @@ export function* chooseGrips(
   const zones = pair.onto.map((name) => anchorPoint(scene, other, held, name, m));
   const theirShapes = fighterShapes(scene, other, held);
   // Only the regions the grip is meant for; where the two hold each other, the other's holding limbs as well.
-  const limb = new Set(pair.limb), onto = receiving(scene, other, pair.onto);
+  const limb = new Set(pair.limb), onto = receiving(scene, other, pair.onto, pair.spare);
   for (const zone of options.theirs ?? []) for (const part of zone.limb ?? []) onto.add(part);
   const reachable = surface(scene, other, held).filter((c) => !options.taken?.has(c.point.joint));
   const meant = reachable.filter((c) => onto.has(c.limb));
@@ -273,6 +273,7 @@ export function* chooseGrips(
       const solved = { ...holder, dx: found.solved.dx, dy: found.solved.dy, bend: found.solved.to };
       const at: Zone[] = [
         ...names.map((name) => ({ at: anchorPoint(scene, side, solved, name), r: radius * REACH, by: side, limb, onto })),
+        ...alsoZones(scene, side, solved, pair),
         ...(options.theirs ?? []),
       ];
       const short = -headway(fighterShapes(scene, side, solved), theirShapes, scene[side].dir, at);

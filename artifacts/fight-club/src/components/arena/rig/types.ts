@@ -47,6 +47,13 @@ export type Contact = {
    * the other's `limb` and `clash`, and nothing else.
    */
   clash?: string[];
+  /** Regions of the other this strike may not take hold of, even where a region in `onto` includes them. */
+  spare?: string[];
+  /**
+   * Another limb that takes part while the strike holds, with its own anchor and its own targets: a lion's head
+   * pressed to the body it clings to, say. It excuses nothing else, and nothing of the strike's own.
+   */
+  also?: { at: string; limb: string[]; onto: string[]; /** How far from `at` it may lie on the other, in art units. */ reach: number }[];
 };
 export type Attack = "charge" | "bite" | "grapple" | "finish";
 export type MarkKind = "scratch" | "scuff";

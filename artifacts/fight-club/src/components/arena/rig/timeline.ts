@@ -11,7 +11,7 @@ import { burstPoints, dashLines, dustPuffs, DUST_LIFE, rng, shakeAt, type Line, 
 import { chooseGrips, GRIP_GIVE, gripTargets, offFloor, hanging, limbAngles, solveHold, type GripPoint, type Hold } from "./grip";
 import { apply, bounds, samplePose } from "./pose";
 import { RIGS } from "./rigs/registry";
-import { behindWall, signedDistance, anchorPoint, fighterMatrices, fighterPolygons, fighterShapes, receiving, seat, strikeZones, toStage, type Fighter, type Scene } from "./scene";
+import { behindWall, signedDistance, anchorPoint, fighterMatrices, fighterPolygons, alsoZones, fighterShapes, receiving, seat, strikeZones, toStage, type Fighter, type Scene } from "./scene";
 import type { AimWeights, Attack, Clip, Lean, Move, Pose, Role, SegmentSpec, Side, Vec } from "./types";
 
 export type { SegmentSpec };
@@ -157,7 +157,8 @@ function gripWeight(wall: number): number {
 /** The stances an animal can be caught in: as it braces, head wrenched up, or head forced down. */
 const CAUGHT: Lean[] = [
   {}, { j: { neck: -18, head: -16 } }, { j: { neck: 16, head: 14 } },
-  { rot: -14, j: { neck: -24, head: -20 }, lifted: ["nf", "ff"] }, { j: { neck: 30, head: 26 } },
+  // Reared as far as the tallest animal can be without leaving the top of the stage (-14 took the elephant 13 px past it, -12 still 1).
+  { rot: -10, j: { neck: -24, head: -20 }, lifted: ["nf", "ff"] }, { j: { neck: 30, head: 26 } },
 ];
 
 /**
@@ -313,7 +314,11 @@ const MISS_BY = 8.5, MISS_MS = 112;
 /** How far short of each other, in pixels, two fighting points may meet. */
 const APART = [0, 4, 7];
 /** How many pairings of stances a mutual grip may try: on the first look, and on each closer one. */
-const QUICK_TRIES = 64, CLOSE_TRIES = 32;
+const QUICK_TRIES = 96, CLOSE_TRIES = 48;
+
+/** How far, in pixels, a fighter reaches above the top of the stage. */
+const rise = (scene: Scene, side: Side, f: Fighter): number =>
+  Math.max(0, -Math.min(...fighterPolygons(scene, side, f).flat().map((p) => p[1])));
 
 /** How often to look at a rolling hold while it is turned over, in ms. */
 const ROLL_LOOK_MS = 60;
@@ -330,7 +335,7 @@ function sweeps(scene: Scene, side: Side, mine: Track, theirs: Track): ((points:
   }
   const pair = RIGS[scene[side].species].contacts.grapple;
   const radius = contactRadius(scene[side].scale) * 0.9;
-  const limb = new Set(pair.limb), onto = receiving(scene, other(side), pair.onto);
+  const limb = new Set(pair.limb), onto = receiving(scene, other(side), pair.onto, pair.spare);
   return (points) => {
     const grip = { on: theirs, points, give: ROLL_GIVE };
     let worst = 0;
@@ -339,7 +344,10 @@ function sweeps(scene: Scene, side: Side, mine: Track, theirs: Track): ((points:
       const at = solveAt(scene, side, own, grip, wall, mine);
       const turned = { ...own, dx: at.dx, dy: at.dy, bend: at.hold.to };
       const held = fighterAt(scene, other(side), theirs, wall, false);
-      const zones: Zone[] = pair.strike.map((name) => ({ at: anchorPoint(scene, side, turned, name), r: radius * REACH, by: side, limb, onto }));
+      const zones: Zone[] = [
+        ...pair.strike.map((name) => ({ at: anchorPoint(scene, side, turned, name), r: radius * REACH, by: side, limb, onto })),
+        ...alsoZones(scene, side, turned, pair),
+      ];
       const a = fighterShapes(scene, side, turned), b = fighterShapes(scene, other(side), held);
       worst = Math.max(worst, -headway(a, b, scene[side].dir, zones), meetingOf(a, b, zones) ? 1 : 0);
     }
@@ -367,9 +375,12 @@ function* takeHold(scene: Scene, side: Side, mine: Track, theirs: Track): Work<T
       theirs.lean.use = caught;
       const holder = clipFighter(scene, side, mine, CONTACT_MS), held = fighterAt(scene, other(side), theirs, CONTACT_MS, false);
       const found = yield* chooseGrips(scene, side, holder, held, { thorough, sweep: sweeps(scene, side, mine, theirs) });
-      const cost = found.cost + (lean.lift ?? 0) * 0.2;
-      if (!best || found.clean || cost < best.cost) best = { lean, caught, points: found.points, cost };
-      if (found.clean) break search;
+      // A stance that rears either animal out of the top of the stage is no stance to take.
+      const out = Math.max(rise(scene, side, holder), rise(scene, other(side), held));
+      const cost = found.cost + (lean.lift ?? 0) * 0.2 + (out > 0 ? 60 + out * 12 : 0);
+      const clean = found.clean && out <= 0;
+      if (!best || clean || cost < best.cost) best = { lean, caught, points: found.points, cost };
+      if (clean) break search;
     }
   }
   mine.lean.use = best!.lean;
