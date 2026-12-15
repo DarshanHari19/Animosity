@@ -58,16 +58,21 @@ export const cellFor = (holder: Body, held: Body): Cell => CELLS[`${holder}>${he
  * the two. `depth` is only the paint order of the body types where they overlap, so faces stay clear: the higher
  * is painted over the lower, and two of one body type are painted blue over red. It says nothing about who leads.
  */
-export const LOCKS: Record<Body, { stance: Lean; depth: number; vs?: Partial<Record<Body, Lean>> }> = {
+export const LOCKS: Record<Body, { stance: Lean; depth: number; vs?: Partial<Record<Body, Lean>>; /** Where it likes the meeting held lower than the midpoint of its anchors, in rig units, against a body type. */ low?: Partial<Record<Body, number>> }> = {
   quad: { stance: { rot: -45, j: { neck: -50, head: 0 }, lifted: ["nf", "ff"] }, depth: 3 },
   long: { stance: { j: { neck: -12, head: -14 } }, depth: 2 },
   heavy: { stance: {}, depth: 1 },
   swimmer: { stance: {}, depth: 0 },
   upright: {
     stance: { rot: -34, j: { neck: -25, head: 20 }, lifted: ["nf", "ff"] }, depth: 4,
-    vs: { quad: { rot: -10, j: { neck: -10, head: 0 }, lifted: ["nf", "ff"] } },
+    // Against its own kind it stands at the pitch that clears the caption, arms out and fists held low, below the chin.
+    vs: { quad: { rot: -10, j: { neck: -10, head: 0 }, lifted: ["nf", "ff"] }, upright: { rot: -32, j: { neck: -20, head: 20 }, lifted: ["nf", "ff"] } },
+    low: { upright: 45 },
   },
 };
+
+/** How far below the midpoint of the anchors a `body` likes the meeting with a `partner`, in rig units. */
+export const lockLow = (body: Body, partner: Body): number => LOCKS[body].low?.[partner] ?? 0;
 
 /** How a `body` stands in a lock-up with a `partner`. */
 export const lockStance = (body: Body, partner: Body): Lean => LOCKS[body].vs?.[partner] ?? LOCKS[body].stance;

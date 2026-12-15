@@ -9,7 +9,7 @@ import { getClip } from "./clips";
 import { CLEARANCE, contactRadius, headway, meetingOf, type Box, type Zone } from "./ink";
 import { burstPoints, dashLines, dustPuffs, DUST_LIFE, rng, shakeAt, type Line, type Offset, type Puff } from "./effects";
 import { gripTargets, limbAngles, solveHold, type GripPoint, type Hold } from "./grip";
-import { cellFor, LOCKS, lockStance } from "./holds";
+import { cellFor, LOCKS, lockLow, lockStance } from "./holds";
 import { apply, bounds, samplePose } from "./pose";
 import { RIGS } from "./rigs/registry";
 import { behindWall, KEEP_GAP, LUNGE_ROOM, signedDistance, anchorPoint, fighterMatrices, fighterPolygons, fighterShapes, seat, strikeZones, toStage, type Fighter, type Scene } from "./scene";
@@ -332,7 +332,8 @@ function lockUp(scene: Scene, tracks: Record<Side, Track>): Side | undefined {
   const lean = (first.red.travel - first.blue.travel) / 2;
   // A limb that can't reach as high or low as the other sets the height they meet at.
   const stiff = first.red.miss > first.blue.miss ? first.red : first.blue;
-  const meet: Vec = [middle[0] - lean * scene.red.dir, stiff.miss > 1 ? stiff.y : middle[1]];
+  const low = Math.max(...sides.map((side) => lockLow(RIGS[scene[side].species].body, RIGS[scene[other(side)].species].body) * scene[side].scale));
+  const meet: Vec = [middle[0] - lean * scene.red.dir, (stiff.miss > 1 ? stiff.y : middle[1]) + low];
   const closed = close(meet);
   for (const side of sides) {
     const mine = tracks[side], { advance } = own[side].pose.root;

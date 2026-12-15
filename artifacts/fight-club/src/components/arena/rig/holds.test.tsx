@@ -1,6 +1,6 @@
 // The authored holds: one cell for each pair of body types, never one for a single pair of animals.
 import { describe, expect, it } from "vitest";
-import { CELLS } from "./holds";
+import { CELLS, LOCKS } from "./holds";
 import { RIGS, SPECIES } from "./rigs";
 import type { Body } from "./types";
 
@@ -22,6 +22,13 @@ describe("the authored holds", () => {
       const [holder, held] = key.split(">") as [Body, Body];
       for (const rig of rigsOf(holder)) expect(cell.on.length, `${key}: ${rig.species}`).toBe(rig.contacts.grapple.strike.length);
       for (const rig of rigsOf(held)) for (const name of cell.on) expect(rig.anchors[name], `${key}: ${rig.species} ${name}`).toBeDefined();
+    }
+  });
+
+  it("authors a lock-up stance for every body type, and only against body types", () => {
+    expect(Object.keys(LOCKS).sort()).toEqual([...BODIES].sort());
+    for (const [body, lock] of Object.entries(LOCKS)) {
+      for (const key of [...Object.keys(lock.vs ?? {}), ...Object.keys(lock.low ?? {})]) expect(BODIES, `${body} against ${key}`).toContain(key);
     }
   });
 });
