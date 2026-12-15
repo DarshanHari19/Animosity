@@ -118,8 +118,8 @@ const FELINE: Record<ActionName, Clip> = {
   flee: clip("flee", 1700, 140, "plant", 1700, [
     { t: 0 },
     { t: 140, root: { shift: -4, sy: 0.93 }, j: { neck: 12, head: 10, tail1: -20 } },
-    { t: 240, ease: "linear", root: { shift: -8, sx: 0.08 }, j: { neck: 12, head: 10, tail1: -22 } },
-    { t: 340, ease: "linear", root: { shift: -14, sx: -1 }, j: { neck: 16, head: 12, tail1: -24 } },
+    { t: 250, ease: "linear", root: { shift: -8, sx: 0.08 }, j: { neck: 12, head: 10, tail1: -22 } },
+    { t: 390, ease: "linear", root: { shift: -14, sx: -1 }, j: { neck: 16, head: 12, tail1: -24 } },
     { t: 620, root: { shift: -28, sx: -1, lift: 4 }, j: { ...legs([-30, 50, 20], [14], [20], [-16]), neck: 18, head: 14, tail1: -28 } },
     { t: 900, root: { shift: -38, sx: -1 }, j: { ...legs([-14, 44, 24], [-18, 20], [-20], [18]), neck: 20, head: 16, tail1: -26 } },
     { t: 1180, root: { shift: -52, sx: -1, lift: 4 }, j: { ...legs([-30, 50, 20], [16], [18], [-14]), neck: 16, head: 12, tail1: -28 } },
@@ -160,8 +160,8 @@ const REPTILE: Record<ActionName, Clip> = {
     { t: 540, root: { advance: 0.86, lift: 5, rot: -3 }, j: { ...legs([-44, 14], [30, -8], [-30], [22]), neck: -6, head: -9, jaw: 48 } },
     { t: 640, ease: "snap", root: { advance: 1 }, j: { ...legs([-30, 8], [26], [-18]), neck: 4, head: 4, jaw: 2, tail1: -4 } },
     { t: 760, root: { advance: 1, rot: -3 }, j: { ...legs([-26, 8], [22]), head: -10, jaw: 2, tail1: -10, tail2: -16, tail3: -18 } },
-    { t: 890, root: { advance: 1, rot: 3 }, j: { ...legs([-28, 8], [24]), head: 11, jaw: 3, tail1: 10, tail2: 16, tail3: 18 } },
-    { t: 1010, root: { advance: 0.98 }, j: { head: -5, jaw: 2, tail2: -8 } },
+    { t: 890, root: { advance: 0.94, rot: 3 }, j: { ...legs([-28, 8], [24]), head: 11, jaw: 3, tail1: 10, tail2: 16, tail3: 18 } },
+    { t: 1010, root: { advance: 0.68 }, j: { head: -5, jaw: 2, tail2: -8 } },
     { t: 1300 },
   ], [up("leap", ALL, 230, 730), up("rear", ["nf"], 0, 1300)]),
   dodge: clip("dodge", 1100, 700, "land", 870, [
@@ -480,9 +480,9 @@ const PRIMATE: Record<ActionName, Clip> = {
     { t: 0 },
     { t: 280, root: { advance: -0.04, sx: 1.04, sy: 0.9, rot: 4 }, j: { ...legs([34, -16], [22, -30, 14], [-10, 10], [20, -26, 12]), neck: 12, head: -6, jaw: 12 } },
     { t: 520, ease: "out", root: { advance: 0.6, lift: 12, rot: -16, sx: 1.06, sy: 0.96 }, j: { ...legs([-70, -20], [30, -10], [-30, 8], [20, -6]), neck: -4, head: -8, jaw: 30 } },
-    { t: 720, ease: "in", root: { advance: 1, lift: 4, rot: -4 }, j: { ...legs([-84, -26, -8], [20, 6], [-24, 6], [14, 6]), neck: 8, head: 6, jaw: 36 } },
+    { t: 720, ease: "in", root: { advance: 1, lift: 4, rot: -4 }, j: { ...legs([-84, -26, -8], [20, 6], [-24, 6], [14, 6]), neck: 34, head: 26, jaw: 16 } },
     { t: 900, ease: "out", root: { advance: 0.98, rot: 0 }, j: { ...legs([-40, -10], [-6, 12], [-10, 6]), neck: 10, head: 2, jaw: 10 } },
-    { t: 1100, root: { advance: 0.45, lift: 3 }, j: { ...legs([10, 8], [-14, 14], [-10, 8], [10]) } },
+    { t: 1100, ease: "linear", root: { advance: 0.45, lift: 3 }, j: { ...legs([10, 8], [-14, 14], [-10, 8], [10]) } },
     { t: 1300 },
   ], [up("leap", FRONT, 190, 990), up("leap", HIND, 380, 620)]),
   bite: clip("bite", 1200, 620, "hit", 850, [
@@ -515,13 +515,13 @@ const PRIMATE: Record<ActionName, Clip> = {
   // Both fists high over its head, then brought down together.
   finish: clip("finish", 1800, 800, "hit", 1050, [
     { t: 0 },
-    { t: 400, root: { advance: 0.15, rot: -44 }, j: { ...legs([-150, -20, 10], [34, -20], [-156, -16, 10], [30, -18]), neck: -14, head: -16, jaw: 40 } },
-    { t: 620, ease: "out", root: { advance: 0.7, lift: 12, rot: -40 }, j: { ...legs([-168, -14], [30, -8], [-170, -12], [26, -8]), neck: -16, head: -14, jaw: 44 } },
-    { t: 800, ease: "in", root: { advance: 1, lift: 2, rot: -24 }, j: { ...legs([-68, -16], [24, 6], [-74, -14], [22, 6]), neck: 12, head: 10, jaw: 24 } },
+    { t: 400, root: { advance: 0.15, rot: -44 }, j: { ...legs([-140, -20, 10], [34, -20], [-146, -16, 10], [30, -18]), neck: -14, head: -16, jaw: 40 } },
+    { t: 620, ease: "out", root: { advance: 0.7, lift: 12, rot: -40 }, j: { ...legs([-156, -14], [30, -8], [-158, -12], [26, -8]), neck: -16, head: -14, jaw: 44 } },
+    { t: 800, ease: "in", root: { advance: 1, lift: 2, rot: -24 }, j: { ...legs([-88, -16], [24, 6], [-94, -14], [22, 6]), neck: -10, head: -8, jaw: 24 } },
     { t: 1050, root: { advance: 1, rot: -18 }, j: { ...legs([-44, -8], [16], [-50, -8], [14]), neck: 10, head: 8, jaw: 8 } },
     { t: 1400, root: { advance: 0.62, lift: 3, rot: -8 }, j: { ...legs([-14, 8], [-12, 14], [-16], [-10, 12]), neck: 4 } },
     { t: 1800, root: { advance: 0.45 }, j: { ...legs([-10], [8], [-8]), neck: -10, head: -8, jaw: 30 } },
-  ], [up("rear", FRONT, 0, 1250), up("leap", HIND, 480, 1100)]),
+  ], [up("rear", FRONT, 0, 1400), up("leap", HIND, 480, 1100)]),
   // Knocked back on its heels and over onto its back, arms and legs in the air.
   knockdown: clip("knockdown", 1400, 720, "ground", 1400, [
     { t: 0 },
@@ -562,8 +562,8 @@ const PRIMATE: Record<ActionName, Clip> = {
   flee: clip("flee", 1700, 140, "plant", 1700, [
     { t: 0 },
     { t: 140, root: { shift: -4, sy: 0.94 }, j: { neck: 12, head: 10 } },
-    { t: 240, ease: "linear", root: { shift: -8, sx: 0.08 }, j: { neck: 12, head: 10 } },
-    { t: 340, ease: "linear", root: { shift: -14, sx: -1 }, j: { neck: 16, head: 12 } },
+    { t: 300, ease: "linear", root: { shift: -8, sx: 0.08 }, j: { neck: 12, head: 10 } },
+    { t: 460, ease: "linear", root: { shift: -14, sx: -1 }, j: { neck: 16, head: 12 } },
     { t: 620, root: { shift: -28, sx: -1, lift: 3 }, j: { ...legs([-24, 12], [14, -10], [14], [-14, 10]), neck: 16, head: 12 } },
     { t: 900, root: { shift: -38, sx: -1 }, j: { ...legs([14], [-14, 10], [-24, 12], [14, -10]), neck: 18, head: 14 } },
     { t: 1180, root: { shift: -52, sx: -1, lift: 3 }, j: { ...legs([-24, 12], [14, -10], [14], [-14, 10]), neck: 16, head: 12 } },
@@ -597,13 +597,15 @@ const QUICK: Record<Family, Partial<Record<ActionName, Quick[]>>> = {
   reptile: {
     charge: [quick("strike", 230, 760)],
     bite: [quick("strike", 360, 700)],
-    finish: [quick("strike", 270, 820)],
+    finish: [quick("strike", 270, 880)],
+    dodge: [quick("leap", 130, 240, HEAD)],
     flee: [quick("turn", 85, 380)],
     hit: [quick("impact", 1, 40, HEAD)],
+    knockdown: [quick("impact", 1, 300, HEAD)],
   },
   swimmer: {
     charge: [quick("strike", 225, 745)],
-    bite: [quick("strike", 350, 490)],
+    bite: [quick("strike", 350, 700)],
     finish: [quick("strike", 260, 810)],
     dodge: [quick("leap", 130, 740, HEAD)],
     flee: [quick("turn", 85, 380)],
