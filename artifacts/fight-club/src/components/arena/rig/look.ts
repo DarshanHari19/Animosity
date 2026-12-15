@@ -102,3 +102,55 @@ export function outOfFrame(scene: Scene, polys: readonly Vec[][]): number {
   }
   return worst;
 }
+
+/** The mean of every corner of the polygons: a centre good enough to say which side of something a part is on. */
+function centreOf(polys: readonly Vec[][]): Vec {
+  const all = polys.flat();
+  return [all.reduce((s, p) => s + p[0], 0) / all.length, all.reduce((s, p) => s + p[1], 0) / all.length];
+}
+
+/** How far the holder's body parts are from where a hold puts them, in px (positive is a fault), and degrees for the tilt. */
+export type Placed = { past: number; away: number; mount: number; tilt: number };
+
+/** Every foot of `side`, in stage pixels. */
+function feetOf(scene: Scene, side: Side, f: Fighter): Vec[] {
+  const m = fighterMatrices(scene, side, f), p = scene[side], rig = RIGS[p.species];
+  return [...rig.feet.front, ...rig.feet.hind].map((a) => toStage(p, apply(m[a.joint]!, a.at), f.dx, f.dy));
+}
+
+/** Degrees off level of the line from anchor `a` to anchor `b`. */
+function offLevel(scene: Scene, side: Side, f: Fighter, a: string, b: string): number {
+  const [ax, ay] = anchorPoint(scene, side, f, a), [bx, by] = anchorPoint(scene, side, f, b);
+  return Math.abs((Math.atan2(by - ay, Math.abs(bx - ax)) * 180) / Math.PI);
+}
+
+/**
+ * Where the holder is against what it holds. Not mounted: its eye stays on its own side of the held's shoulder
+ * (`past`), and it faces the held's body (`away`). Mounted, on the back of the held: its feet rest on the held and
+ * inside its length, and its eye is above the held's back, not over the side (`mount`). A held swimmer is
+ * kept within `LEVEL` degrees of level (`tilt`, 0 for anything else).
+ */
+export const LEVEL = 35, RESTING = 8;
+export function placed(scene: Scene, holder: Side, f: Fighter, fh: Fighter, mounted: boolean): Placed {
+  const them = other(holder), dir = scene[holder].dir;
+  const eye = centreOf(eyePolygons(scene, holder, f));
+  const body = fighterPolygons(scene, them, fh);
+  const shoulder = anchorPoint(scene, them, fh, "shoulder");
+  const face = anchorPoint(scene, holder, f, "face"), neck = anchorPoint(scene, holder, f, "neck");
+  const result: Placed = { past: 0, away: 0, mount: 0, tilt: 0 };
+  if (!mounted) {
+    result.past = (eye[0] - shoulder[0]) * dir;
+    result.away = (face[0] - neck[0]) * dir <= 0 ? 50 : (eye[0] - centreOf(body)[0]) * dir;
+  } else {
+    const xs = body.flat().map((p) => p[0]);
+    const feet = feetOf(scene, holder, f);
+    const resting = Math.min(...feet.map((p) => Math.abs(signedDistance(p, body)))) - RESTING;
+    const over = Math.max(0, ...feet.map((p) => Math.min(Math.min(...xs) - p[0], p[0] - Math.max(...xs))));
+    const top = Math.min(...body.flat().filter((p) => Math.abs(p[0] - eye[0]) < 30).map((p) => p[1]), Infinity);
+    result.mount = Math.max(resting, over, eye[1] - top > 0 ? eye[1] - top : 0);
+  }
+  if (RIGS[scene[them].species].body === "swimmer") {
+    result.tilt = Math.max(offLevel(scene, them, fh, "neck", "face"), offLevel(scene, them, fh, "flank", "shoulder")) - LEVEL;
+  }
+  return result;
+}

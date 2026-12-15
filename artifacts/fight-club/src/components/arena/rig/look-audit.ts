@@ -3,8 +3,9 @@
  * showing and on what it holds, and both animals on the stage clear of the caption.
  */
 import { mass } from "./contact-bouts";
-import { facesCovered, FACE_VISIBLE, gripCovered, gripGaps, GRIP_REACH, GRIP_VISIBLE, outOfFrame } from "./look";
-import { SPECIES } from "./rigs";
+import { cellFor, fitOf } from "./holds";
+import { facesCovered, FACE_VISIBLE, gripCovered, gripGaps, GRIP_REACH, GRIP_VISIBLE, outOfFrame, placed } from "./look";
+import { RIGS, SPECIES } from "./rigs";
 import { fighterPolygons, layoutScene, type Scene } from "./scene";
 import { buildTimeline, frameAt, leader } from "./timeline";
 import type { Side, Species, Terrain } from "./types";
@@ -16,13 +17,13 @@ export const ALL: readonly (readonly [Species, Species])[] = SPECIES.flatMap((a)
 /** The moments of a hold that are looked at, in beat time: just held, mid-hold, about to let go. */
 export const HOLD_AT = [900, 1500, 2100] as const;
 
-export type Worst = { face: number; eye: number; grip: number; gap: number; frame: number };
+export type Worst = { face: number; eye: number; grip: number; gap: number; frame: number; past: number; away: number; mount: number; tilt: number };
 
 /** The worst each rule is broken by in a hold of `holder` on the other at `wall`; 0 or less is a pass. */
 export function lookAt(scene: Scene, holder: Side, wall: number, tl: ReturnType<typeof buildTimeline>): Worst {
   const f = frameAt(tl, wall);
   const sides: readonly Side[] = ["red", "blue"];
-  const worst: Worst = { face: -1, eye: -1, grip: -1, gap: -Infinity, frame: 0 };
+  const worst: Worst = { face: -1, eye: -1, grip: -1, gap: -Infinity, frame: 0, past: -Infinity, away: -Infinity, mount: -Infinity, tilt: -Infinity };
   // Only the one in front can cover the other; with no front, blue is painted over red.
   const front: Side = f.front ?? "blue";
   for (const side of sides) {
@@ -36,6 +37,10 @@ export function lookAt(scene: Scene, holder: Side, wall: number, tl: ReturnType<
       worst.gap = Math.max(worst.gap, ...gripGaps(scene, side, f.fighters[side], f.fighters[other]).map((g) => g - GRIP_REACH));
     }
   }
+  const them: Side = holder === "red" ? "blue" : "red";
+  const cell = cellFor(RIGS[scene[holder].species].body, RIGS[scene[them].species].body, fitOf(scene[holder].scale, scene[them].scale));
+  const at = placed(scene, holder, f.fighters[holder], f.fighters[them], !!cell.mount);
+  Object.assign(worst, { past: at.past, away: at.away, mount: at.mount, tilt: at.tilt });
   worst.frame = outOfFrame(scene, sides.flatMap((side) => fighterPolygons(scene, side, f.fighters[side])));
   return worst;
 }
@@ -55,6 +60,10 @@ export function holdFaults(sizes: readonly (keyof typeof SIZES)[], terrains: rea
         if (w.eye > 0) out.push(`${where}: an eye covered ${Math.round(w.eye * 100)}%`);
         if (w.grip > 0) out.push(`${where}: a grip ${Math.round((w.grip + 0.4) * 100)}% hidden`);
         if (w.gap > 0) out.push(`${where}: a grip ${w.gap.toFixed(1)}px past its reach`);
+        if (w.past > 0) out.push(`${where}: the holder's eye ${w.past.toFixed(0)}px past the held's shoulder`);
+        if (w.away > 0) out.push(`${where}: the holder faces away from the held's body`);
+        if (w.mount > 0) out.push(`${where}: a mount ${w.mount.toFixed(0)}px off the held's back`);
+        if (w.tilt > 0) out.push(`${where}: a held swimmer ${w.tilt.toFixed(0)} degrees past level`);
         if (w.frame > 0) out.push(`${where}: ${w.frame.toFixed(0)}px outside the stage or under the caption`);
       }
     }

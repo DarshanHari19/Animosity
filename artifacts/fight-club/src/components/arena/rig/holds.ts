@@ -17,6 +17,8 @@ export type Cell = {
   on: string[];
   /** Who is painted over the other. */
   front: "holder" | "held";
+  /** The holder rides on the held's back, instead of standing at its front. */
+  mount?: true;
 };
 
 export type CellKey = `${Body}>${Body}`;

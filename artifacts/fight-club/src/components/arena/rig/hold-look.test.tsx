@@ -11,5 +11,8 @@ describe("a hold, as painted", () => {
   };
   it("keeps every eye in view and at least 80% of every face", () => expect(first(["of a face", "an eye"])).toEqual([0]));
   it("shows every grip at least 60% and holds it within 6 px of what it grips", () => expect(first(["a grip"])).toEqual([0]));
+  it("keeps the holder's eye on its own side of the held's shoulder, facing the held's body, unless it is mounted on the back", () => expect(first(["the holder's eye", "faces away"])).toEqual([0]));
+  it("keeps a mount on the held's back: feet resting on it, inside its length, eye above it", () => expect(first(["a mount"])).toEqual([0]));
+  it("keeps a held swimmer within 35 degrees of level", () => expect(first(["past level"])).toEqual([0]));
   it("keeps both animals on the stage and clear of the caption", () => expect(first(["outside the stage"])).toEqual([0]));
 }, 600_000);
