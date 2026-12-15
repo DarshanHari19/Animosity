@@ -9,7 +9,7 @@ import { hanging } from "./grip";
 import { meetingOf, REACH, type Zone } from "./ink";
 import { apply } from "./pose";
 import { RIGS, SPECIES } from "./rigs";
-import { anchorPoint, fighterMatrices, fighterPolygons, fighterShapes, layoutScene, signedDistance, toStage, type Fighter, type Scene } from "./scene";
+import { anchorPoint, fighterMatrices, fighterPolygons, fighterShapes, layoutScene, signedDistance, SOLE_INK, toStage, type Fighter, type Scene } from "./scene";
 import { buildBout } from "./bout";
 import { BEAT_MS, PHASE_MS } from "./clock";
 import { labFight } from "./lab-bout";
@@ -111,7 +111,8 @@ function soles(scene: Scene, side: Side, fighter: Fighter): [Foot, number][] {
       });
     }
   }
-  return [...low].map(([foot, y]) => [foot, y - scene.groundY]);
+  // The ink, outline included, against the floor line: positive is sunk into it.
+  return [...low].map(([foot, y]) => [foot, y + SOLE_INK - scene.groundY]);
 }
 
 /** The places the two may meet just now: the declared striking limb against the declared receiving regions. */

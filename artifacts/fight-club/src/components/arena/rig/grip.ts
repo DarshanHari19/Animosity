@@ -5,7 +5,7 @@
 import { contactRadius, headway, REACH, type Zone } from "./ink";
 import { apply, invert, jointMatrices, multiply, type Matrices } from "./pose";
 import { RIGS } from "./rigs/registry";
-import { anchorPoint, buried, fighterMatrices, fighterPolygons, fighterShapes, receiving, signedDistance, toStage, type Fighter, type Scene } from "./scene";
+import { anchorPoint, buried, fighterMatrices, fighterPolygons, fighterShapes, receiving, signedDistance, SOLE_INK, toStage, type Fighter, type Scene } from "./scene";
 import type { Rig, Side, Vec } from "./types";
 
 /** A point on the held animal, riding one of its joints. */
@@ -190,7 +190,7 @@ export function offFloor(scene: Scene, side: Side, fighter: Fighter): number {
       for (const at of shape.pts) low = Math.max(low, toStage(p, apply(m[part.joint]!, at), fighter.dx, fighter.dy)[1]);
     }
   }
-  return low === -Infinity ? 0 : Math.abs(low - (scene.groundY - Math.max(0, fighter.pose.root.lift) * p.scale));
+  return low === -Infinity ? 0 : Math.abs(low - (scene.groundY - SOLE_INK - Math.max(0, fighter.pose.root.lift) * p.scale));
 }
 
 /** `clean`: every point in reach, nothing painted over and the feet down, so there is no need to look on. */

@@ -18,7 +18,7 @@ const mass = (name: Species) => (traits as unknown as { name: string; mass_kg: n
 const scene = (size: (typeof SIZES)[number], red: Species, blue: Species, terrain: Terrain) =>
   layoutScene(size, { species: red, mass: mass(red) }, { species: blue, mass: mass(blue) }, terrain);
 
-/** How far the lowest foot is below the ground the pose stands it on; negative is above it. */
+/** How far the lowest foot's ink, outline included, is below the ground the pose stands it on; negative is above it. */
 function footError(s: Scene, side: Side, fighter: Fighter): number {
   const p = s[side];
   const m = fighterMatrices(s, side, fighter);
@@ -32,7 +32,7 @@ function footError(s: Scene, side: Side, fighter: Fighter): number {
       });
     }
   }
-  return low - (s.groundY - Math.max(0, fighter.pose.root.lift) * p.scale);
+  return low + OUTLINE / 2 - (s.groundY - Math.max(0, fighter.pose.root.lift) * p.scale);
 }
 
 describe("an elephant grappling a lion on land", () => {
@@ -93,9 +93,10 @@ describe("each planted foot of an elephant grappling a lion", () => {
       const s = scene(size, "African bush elephant", "Lion", "sand");
       const tl = buildTimeline(s, [{ action: "grapple", actor: "red" }], 4);
       for (const [leg, y] of Object.entries(soles(s, "red", frameAt(tl, 1076).fighters.red))) {
-        // What the eye sees floating: the sole with its outline, which reaches OUTLINE/2 past the geometry.
-        const geometry = s.groundY - y, inked = geometry - OUTLINE / 2;
-        if (Math.abs(geometry) > 2) off.push(`${size.width} ${leg}: ${inked.toFixed(2)}px of daylight under the ink, ${geometry.toFixed(2)}px under the sole`);
+        // What the eye sees: the sole with its outline, which reaches OUTLINE/2 past the geometry. A planted
+        // foot's ink rests on the floor line, not below it and not above it.
+        const inked = y + OUTLINE / 2 - s.groundY;
+        if (Math.abs(inked) > 0.5) off.push(`${size.width} ${leg}: ink ${inked.toFixed(2)}px below the floor line (${(y - s.groundY).toFixed(2)}px for the sole)`);
       }
     }
     expect(off).toEqual([]);

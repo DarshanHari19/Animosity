@@ -3,6 +3,7 @@ import { cubeRootScale } from "@/lib/arena";
 import { contactRadius, headway, REACH, shapes, type Shapes, type Zone } from "./ink";
 import { ACTIONS, getClip } from "./clips";
 import { apply, bounds, extremes, GROUND, jointMatrices, neutralPose, owners, posedPolygons, rigExtent, samplePose, type Afloat, type Matrices } from "./pose";
+import { OUTLINE } from "./rig-art";
 import { RIGS } from "./rigs/registry";
 import type { AimWeights, Attack, Contact, Pose, Rig, Side, Species, Terrain, Vec } from "./types";
 
@@ -33,6 +34,11 @@ const MAX_WIDTH = 0.58;
 const MAX_PAIR_WIDTH = 0.72;
 const MAX_HEIGHT = 0.6;
 export const GROUND_LINE = 0.83;
+/**
+ * The outline reaches half its width past the geometry, so a sole stands this far above the floor line for its
+ * ink to rest on it: planting is judged on what is painted, not on the polygon.
+ */
+export const SOLE_INK = OUTLINE / 2;
 /** The surface of the open ocean, and the most the shallows may cover, as shares of the stage height. */
 const OCEAN_LINE = 0.56;
 const SHALLOW_MAX = 0.2;
@@ -90,7 +96,7 @@ export function layoutScene(
     const minX = bounds(posedPolygons(RIGS[species], neutralPose()).flat()).minX;
     return {
       species, scale, dir, extent: extents[i]!,
-      ox: size.width * MARGIN - scale * minX, oy: groundY - scale * GROUND, stageWidth: size.width,
+      ox: size.width * MARGIN - scale * minX, oy: groundY - SOLE_INK - scale * GROUND, stageWidth: size.width,
     };
   };
   const placed = { red: place(red.species, 0, 1), blue: place(blue.species, 1, -1) };

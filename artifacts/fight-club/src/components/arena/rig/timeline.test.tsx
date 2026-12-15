@@ -3,7 +3,7 @@ import { BEAT_MS, HOLD_MS, PHASE_MS, totalMs } from "./clock";
 import { getClip } from "./clips";
 import { GROUND, samplePose, shapePoints } from "./pose";
 import { RIGS, SPECIES } from "./rigs";
-import { anchorPoint, fighterMatrices, fighterPolygons, layoutScene, toStage } from "./scene";
+import { anchorPoint, fighterMatrices, fighterPolygons, layoutScene, SOLE_INK, toStage } from "./scene";
 import { buildTimeline, clipTime, CONTACT_MS, FULL_BOUT, frameAt, heldFrame, soloSegments } from "./timeline";
 import type { Side, Species } from "./types";
 
@@ -159,7 +159,7 @@ describe("full bout", () => {
       const down = end.fighters[other(actor)];
       expect(down.pose.eyes).toBe("dazed");
       const pts = fighterPolygons(tl.scene, other(actor), down).flat();
-      expect(Math.max(...pts.map((p) => p[1]))).toBeCloseTo(tl.scene.groundY, 0);
+      expect(Math.max(...pts.map((p) => p[1]))).toBeCloseTo(tl.scene.groundY - SOLE_INK, 0);
       for (const [x] of pts) {
         expect(x, `${a} ${b}`).toBeGreaterThanOrEqual(-6);
         expect(x, `${a} ${b}`).toBeLessThanOrEqual(PHONE.width + 6);

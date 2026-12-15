@@ -9,7 +9,7 @@ import { heightOf, renderedAnchor, renderedPolygons, signedSeparation } from "./
 import { createPlayhead } from "./playhead";
 import { RigStage } from "./rig-stage";
 import { RIGS, SPECIES } from "./rigs";
-import { layoutScene } from "./scene";
+import { layoutScene, SOLE_INK } from "./scene";
 import type { Move, Side, Species, Terrain } from "./types";
 
 vi.mock("./rig.css", () => ({}));
@@ -92,7 +92,7 @@ describe("water", () => {
     const shallow = mount("Lion", "Saltwater crocodile", "shallows");
     const feet = Math.max(...renderedPolygons(shallow.stage, "red").flat().map((p) => p[1]));
     const ground = shallow.size.height * 0.83;
-    expect(feet).toBeCloseTo(ground, 0);
+    expect(feet).toBeCloseTo(ground - SOLE_INK, 0);
     expect(sunk(shallow.stage, "red", shallow.surface())).toBeGreaterThan(0.1);
     expect(sunk(shallow.stage, "red", shallow.surface())).toBeLessThan(0.6);
   });
