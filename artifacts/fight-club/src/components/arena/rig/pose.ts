@@ -104,8 +104,15 @@ export function samplePose(clip: Clip, t: number): Pose {
 /** World (art-space) matrix per joint, including the root lift, turn, squash and ground rest. */
 export type Matrices = Record<string, Matrix>;
 
+/**
+ * The least a body is drawn of its height as it turns over. Scaled through nothing it would vanish for a frame or
+ * two, so it goes over at this and shows its other side from there, as if seen edge-on.
+ */
+const EDGE_ON = 0.4;
+
 function localMatrices(rig: Rig, pose: Pose): Matrices {
-  const { rot, sx, sy } = pose.root;
+  const { rot, sx } = pose.root;
+  const sy = Math.abs(pose.root.sy) < EDGE_ON ? (pose.root.sy < 0 ? -EDGE_ON : EDGE_ON) : pose.root.sy;
   const root = multiply(about([CENTER_X, 92], rot), about([CENTER_X, GROUND], 0, sx, sy));
   const out: Matrices = { root };
   // Joints are listed parent first.

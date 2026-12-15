@@ -5,7 +5,8 @@ import { narrated } from "./acceptance";
 import { buildBout } from "./bout";
 import { meeting } from "./ink";
 import { labFight } from "./lab-bout";
-import { apply, owners } from "./pose";
+import { ACTIONS, getClip } from "./clips";
+import { apply, neutralPose, owners, posedPolygons, samplePose } from "./pose";
 import { OUTLINE } from "./rig-art";
 import { RIGS } from "./rigs";
 import { fighterMatrices, fighterPolygons, layoutScene, signedDistance, toStage, type Fighter, type Scene } from "./scene";
@@ -204,5 +205,59 @@ describe("mirrored pairs, as the lab narrates them, on a phone", () => {
       }
     }
     expect(short).toEqual([]);
+  });
+});
+
+describe("a crocodile or an orca turning over, as the lab narrates it", () => {
+  /** The vertical extent of what the figure paints, in pixels. */
+  const heightOf = (s: Scene, side: Side, f: Fighter) => {
+    const ys = fighterPolygons(s, side, f).flat().map((v) => v[1]);
+    return Math.max(...ys) - Math.min(...ys);
+  };
+  it("never shrinks to less than 35% of its height through a death roll or a fall", () => {
+    const [croc, orca, lion] = ["Saltwater crocodile", "Orca", "Lion"] as const;
+    const pairs = [[croc, lion], [lion, croc], [croc, croc], [orca, orca], [lion, orca], [orca, lion]] as const;
+    const thin: string[] = [];
+    let turned = 0;
+    for (const size of SIZES) for (const bout of narrated("sand", pairs)) {
+      const s = scene(size, bout.red, bout.blue, "sand");
+      const tl = buildTimeline(s, bout.specs, 4);
+      const normal = { red: heightOf(s, "red", frameAt(tl, 0).fighters.red), blue: heightOf(s, "blue", frameAt(tl, 0).fighters.blue) };
+      bout.specs.forEach((spec, beat) => {
+        const falls = spec.action === "finish" || spec.action === "knockdown";
+        for (const side of ["red", "blue"] as const) {
+          const species = side === "red" ? bout.red : bout.blue;
+          if (species === lion) continue;
+          const rolls = spec.action === "grapple" && species === croc && (spec.actor === null || spec.actor === side);
+          const falling = falls && spec.actor !== null && spec.actor !== side;
+          if (!rolls && !falling) continue;
+          turned++;
+          let least = Infinity;
+          for (let wall = 0; wall < BEAT_MS; wall += 5) least = Math.min(least, heightOf(s, side, frameAt(tl, beat * BEAT_MS + wall).fighters[side]));
+          if (least < normal[side] * 0.35) thin.push(`${size.width} wide, ${bout.red} v ${bout.blue} ${bout.mode} #${beat} ${spec.action} ${side}: ${(least / normal[side] * 100).toFixed(0)}% of its height`);
+        }
+      });
+    }
+    expect(turned, "turnovers looked at").toBeGreaterThan(0);
+    expect(thin).toEqual([]);
+  });
+
+  it("keeps every clip of every animal at 35% of its standing height or more, flips included", () => {
+    const low: string[] = [];
+    for (const species of Object.keys(RIGS) as Species[]) {
+      const rig = RIGS[species];
+      const span = (pose: ReturnType<typeof neutralPose>) => {
+        const ys = posedPolygons(rig, pose).flat().map((v) => v[1]);
+        return Math.max(...ys) - Math.min(...ys);
+      };
+      const standing = span(neutralPose());
+      for (const action of ACTIONS) for (const role of ["actor", "target"] as const) {
+        const clip = getClip(species, action, role);
+        let least = Infinity;
+        for (let t = 0; t <= clip.duration; t += 5) least = Math.min(least, span(samplePose(clip, t)));
+        if (least < standing * 0.35) low.push(`${species} ${action} (${role}): ${(least / standing * 100).toFixed(0)}% of its height`);
+      }
+    }
+    expect(low).toEqual([]);
   });
 });
