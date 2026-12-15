@@ -52,6 +52,20 @@ function waterline(species: Species): number {
   return rig.anchors.swim!.at[1] - rig.float.draft;
 }
 const MARGIN = 0.03;
+/** The least share of the stage an approach leaves between the two. */
+export const KEEP_GAP = 0.14;
+/**
+ * Room, in pixels, an approach leaves for a mirrored attack that follows it, on top of the least gap. Both
+ * attack, so each covers half of what is left; with the share of the open space an approach itself spends, this
+ * keeps the 24 px a charge may not fall under, through one approach or two.
+ */
+export const LUNGE_ROOM = 24;
+/**
+ * The share of the open space each of a mirrored pair is seen to cross in one approach: half of it is theirs
+ * to cover, and the walk is 0.45 of the way by the end of the beat (its clip's advance).
+ */
+const APPROACH_NET = 0.5 * 0.45;
+const MIRROR_CLOSE = 14;
 /** Clear air kept above the tallest pose. */
 const HEADROOM = 6;
 
@@ -91,8 +105,15 @@ export function layoutScene(
     ) * geo[i]! / masses[i]!),
   );
 
+  // Two of a kind stand as large as the others do, unless that leaves no room to see them close in and still charge:
+  // then both are drawn smaller, enough that the gap they start with holds what the approach and the attack ask.
+  const pair = reference * (perUnit[0]! + perUnit[1]!);
+  const shown = red.species === blue.species
+    ? reference * Math.min(1, (size.width * (1 - 2 * MARGIN - KEEP_GAP) - LUNGE_ROOM - MIRROR_CLOSE / APPROACH_NET) / pair)
+    : reference;
+
   const place = (species: Species, i: number, dir: 1 | -1): Placement => {
-    const scale = (reference * masses[i]!) / geo[i]!;
+    const scale = (shown * masses[i]!) / geo[i]!;
     const minX = bounds(posedPolygons(RIGS[species], neutralPose()).flat()).minX;
     return {
       species, scale, dir, extent: extents[i]!,

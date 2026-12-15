@@ -182,3 +182,27 @@ describe("a lion and an orca on land, as the lab narrates it", () => {
     expect(deepest, "px of overlap between the orca and the lion's mane and head").toEqual({ mane: 0, head: 0 });
   });
 });
+
+describe("mirrored pairs, as the lab narrates them, on a phone", () => {
+  const names = ["Lion", "Saltwater crocodile", "African bush elephant", "Orca"] as const;
+  it("shows each close the distance by at least 12 px in the approach, and still leaves 24 px for the charge", () => {
+    const size = SIZES[0]!;
+    const short: string[] = [];
+    for (const name of names) for (const environment of ["land", "shallow_water", "deep_water"] as const) {
+      const fight = labFight(name, name, environment, "forced_fight");
+      const bout = buildBout({ beats: fight.beats, outcome: fight.result.outcome, mode: "forced_fight", environment, red: name, blue: name });
+      const [approach, attack] = bout.segments;
+      if (approach?.action !== "approach" || attack?.actor !== null) continue;
+      const s = scene(size, name, name, bout.terrain);
+      const tl = buildTimeline(s, [approach, attack], 4);
+      for (const side of ["red", "blue"] as const) {
+        const closed = frameAt(tl, BEAT_MS - 1).fighters[side].dx - frameAt(tl, 0).fighters[side].dx;
+        let back = Infinity;
+        for (let t = 0; t <= PHASE_MS; t++) back = Math.min(back, frameAt(tl, BEAT_MS + t).fighters[side].dx);
+        const charge = frameAt(tl, BEAT_MS + PHASE_MS).fighters[side].dx - back;
+        if (closed < 12 || (attack.action === "charge" && charge < 24)) short.push(`${name}, ${environment}, ${side}: approach ${closed.toFixed(1)}px, ${attack.action} ${charge.toFixed(1)}px`);
+      }
+    }
+    expect(short).toEqual([]);
+  });
+});

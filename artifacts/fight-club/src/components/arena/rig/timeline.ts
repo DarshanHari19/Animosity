@@ -11,7 +11,7 @@ import { burstPoints, dashLines, dustPuffs, DUST_LIFE, rng, shakeAt, type Line, 
 import { chooseGrips, GRIP_GIVE, gripTargets, offFloor, hanging, limbAngles, solveHold, type GripPoint, type Hold } from "./grip";
 import { apply, bounds, samplePose } from "./pose";
 import { RIGS } from "./rigs/registry";
-import { behindWall, signedDistance, anchorPoint, fighterMatrices, fighterPolygons, alsoZones, fighterShapes, receiving, seat, strikeZones, toStage, type Fighter, type Scene } from "./scene";
+import { behindWall, KEEP_GAP, LUNGE_ROOM, signedDistance, anchorPoint, fighterMatrices, fighterPolygons, alsoZones, fighterShapes, receiving, seat, strikeZones, toStage, type Fighter, type Scene } from "./scene";
 import type { AimWeights, Attack, Clip, Lean, Move, Pose, Role, SegmentSpec, Side, Vec } from "./types";
 
 export type { SegmentSpec };
@@ -33,14 +33,6 @@ const isAttack = (move: Move): move is Attack => HITS.has(move);
 const GRAPPLE_SHARE = 0.6;
 /** How far a clinch rocks, as a share of the stage, and how quickly. */
 const SWAY = 0.006, SWAY_MS = 130;
-/** The least share of the stage an approach leaves between the two. */
-const KEEP_GAP = 0.14;
-/**
- * Room, in pixels, an approach leaves for a mirrored attack that follows it. Both attack, so each covers half
- * of the solved travel and half of what the approach left: to reach the 24 px a charge may not fall under,
- * the gap needs twice that on top of what a one-sided attack asks for.
- */
-const LUNGE_ROOM = 48;
 
 /** How long before the blow, and after the hit-stop, a strike may be in contact with what it strikes. */
 const STRIKE_IN_MS = 100, STRIKE_OUT_MS = 175;
