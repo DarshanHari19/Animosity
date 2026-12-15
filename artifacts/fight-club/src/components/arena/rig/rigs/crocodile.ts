@@ -186,6 +186,8 @@ export const CROCODILE: Rig = {
     grapple: { strike: ["jaw"], onto: ["face", "neck", "shoulder", "head", "leg", "flank"], aim: { neck: 1 } },
     finish: { strike: ["jaw"], onto: ["face", "neck", "shoulder", "head", "leg", "flank"], aim: { neck: 1 } },
   },
+  guards: [{ j: { neck: -15, head: -15 } }],
+  holds: [{}, { j: { neck: -12, head: -14 } }, { j: { neck: 14, head: 12 } }, { rot: -14 }, { rot: -24, lift: 30 }],
   marks: { scratch: ["mark_shoulder", "mark_flank", "mark_haunch"], scuff: ["mark_chest", "mark_belly", "mark_tail"] },
   feet: {
     front: [{ joint: "nf3", at: [172, 136] }, { joint: "ff3", at: [156, 133] }],

@@ -167,6 +167,22 @@ export const LION: Rig = {
     grapple: { strike: ["paw_r", "paw_l"], onto: ["face", "neck", "shoulder", "head", "back", "leg"], aim: { nf1: 1 } },
     finish: { strike: ["jaw"], onto: ["face", "neck", "shoulder", "back", "head", "leg"], aim: { neck: 1 } },
   },
+  // Rears so the paws lead and the face stays out of the other's way, braces low for a low hold, or
+  // leaps up at something much bigger.
+  holds: [
+    { rot: -30, j: { neck: -24, head: 2, nh1: 30, fh1: 26 } },
+    { rot: -48, j: { neck: -30, head: 6, nh1: 46, fh1: 42 } },
+    { rot: -8, j: { neck: -34, head: -10 } },
+    { rot: -20, j: { neck: -46, head: -24 } },
+    { rot: -40, lift: 25, j: { neck: -36, head: 0, nh1: 40, fh1: 36 } },
+    { rot: -10, j: { neck: -50, head: -25, nh1: 40, fh1: 36 } },
+    { rot: -45, j: { neck: -30, head: -25, nh1: 40, fh1: 36 } },
+    { rot: -10, j: { neck: -50, head: -25, nh1: 10, fh1: 8 } },
+    { rot: -45, j: { neck: -50, head: -25, nh1: 60, fh1: 54 } },
+    { rot: -30, lift: 50, j: { neck: -18, head: 6 } },
+    { rot: -30, lift: 110, j: { neck: -10, head: 8 } },
+    {},
+  ],
   marks: { scratch: ["mark_shoulder", "mark_flank", "mark_haunch"], scuff: ["mark_chest", "mark_belly", "mark_thigh"] },
   feet: {
     front: [{ joint: "nf3", at: [162, 136] }, { joint: "ff3", at: [144, 133] }],

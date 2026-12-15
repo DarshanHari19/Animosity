@@ -48,6 +48,9 @@ export type Override = (base: Clip) => Clip;
  */
 export type Limp = { joint: string; without?: string } & ({ bend: 1 | -1 } | { squash: true });
 
+/** A stance for holding on: angles that replace the clip's own as the grip takes. */
+export type Lean = { rot?: number; lift?: number; j?: Record<string, number> };
+
 export type Rig = {
   species: Species;
   family: Family;
@@ -68,6 +71,10 @@ export type Rig = {
   chains: Partial<Record<string, { joints: [string] | [string, string]; bend: 1 | -1 }>>;
   anchors: Record<string, Anchor>;
   contacts: Record<Attack, Contact>;
+  /** The stances it can hold from, best first: the grip takes whichever keeps its body clear and its feet down. */
+  holds: Lean[];
+  /** Ways to carry itself as a blow comes in, so the blow meets it where it is meant to and not on the way. */
+  guards?: Lean[];
   /** Where the kth hit mark of a kind sits. */
   marks: Record<MarkKind, string[]>;
   /** The feet or fins that raise dust on sand and splashes in water. */
@@ -105,6 +112,11 @@ export type Clip = {
   /** The clip time where the follow-through is over and the way home starts. */
   recover: number;
   keys: Key[];
+  /**
+   * Stretches of the clip that are meant to be fast, and why. Everywhere else a figure moves no more than
+   * 1% of the stage in 5 ms.
+   */
+  quick?: { from: number; to: number; why: "strike" | "leap" | "turn" | "impact" | "roll" }[];
 };
 
 /** A clip in a rig's repertoire. */

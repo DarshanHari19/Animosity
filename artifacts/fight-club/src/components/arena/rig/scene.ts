@@ -1,7 +1,8 @@
 /** Placing two rigs on a stage and finding where a strike lands. Pure geometry, in stage pixels. */
 import { cubeRootScale } from "@/lib/arena";
+import { contactRadius, headway, shapes } from "./ink";
 import { ACTIONS, getClip } from "./clips";
-import { apply, bounds, GROUND, jointMatrices, neutralPose, bendJoints, posedPolygons, rigExtent, samplePose, type Afloat, type Matrices } from "./pose";
+import { apply, bounds, GROUND, jointMatrices, neutralPose, posedPolygons, rigExtent, samplePose, type Afloat, type Matrices } from "./pose";
 import { RIGS } from "./rigs/registry";
 import type { AimWeights, Contact, Pose, Side, Species, Terrain, Vec } from "./types";
 
@@ -29,7 +30,7 @@ export type Fighter = { pose: Pose; dx: number; dy?: number; aim: number; aimWit
 
 /** Largest share of the stage one figure may cover, what the two may cover together, and where the feet go. */
 const MAX_WIDTH = 0.58;
-const MAX_PAIR_WIDTH = 0.82;
+const MAX_PAIR_WIDTH = 0.72;
 const MAX_HEIGHT = 0.6;
 export const GROUND_LINE = 0.83;
 /** The surface of the open ocean, and the most the shallows may cover, as shares of the stage height. */
@@ -131,8 +132,9 @@ export function fighterMatrices(scene: Scene, side: Side, f: Fighter): Matrices 
     for (const [joint, weight] of Object.entries(f.aimWith ?? { neck: 1 })) j[joint] = (j[joint] ?? 0) + f.aim * weight;
     pose = { ...pose, j };
   }
-  const m = jointMatrices(rig, pose, afloat);
-  return f.bend ? bendJoints(rig, m, f.bend, afloat) : m;
+  // Holding limbs are part of the pose, so the figure is stood on the floor with them where they really are.
+  if (f.bend) pose = { ...pose, j: { ...pose.j, ...f.bend } };
+  return jointMatrices(rig, pose, afloat);
 }
 
 export function fighterPolygons(scene: Scene, side: Side, f: Fighter): Vec[][] {
@@ -217,10 +219,12 @@ export function seat(scene: Scene, actor: Side, fighter: Fighter, target: Fighte
   const polys = fighterPolygons(scene, other, target);
   const b = bounds(polys.flat());
   const zones = pair.onto.map((name) => anchorPoint(scene, other, target, name, matrices));
+  const body = shapes(polys);
+  const radius = contactRadius(scene[actor].scale) * 0.8;
 
   let best: (Seat & { score: number }) | null = null;
   // Downward pitch may go further than upward.
-  for (let aim = Math.max(-30, from - within); aim <= Math.min(90, from + within); aim += 3) {
+  for (let aim = Math.max(-30, from - within); aim <= Math.min(90, from + within); aim += 6) {
     const tip = strikePoint(scene, actor, fighter, pair, aim);
     // Above or below the whole target, only the nearest height that reaches it can be hit.
     const y = Math.min(Math.max(tip[1], b.minY + 1), b.maxY - 2);
@@ -230,8 +234,14 @@ export function seat(scene: Scene, actor: Side, fighter: Fighter, target: Fighte
     }
     if (edge === null) continue;
     const near = Math.min(...zones.map(([zx, zy]) => Math.hypot(edge - zx, y - zy)));
-    const score = near + Math.abs(tip[1] - y) * 4 + Math.abs(aim) * 0.2 + Math.abs(aim - from) * 0.5;
-    if (!best || score < best.score) best = { dx: (edge - tip[0]) * dir + BITE_IN, aim, score };
+    // Something else may get there before the strike does, and then that is as far as the lunge goes.
+    const posed = { ...fighter, aim, aimWith: pair.aim };
+    const points = pair.strike.map((name) => ({ at: anchorPoint(scene, actor, posed, name), r: radius }));
+    const room = headway(shapes(fighterPolygons(scene, actor, posed)), body, dir, points);
+    const wanted = (edge - tip[0]) * dir + BITE_IN;
+    const short = Math.max(0, wanted - room - BITE_IN);
+    const score = near + Math.abs(tip[1] - y) * 4 + Math.abs(aim) * 0.2 + Math.abs(aim - from) * 0.5 + short * 6;
+    if (!best || score < best.score) best = { dx: Math.min(wanted, room), aim, score };
   }
   return best ? { dx: best.dx, aim: best.aim } : { dx: 0, aim: 0 };
 }

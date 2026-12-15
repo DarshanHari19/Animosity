@@ -276,23 +276,6 @@ export function jointMatrices(rig: Rig, pose: Pose, afloat?: Afloat): Matrices {
   return m;
 }
 
-/**
- * Re-turns some joints of an already placed figure: same body, same ground, new limbs. `angles` must name
- * every joint below any it re-turns.
- */
-export function bendJoints(rig: Rig, m: Matrices, angles: Record<string, number>, afloat?: Afloat): Matrices {
-  const out = { ...m };
-  // Joints are listed parent first.
-  for (const joint of rig.joints) {
-    const turn = angles[joint.id];
-    if (turn !== undefined) out[joint.id] = multiply(out[joint.parent ?? "root"]!, about(joint.pivot, turn));
-  }
-  if (afloat && !afloat.floor) return out;
-  // Re-turned joints lost any squash they had. The body hasn't moved, so the floor hasn't either.
-  const support = lowest(carried(rig).support, out);
-  return squash(rig, out, afloat ? GROUND : support);
-}
-
 export function lowestPoint(rig: Rig, pose: Pose): number {
   return lowest(carried(rig).all, jointMatrices(rig, pose));
 }

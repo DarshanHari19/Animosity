@@ -6,12 +6,13 @@
  */
 import { BEAT_MS, PHASE_MS, readClock, totalMs } from "./clock";
 import { getClip } from "./clips";
+import { CLEARANCE, contactRadius, headway, meetingOf, shapes, type Zone } from "./ink";
 import { burstPoints, dashLines, dustPuffs, DUST_LIFE, rng, shakeAt, type Line, type Offset, type Puff } from "./effects";
-import { chooseGrips, gripTargets, solveHold, type GripPoint, type Hold } from "./grip";
+import { chooseGrips, GRIP_GIVE, gripTargets, offFloor, hanging, limbAngles, solveHold, type GripPoint, type Hold } from "./grip";
 import { apply, bounds, samplePose } from "./pose";
 import { RIGS } from "./rigs/registry";
-import { anchorPoint, fighterMatrices, fighterPolygons, seat, signedDistance, toStage, type Fighter, type Scene } from "./scene";
-import type { AimWeights, Attack, Clip, Move, Role, SegmentSpec, Side, Vec } from "./types";
+import { signedDistance, anchorPoint, fighterMatrices, fighterPolygons, seat, toStage, type Fighter, type Scene } from "./scene";
+import type { AimWeights, Attack, Clip, Lean, Move, Pose, Role, SegmentSpec, Side, Vec } from "./types";
 
 export type { SegmentSpec };
 
@@ -30,6 +31,10 @@ const HITS = new Set<Move>(["charge", "bite", "grapple", "finish"]);
 const isAttack = (move: Move): move is Attack => HITS.has(move);
 /** A grapple is met halfway: the actor covers this share of the distance. */
 const GRAPPLE_SHARE = 0.6;
+/** How far a clinch rocks, as a share of the stage, and how quickly. */
+const SWAY = 0.006, SWAY_MS = 130;
+/** The least share of the stage an approach leaves between the two. */
+const KEEP_GAP = 0.14;
 
 /** When the blow lands, in every beat. */
 export const CONTACT_MS = PHASE_MS;
@@ -50,7 +55,8 @@ export function clipTime(clip: Clip, wall: number, hitStop: number, anchor = cli
     return Math.min(recover, anchor + (wall - freeze) * rate);
   }
   const from = clipTime(clip, SETTLE_MS, hitStop, anchor);
-  return Math.min(clip.duration, from + (wall - SETTLE_MS) * Math.max(1, (clip.duration - from) / (BEAT_MS - SETTLE_MS)));
+  // Spread over the whole settle, and at rest by the beat's last millisecond.
+  return Math.min(clip.duration, from + (wall - SETTLE_MS) * ((clip.duration - from) / (BEAT_MS - 1 - SETTLE_MS)));
 }
 
 /** The beat time at which a clip time is first reached. */
@@ -72,8 +78,35 @@ type Track = {
   /** Extra pitch of one joint, eased in with the advance. */
   aim: number;
   aimWith?: AimWeights;
-  /** Holding on to the other animal, posed by `on`. `mutual` when both hold each other. */
-  grip?: { on: Track; points: GripPoint[]; mutual: boolean; back?: GripPoint[] };
+  /**
+   * Holding on to the other animal, posed by `on`. When both hold each other, `share` is how far (px) each
+   * comes in toward the other: the same for both, so neither's place depends on the other's grip.
+   */
+  grip?: {
+    on: Track; points: GripPoint[]; share?: number;
+    /** The other's points on this figure, when some of `points` ride limbs that move to take them. */
+    back?: GripPoint[];
+    /** How far the holder may be eased back during the hold, where the grip was checked to reach from. */
+    give?: number;
+    /** The grip as it is first and last held, kept once solved. */
+    ends?: Map<number, { then: Fighter } & Solved>;
+  };
+  /**
+   * How far (px) to hold this side back from where its clip would put it, one value per GIVE_STEP of the
+   * beat, so the two never paint over each other. One array per side, shared by every copy of its track.
+   */
+  give: number[];
+  /** Set on a blow: all it may give at the instant it lands, so nothing around it can pull it short. */
+  landing?: number;
+  /** The turns added to its pose while a blow comes in. */
+  guard?: Lean;
+  /** How long the beat's hit-stop lasts. */
+  frozen: number;
+  /**
+   * The stance it holds or is held in: its contact pose turned by `use`, eased in as the grip takes and kept
+   * still while it lasts. Shared by every copy of its track.
+   */
+  lean: { use: Lean | null };
 };
 type DustEvent = { t: number; side: Side; feet: Vec[]; seed: number; size: number };
 export type Segment = SegmentSpec & {
@@ -101,7 +134,7 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v
 
 /** How long before the blow a grip starts to close, and how long after the hold it takes to let go. */
 const TAKE_HOLD_MS = 250;
-const LET_GO_MS = 300;
+const LET_GO_MS = 650;
 
 /** 0 = the clip alone, 1 = fully holding on. */
 function gripWeight(wall: number): number {
@@ -109,72 +142,337 @@ function gripWeight(wall: number): number {
   return wall <= SETTLE_MS ? smooth((wall - (CONTACT_MS - TAKE_HOLD_MS)) / TAKE_HOLD_MS) : 1 - smooth((wall - SETTLE_MS) / LET_GO_MS);
 }
 
+/** The stances an animal can be caught in: as it braces, head wrenched up, or head forced down. */
+const CAUGHT: Lean[] = [
+  {}, { j: { neck: -18, head: -16 } }, { j: { neck: 16, head: 14 } },
+  { rot: -14, j: { neck: -24, head: -20 } }, { j: { neck: 30, head: 26 } },
+];
+
+/**
+ * The pose part way (`w`) from the clip as it plays into the braced stance: the clip's contact pose turned by
+ * `lean`. Tails go on lashing; everything a grip could depend on holds still.
+ */
+function braced(pose: Pose, clip: Clip, lean: Lean, w: number): Pose {
+  if (w <= 0) return pose;
+  const at = samplePose(clip, clip.contact.t);
+  const mix = (a: number, b: number) => a + (b - a) * w;
+  const j: Record<string, number> = {};
+  for (const id of new Set([...Object.keys(pose.j), ...Object.keys(at.j), ...Object.keys(lean.j ?? {})])) {
+    const live = pose.j[id] ?? 0;
+    j[id] = id.startsWith("tail") ? live : mix(live, lean.j?.[id] ?? at.j[id] ?? 0);
+  }
+  const still = { ...at.root, rot: lean.rot ?? at.root.rot, lift: lean.lift ?? at.root.lift };
+  const root = { ...pose.root };
+  const rolls = clip.keys.some((k) => (k.root?.sy ?? 1) < 0);
+  for (const k of Object.keys(root) as (keyof typeof root)[]) {
+    if (!(rolls && (k === "sx" || k === "sy" || k === "lift"))) root[k] = mix(pose.root[k], still[k]);
+  }
+  return { ...pose, j, root };
+}
+
+/** A blow this close to the body, in pixels, has got there. */
+const REACHED = 2.5;
+/** How long a guard takes to come up before the blow, and to drop after the hit-stop. */
+const GUARD_MS = 300;
+
+/** The pose with a guard's turns added, as far as `w`. */
+function guarded(pose: Pose, guard: Lean, w: number): Pose {
+  if (w <= 0) return pose;
+  const j = { ...pose.j };
+  for (const [id, turn] of Object.entries(guard.j ?? {})) j[id] = (j[id] ?? 0) + turn * w;
+  const root = { ...pose.root, rot: pose.root.rot + (guard.rot ?? 0) * w, lift: pose.root.lift + (guard.lift ?? 0) * w };
+  return { ...pose, j, root };
+}
+
+function guardWeight(wall: number, frozen: number): number {
+  const smooth = (u: number) => { const v = clamp(u, 0, 1); return v * v * (3 - 2 * v); };
+  return wall <= CONTACT_MS ? smooth((wall - (CONTACT_MS - GUARD_MS)) / GUARD_MS)
+    : 1 - smooth((wall - CONTACT_MS - frozen - GUARD_MS) / GUARD_MS);
+}
+
 /** The clip's own fighter: stance, lunge and aim, with no grip. */
 function clipFighter(scene: Scene, side: Side, track: Track, wall: number): Fighter {
   const placement = scene[side];
-  const pose = track.clip ? samplePose(track.clip, track.time(wall)) : samplePose(getClip(placement.species, "hit"), 0);
+  let pose = track.clip ? samplePose(track.clip, track.time(wall)) : samplePose(getClip(placement.species, "hit"), 0);
+  if (track.lean.use && track.clip) pose = braced(pose, track.clip, track.lean.use, gripWeight(wall));
+  if (track.guard) pose = guarded(pose, track.guard, guardWeight(wall, track.frozen));
   const dx = track.stance + pose.root.advance * track.reach + pose.root.shift * placement.scale;
   return { pose, dx, aim: track.aim * clamp(pose.root.advance, 0, 1), aimWith: track.aimWith };
 }
 
-/** The limb angles part way (`w`) from the clip's own to the grip's, each the short way round. */
-function closing({ from, to }: Hold, w: number): Record<string, number> {
-  const bend: Record<string, number> = {};
-  for (const [joint, a] of Object.entries(from)) bend[joint] = a + (((((to[joint]! - a) % 360) + 540) % 360) - 180) * w;
-  return bend;
-}
+const short = (deg: number) => (((deg % 360) + 540) % 360) - 180;
 
-/** Closes the fighter's limbs onto its grip points, as far as the grip has taken. */
-function holding(scene: Scene, side: Side, fighter: Fighter, grip: NonNullable<Track["grip"]>, wall: number): Fighter {
-  const w = gripWeight(wall);
-  if (w <= 0) return fighter;
+type Solved = { dx: number; dy: number; hold: Hold };
+
+/** The grip solved outright at `wall`: where the holder must stand and how its limbs must lie. */
+function solveAt(scene: Scene, side: Side, own: Fighter, grip: NonNullable<Track["grip"]>, wall: number, holder: Track): Solved {
+  const them = other(side);
   const anchors = RIGS[scene[side].species].contacts.grapple.strike;
-  let held = fighterAt(scene, other(side), grip.on, wall);
-  const onto = () => gripTargets(scene, other(side), held, grip.points);
-  if (grip.mutual) {
-    // Both are moving in on each other, so they split the distance that one of them alone would have to cover.
-    const alone = solveHold(scene, side, fighter, anchors, onto()).dx;
-    const share = ((alone - fighter.dx) / 2) * w;
-    held = { ...held, dx: held.dx + share };
-    if (grip.back) {
-      // The other is gripping back, which moves its limbs: aim at where that leaves them.
-      const theirs = RIGS[scene[other(side)].species].contacts.grapple.strike;
-      const mine = gripTargets(scene, side, { ...fighter, dx: fighter.dx + share }, grip.back);
-      held = { ...held, bend: closing(solveHold(scene, other(side), held, theirs, mine), w) };
-    }
+  const held = fighterAt(scene, them, grip.on, wall, false);
+  const { share } = grip;
+  let where = share === undefined ? held : { ...held, dx: held.dx + share };
+  const back = eased(holder, wall, scene.width);
+  if (grip.back && share !== undefined) {
+    // The other is gripping back, which moves its limbs: take hold of where that leaves them.
+    const mine = gripTargets(scene, side, { ...own, dx: own.dx + share - back }, grip.back);
+    const reach = solveHold(scene, them, where, RIGS[scene[them].species].contacts.grapple.strike, mine, where.dx);
+    where = { ...where, dy: reach.dy, bend: reach.to };
   }
-  const hold = solveHold(scene, side, fighter, anchors, onto());
-  const bend = closing(hold, w);
-  // A mirrored pair would hoist together and end up no closer, so neither leaves its own line.
-  return { ...fighter, dx: fighter.dx + (hold.dx - fighter.dx) * w, dy: grip.mutual ? 0 : hold.dy * w, bend };
-}
-
-/** The fighter a track describes at a time within the beat, kept inside its own back wall. */
-function fighterAt(scene: Scene, side: Side, track: Track, wall: number): Fighter {
-  const placement = scene[side];
-  const own = clipFighter(scene, side, track, wall);
-  const fighter = track.grip ? holding(scene, side, own, track.grip, wall) : own;
-  const b = bounds(fighterPolygons(scene, side, fighter).flat());
-  const behind = placement.dir === 1 ? -b.minX : b.maxX - scene.width;
-  return behind > -2 ? { ...fighter, dx: fighter.dx + behind + 2 } : fighter;
+  const targets = gripTargets(scene, them, where, grip.points);
+  // The holder may be eased back from where it would stand, so its limbs are solved from where it will
+  // really be; the travel returned is the one before easing, which the caller then takes off again.
+  const meant = share === undefined
+    ? (back ? solveHold(scene, side, own, anchors, targets).dx : undefined) : own.dx + share;
+  const hold = solveHold(scene, side, own, anchors, targets, meant === undefined ? undefined : meant - back);
+  let { dy } = hold;
+  // A roll turns the whole figure over about its grip, which stays where it is.
+  if (own.pose.root.sy < 1) {
+    const turned = { ...own, dx: hold.dx, dy: hold.dy, bend: hold.to };
+    const m = fighterMatrices(scene, side, turned);
+    dy += anchors.reduce((sum, name, i) => sum + targets[i]![1] - anchorPoint(scene, side, turned, name, m)[1], 0) / anchors.length;
+  }
+  return { dx: hold.dx + back, dy, hold };
 }
 
 /**
- * Gives `side`'s track a grip on the other: picks the points, and lets the lunge end where they are so the
- * last of the approach closes on them.
+ * Closes the fighter's limbs onto its grip points, as far as the grip has taken. While it is held the grip is
+ * solved afresh at every instant; taking hold and letting go ease between the clip as it plays and the grip
+ * as it is first or last held, so a limb never chases a target that is itself on the way.
  */
-function takeHold(scene: Scene, side: Side, mine: Track, theirs: Track, mutual: boolean): Track {
-  const at = (after: number) => {
-    const wall = CONTACT_MS + after;
-    return { holder: clipFighter(scene, side, mine, wall), held: fighterAt(scene, other(side), theirs, wall) };
-  };
-  const grip = { on: theirs, mutual, points: chooseGrips(scene, side, at, at(0).holder.dx) };
-  // Each of a mirrored pair reads the other's track as it is, so neither may move its own lunge.
-  if (mutual) return { ...mine, grip };
+function holding(scene: Scene, side: Side, track: Track, fighter: Fighter, wall: number): Fighter {
+  const w = gripWeight(wall);
+  if (w <= 0) return fighter;
+  const grip = track.grip!;
+  if (w >= 1) {
+    const { dx, dy, hold } = solveAt(scene, side, fighter, grip, wall, track);
+    return { ...fighter, dx, dy, bend: hold.to };
+  }
+  const at = wall < CONTACT_MS ? CONTACT_MS : SETTLE_MS;
+  let end = grip.ends?.get(at);
+  if (!end) {
+    const then = clipFighter(scene, side, track, at);
+    end = { then, ...solveAt(scene, side, then, grip, at, track) };
+    // Forgotten again whenever the easing of either side changes.
+    (grip.ends ??= new Map()).set(at, end);
+  }
+  const { then, dx, dy, hold } = end;
+  const live = limbAngles(scene, side, fighter, RIGS[scene[side].species].contacts.grapple.strike);
+  const bend: Record<string, number> = {};
+  for (const [joint, a] of Object.entries(live)) {
+    // The way round is the one the held grip takes from its own clip pose, so it can't flip part way.
+    const turn = short(hold.to[joint]! - hold.from[joint]!);
+    bend[joint] = a + (turn + short(hold.to[joint]! - a - turn)) * w;
+  }
+  return { ...fighter, dx: fighter.dx + (dx - then.dx) * w, dy: dy * w, bend };
+}
+
+/** The fighter a track describes at a time within the beat, held clear of the other and inside its own back wall. */
+const fighterAt = (scene: Scene, side: Side, track: Track, wall: number, swaying = true): Fighter =>
+  placedAt(scene, side, track, wall, swaying).fighter;
+
+/** `fighterAt`, with the polygons it had to build to find the wall. */
+function placedAt(scene: Scene, side: Side, track: Track, wall: number, swaying = true): { fighter: Fighter; polys: Vec[][] } {
+  const placement = scene[side];
+  const own = clipFighter(scene, side, track, wall);
+  const held = track.grip ? holding(scene, side, track, own, wall) : own;
+  // Caught together, the two sway as one: the same way on screen, which is opposite ways in their own travel.
+  const sway = swaying && track.lean.use
+    ? placement.dir * scene.width * SWAY * gripWeight(wall)
+      * Math.sin(Math.min(wall - CONTACT_MS, Math.max(0, wall - CONTACT_MS - track.frozen)) / SWAY_MS) : 0;
+  const back = eased(track, wall, scene.width) - sway;
+  const fighter = back ? { ...held, dx: held.dx - back } : held;
+  const polys = fighterPolygons(scene, side, fighter);
+  let edge = placement.dir === 1 ? Infinity : -Infinity;
+  for (const poly of polys) for (const [x] of poly) edge = placement.dir === 1 ? Math.min(edge, x) : Math.max(edge, x);
+  const behind = placement.dir === 1 ? -edge : edge - scene.width;
+  if (behind <= -2) return { fighter, polys };
+  const by = placement.dir * (behind + 2);
+  return { fighter: { ...fighter, dx: fighter.dx + behind + 2 }, polys: polys.map((poly) => poly.map(([x, y]): Vec => [x + by, y])) };
+}
+
+/** Other distances to try a mutual grip from, as shares of the stage. */
+const STRETCH = [0, -0.02, 0.02, -0.045, 0.045];
+
+/** How far a holder may be eased back while it rolls its grip. */
+const ROLL_GIVE = 4.5;
+/** The most either side of a mutual lock may be eased back while it is held. */
+const MAX_GIVE = 6;
+/** How far short of each other, in pixels, two fighting points may meet. */
+const APART = [0, 4, 7];
+/** How many pairings of stances a mutual grip may try: on the first look, and on each closer one. */
+const QUICK_TRIES = 24, CLOSE_TRIES = 12;
+
+/**
+ * Gives `side`'s track a grip on the other: tries its stances against the ways the other can be caught, keeps
+ * the best, and lets the lunge end where the grip is so the last of the approach closes on it.
+ */
+function takeHold(scene: Scene, side: Side, mine: Track, theirs: Track): Track {
+  const holds = RIGS[scene[side].species].holds;
+  let best: { lean: Lean; caught: Lean; points: GripPoint[]; cost: number } | null = null;
+  // Plainer stances first; bounded, and a closer second look only if nothing clean turns up.
+  const pairs: { lean: Lean; caught: Lean }[] = [];
+  for (let sum = 0; sum < holds.length + CAUGHT.length - 1; sum++) {
+    for (let c = 0; c <= Math.min(sum, CAUGHT.length - 1); c++) {
+      if (holds[sum - c]) pairs.push({ lean: holds[sum - c]!, caught: CAUGHT[c]! });
+    }
+  }
+  search: for (const { thorough, tries } of [{ thorough: false, tries: QUICK_TRIES }, { thorough: true, tries: CLOSE_TRIES }]) {
+    for (const { lean, caught } of pairs.slice(0, tries)) {
+      mine.lean.use = lean;
+      theirs.lean.use = caught;
+      const holder = clipFighter(scene, side, mine, CONTACT_MS), held = fighterAt(scene, other(side), theirs, CONTACT_MS, false);
+      const found = chooseGrips(scene, side, holder, held, { thorough });
+      const cost = found.cost + (lean.lift ?? 0) * 0.2;
+      if (!best || found.clean || cost < best.cost) best = { lean, caught, points: found.points, cost };
+      if (found.clean) break search;
+    }
+  }
+  mine.lean.use = best!.lean;
+  theirs.lean.use = best!.caught;
+  // A rolling hold sweeps the body past what it grips, so it may be eased a little further.
+  const give = mine.clip?.quick?.some((q) => q.why === "roll") ? ROLL_GIVE : GRIP_GIVE;
+  const grip = { on: theirs, points: best!.points, give };
   const own = clipFighter(scene, side, mine, CONTACT_MS);
-  const landed = holding(scene, side, own, grip, CONTACT_MS);
+  const landed = solveAt(scene, side, own, grip, CONTACT_MS, mine);
   const { advance } = own.pose.root;
   return { ...mine, grip, reach: advance > 0.05 ? mine.reach + (landed.dx - own.dx) / advance : mine.reach };
+}
+
+/**
+ * Both holding each other: they choose their stances together, and how close to come, splitting the distance
+ * so neither is shown pulling the other in.
+ */
+function lock(scene: Scene, red: Track, blue: Track): [Track, Track] {
+  const tracks: Record<Side, Track> = { red, blue };
+  const holds = (side: Side) => RIGS[scene[side].species].holds;
+  const names = (side: Side) => RIGS[scene[side].species].contacts.grapple.strike;
+  // Points may not ride the limbs that move to grip, so each side's grip can be solved on its own.
+  const limbs = (side: Side) => new Set(names(side)
+    .flatMap((n) => hanging(RIGS[scene[side].species], RIGS[scene[side].species].chains[n]!.joints[0])));
+  const touch = (side: Side, f: Fighter, still: boolean): Zone[] => names(side)
+    .map((n) => ({ at: anchorPoint(scene, side, f, n), r: contactRadius(scene[side].scale) * 0.9, still }));
+  // The one with the stiffer limbs has fewer places it can reach from, so it is tried as leader first.
+  const flex = (side: Side) => RIGS[scene[side].species].chains[names(side)[0]!]!.joints.length;
+  const leaders: Side[] = flex("blue") < flex("red") ? ["blue", "red"] : ["red", "blue"];
+  let best: { lead: Side; lean: Record<Side, Lean>; points: Record<Side, GripPoint[]>; share: number; cost: number; give?: number } | null = null;
+  // Every pairing of stances, the plainer ones first.
+  const pairs: Record<Side, Lean>[] = [];
+  for (let sum = 0; sum < holds("red").length + holds("blue").length - 1; sum++) {
+    for (let b = 0; b <= Math.min(sum, holds("blue").length - 1); b++) {
+      const lean = holds("red")[sum - b];
+      if (lean) pairs.push({ red: lean, blue: holds("blue")[b]! });
+    }
+  }
+  /** How far the finished pair must still be eased apart; anything meeting at all counts for something. */
+  const overlap = (lead: Side, mine: Fighter, theirs: Fighter) => {
+    const follow = other(lead);
+    const a = shapes(fighterPolygons(scene, lead, mine)), b = shapes(fighterPolygons(scene, follow, theirs));
+    const zones = [...touch(lead, mine, false), ...touch(follow, theirs, true)];
+    return Math.max(-headway(a, b, scene[lead].dir, zones), meetingOf(a, b, zones) ? 1 : -Infinity);
+  };
+  /** Tries one pairing from one end; true once the two have a clean hold on each other. */
+  const attempt = (lean: Record<Side, Lean>, lead: Side, stretch: number, thorough: boolean) => {
+    red.lean.use = lean.red;
+    blue.lean.use = lean.blue;
+    const lift = ((lean.red.lift ?? 0) + (lean.blue.lift ?? 0)) * 0.2;
+    const follow = other(lead);
+    const l = clipFighter(scene, lead, tracks[lead], CONTACT_MS), f = clipFighter(scene, follow, tracks[follow], CONTACT_MS);
+    // The leader's point sets how close the two come.
+    let first = chooseGrips(scene, lead, l, f, { taken: limbs(follow), theirs: touch(follow, f, true), thorough });
+    // Nothing clean at the distance its own reach asks for: try standing a little nearer or further off.
+    if (stretch) {
+      const dx = first.hold.dx + stretch * scene.width;
+      first = chooseGrips(scene, lead, l, f, { fixed: dx, taken: limbs(follow), theirs: touch(follow, f, true), thorough });
+    }
+    if (best && first.cost + lift >= best.cost) return false;
+    const share = (first.hold.dx - l.dx) / 2;
+    const reaching = { ...l, dx: l.dx + share, dy: first.hold.dy, bend: first.hold.to };
+    const near = { ...f, dx: f.dx + share };
+    const second = chooseGrips(scene, follow, near, reaching, { fixed: near.dx, theirs: touch(lead, reaching, true), thorough });
+    // Look once more now both have closed their limbs.
+    const closed = { ...near, dy: second.hold.dy, bend: second.hold.to };
+    const short = overlap(lead, reaching, closed);
+    const cost = first.cost + second.cost + lift + (short > 0 ? 60 + short * 12 : 0);
+    const points = { [lead]: first.points, [follow]: second.points } as Record<Side, GripPoint[]>;
+    if (!best || cost < best.cost) best = { lead, lean, share, points, cost };
+    if (!(first.clean && second.clean && short <= 0)) return false;
+    best = { lead, lean, share, points, cost };
+    return true;
+  };
+  /**
+   * Paw to paw, jaws to jaws: the leader takes hold where the other fights from, braced and still, which
+   * leaves them touching each other without either having to search past the other's head. `apart` (px)
+   * stops them short of lying one on the other.
+   */
+  const tips = (lean: Record<Side, Lean>, lead: Side, apart: number) => {
+    red.lean.use = lean.red;
+    blue.lean.use = lean.blue;
+    const follow = other(lead);
+    const l = clipFighter(scene, lead, tracks[lead], CONTACT_MS), f = clipFighter(scene, follow, tracks[follow], CONTACT_MS);
+    const ends = (side: Side, n: number): GripPoint[] => {
+      const rig = RIGS[scene[side].species];
+      // Face to face, the one's leading paw is opposite the other's trailing one.
+      const theirs = [...names(side)].reverse();
+      return Array.from({ length: n }, (_, i) => {
+        const { joint, at: [x, y] } = rig.anchors[theirs[i % theirs.length]!]!;
+        return { joint, at: [x + apart / scene[side].scale, y] };
+      });
+    };
+    const points = { [lead]: ends(follow, names(lead).length), [follow]: ends(lead, names(follow).length) } as Record<Side, GripPoint[]>;
+    const first = solveHold(scene, lead, l, names(lead), gripTargets(scene, follow, f, points[lead]));
+    const share = (first.dx - l.dx) / 2;
+    const reaching = { ...l, dx: l.dx + share, dy: first.dy, bend: first.to };
+    const near = { ...f, dx: f.dx + share };
+    const second = solveHold(scene, follow, near, names(follow), gripTargets(scene, lead, reaching, points[follow]), near.dx);
+    const closed = { ...near, dy: second.dy, bend: second.to };
+    const short = overlap(lead, reaching, closed);
+    // How far each must be able to ease back for the two not to paint over each other.
+    const give = Math.max(GRIP_GIVE, short / 2 + 2.5);
+    // Judged on what would be painted: each point on the other's outline, with slack to hold on from a little back.
+    const reaches = (side: Side, mine: Fighter, them: Fighter) => Math.max(...names(side).map((n) =>
+      signedDistance(anchorPoint(scene, side, mine, n), fighterPolygons(scene, other(side), them))));
+    const stretched = Math.max(
+      solveHold(scene, lead, l, names(lead), gripTargets(scene, follow, f, points[lead]), first.dx - give).miss,
+      solveHold(scene, follow, near, names(follow), gripTargets(scene, lead, reaching, points[follow]), near.dx - give).miss);
+    const gap = Math.max(first.miss, second.miss, scene[lead].afloat ? 0 : first.hoist, scene[follow].afloat ? 0 : second.hoist,
+      reaches(lead, reaching, closed), reaches(follow, closed, reaching), stretched - 2);
+    const off = Math.max(offFloor(scene, lead, reaching), offFloor(scene, follow, closed));
+    const lift = ((lean.red.lift ?? 0) + (lean.blue.lift ?? 0)) * 0.2;
+    const eases = short <= MAX_GIVE * 1.5;
+    const cost = lift + (gap > 1.5 ? 30 + gap * 12 : gap) + (eases ? Math.max(0, short) : 60 + short * 12)
+      + (off > 1.5 ? 60 + off * 12 : 0);
+    if (!best || cost < best.cost) best = { lead, lean, share, points, cost, give };
+    if (!(gap <= 3 && eases && off <= 1.5)) return false;
+    best = { lead, lean, share, points, cost, give };
+    return true;
+  };
+  const locked = pairs.some((lean) => leaders.some((lead) => APART.some((apart) => tips(lean, lead, apart))));
+  // The search is bounded so that preparing a beat stays quick: a first look across the pairings, then a
+  // closer one at the best distances, then a little nearer and further off.
+  const rounds = [
+    { thorough: false, stretches: [0], tries: QUICK_TRIES },
+    { thorough: true, stretches: [0], tries: CLOSE_TRIES },
+    { thorough: false, stretches: STRETCH.slice(1), tries: CLOSE_TRIES },
+  ];
+  search: for (const { thorough, stretches, tries } of locked ? [] : rounds) {
+    let left = tries;
+    for (const lean of pairs) {
+      for (const stretch of stretches) {
+        for (const lead of leaders) {
+          if (attempt(lean, lead, stretch, thorough)) break search;
+          if (--left <= 0) continue search;
+        }
+      }
+    }
+  }
+  red.lean.use = best!.lean.red;
+  blue.lean.use = best!.lean.blue;
+  const { lead, points, share, give } = best!;
+  const gripping = (side: Side): Track => ({
+    ...tracks[side],
+    grip: { on: tracks[other(side)], points: points[side], share, back: side === lead ? undefined : points[lead], give },
+  });
+  return [gripping("red"), gripping("blue")];
 }
 
 /** When the dodger is highest: the instant the attack has to miss. */
@@ -191,98 +489,155 @@ function feetOf(scene: Scene, side: Side, fighter: Fighter, which: "front" | "hi
   return anchors.map((a) => [toStage(placement, apply(m[a.joint]!, a.at), fighter.dx)[0], scene.waterY ?? scene.groundY]);
 }
 
-/** How far apart a lunge is first checked, and how close together where the two could have met in between. */
-const LOOK_MS = 24, FINEST_MS = 2;
-/** The least daylight between the two outlines, in pixels. */
-const SKIN = 3;
+/** How often the two are looked at, and how fast (share of the stage per ms) one may be eased back. */
+const GIVE_STEP = 12, GIVE_SLOPE = 0.0007;
+/** Either side of a blow the easing may build as fast as a knock: a share of the stage per ms. */
+const KNOCK_SLOPE = 0.006;
+/** A grapple is eased faster, and by no more than this (px) while the grip is held. */
+const GRIP_SLOPE = 0.0012;
 
-type Box = ReturnType<typeof bounds>;
-/** Margins beyond this are all the same to the search, which only has to tell near from far. */
-const FAR = 100;
-
-/** One instant of a dodge, with the attacker where it would be with no lunge at all. */
-type Instant = {
-  advance: number; need: number; back: number;
-  mine: Vec[][]; corners: Vec[]; own: Box[]; tips: Vec[];
-  them: Vec[][]; theirs: Vec[]; boxes: Box[];
+/** How far a track is eased back at `wall`, on a stage `width` wide. */
+const eased = ({ give, landing, frozen }: Track, wall: number, width: number) => {
+  if (!give.length) return 0;
+  const at = clamp(wall / GIVE_STEP, 0, give.length - 1), i = Math.floor(at), next = give[i + 1] ?? give[i]!;
+  const back = give[i]! + (next - give[i]!) * (at - i);
+  if (landing === undefined) return back;
+  // By the clock, not by the samples: the instant of the blow asks nothing but its own.
+  const away = Math.max(0, CONTACT_MS - wall, wall - CONTACT_MS - frozen);
+  return Math.min(back, landing + away * width * KNOCK_SLOPE);
 };
 
-/** How far `corners` slid right by `dx` keep from `polys` beyond `need`, or `best` if nothing comes nearer. */
-function daylight(corners: Vec[], dx: number, polys: Vec[][], boxes: Box[], need: number, best: number): number {
-  for (const [at, y] of corners) {
-    const x = at + dx, reach = best + need;
-    // No shape is nearer than its bounding box is, so only the boxes within reach are measured.
-    const near = polys.filter((_, i) => {
-      const b = boxes[i]!;
-      return Math.max(b.minX - x, x - b.maxX, b.minY - y, y - b.maxY) < reach;
-    });
-    if (near.length) best = Math.min(best, signedDistance([x, y], near) - need);
-  }
-  return best;
-}
-
-const travelled = (a: Vec[], b: Vec[], dx: number) => (a.length === b.length
-  ? a.reduce((max, [x, y], i) => Math.max(max, Math.hypot(b[i]![0] + dx - x, b[i]![1] - y)), 0)
-  : Infinity);
-
 /**
- * Shortens a lunge until the attacker stays clear of the dodger at every instant, not only at the ones
- * looked at: wherever the two move further between looks than the daylight they had, it looks in between.
+ * Fills the tracks' `give` so that the two never paint over each other, save where the blow is meant to land.
+ * `order` says who gives ground first; a side against its own wall passes what it can't give to the other.
+ * `split` shares it between them, for a move neither is shown winning.
  */
-function keepClear(scene: Scene, attacker: Side, lunge: Track, dodger: Track) {
-  const strikes = RIGS[scene[attacker].species].contacts.charge.strike;
-  const { dir } = scene[attacker];
-  const seen = new Map<number, Instant>();
-  const at = (wall: number) => {
-    let found = seen.get(wall);
-    if (found) return found;
-    // Reach only slides the lunge along the ground, so everything else is worked out once.
-    const me = clipFighter(scene, attacker, { ...lunge, reach: 0 }, wall);
-    const mine = fighterPolygons(scene, attacker, me);
-    const them = fighterPolygons(scene, other(attacker), fighterAt(scene, other(attacker), dodger, wall));
-    const back = bounds(mine.flat());
-    found = {
-      advance: me.pose.root.advance, need: Math.abs(wall - CONTACT_MS) <= 120 ? 10 : 4,
-      back: dir === 1 ? back.minX : scene.width - back.maxX,
-      mine, corners: mine.flat(), own: mine.map(bounds), tips: strikes.map((name) => anchorPoint(scene, attacker, me, name)),
-      them, theirs: them.flat(), boxes: them.map(bounds),
+function holdApart(scene: Scene, tracks: Record<Side, Track>, order: Side[], split: boolean, strikers: Side[], move: Attack | null) {
+  const gripped = move === "grapple";
+  const blow = !!move && !gripped;
+  /** The blow is landed, and held, until the hit-stop is over. */
+  const landedBy = CONTACT_MS + tracks.red.frozen;
+  const count = Math.ceil(BEAT_MS / GIVE_STEP) + 1;
+  const need: Record<Side, number[]> = { red: new Array(count).fill(0), blue: new Array(count).fill(0) };
+  /** How far the two must be eased apart at `wall`; negative is the daylight between them. */
+  const shortAt = (wall: number) => {
+    const red = placedAt(scene, "red", tracks.red, wall), blue = placedAt(scene, "blue", tracks.blue, wall);
+    const posed = { red: red.fighter, blue: blue.fighter };
+    const polys = { red: red.polys, blue: blue.polys };
+    const a = shapes(polys.red), b = shapes(polys.blue);
+    // Further apart than anything asks about: the daylight between their boxes is answer enough.
+    const daylight = scene.red.dir === 1 ? b.box.minX - a.box.maxX : a.box.minX - b.box.maxX;
+    if (daylight >= scene.width * 0.06) return { short: -daylight, polys };
+    const zones: Zone[] = !move ? [] : strikers.flatMap((side) => RIGS[scene[side].species].contacts[move].strike.map((name) => ({
+      at: anchorPoint(scene, side, posed[side], name), r: contactRadius(scene[side].scale) * 0.9, still: side === "blue",
+    })));
+    // How far one could slide says nothing of an overlap already behind the point of contact, so look too.
+    const slide = -headway(a, b, scene.red.dir, zones, CLEARANCE + 0.5, scene.width * 0.06);
+    return { short: slide <= 0 && meetingOf(a, b, zones) ? 1.5 : slide, polys };
+  };
+  /** Records at sample `i` what each side must give, on top of what it already is giving where looked. */
+  const give = (i: number, { short, polys }: ReturnType<typeof shortAt>, already: Record<Side, number> = { red: 0, blue: 0 }) => {
+    if (!(short > 0)) return false;
+    const room = (side: Side) => {
+      const b = bounds(polys[side].flat());
+      return Math.max(0, (scene[side].dir === 1 ? b.minX : scene.width - b.maxX) - 2);
     };
-    seen.set(wall, found);
-    return found;
+    let left = short + 0.5, more = false;
+    const knocked = blow && i * GIVE_STEP > landedBy;
+    const giving = knocked ? [...order].reverse() : order;
+    giving.forEach((side, turn) => {
+      const rest = giving.slice(turn + 1).reduce((sum, s) => sum + room(s), 0);
+      const share = (split || knocked) && !turn ? Math.max(left / 2, left - rest) : left;
+      const given = Math.min(share, room(side));
+      if (given > 0.25 && already[side] + given > need[side][i]!) {
+        need[side][i] = already[side] + given;
+        more = true;
+      }
+      left -= given;
+    });
+    return more;
   };
-  /** How far right the lunge has carried the attacker, its back wall included. */
-  const slid = (i: Instant) => dir * Math.max(lunge.reach * i.advance, 2 - i.back);
-  const room = (i: Instant) => {
-    const dx = slid(i);
-    let best = daylight(i.tips, dx, i.them, i.boxes, i.need, FAR);
-    best = daylight(i.corners, dx, i.them, i.boxes, SKIN, best);
-    return daylight(i.theirs, -dx, i.mine, i.own, SKIN, best);
-  };
-  /** Where they last met: the first place to look again, which settles most shorter lunges at once. */
-  let snag = 0;
-  const crowded = (from: number, to: number, before: number, after: number): boolean => {
-    if (before < 0 || after < 0) {
-      snag = before < 0 ? from : to;
-      return true;
+  /** What the blow itself asks of each, measured at the instant it lands and before anyone has moved. */
+  const atContact = blow ? Math.max(0, shortAt(CONTACT_MS).short) : 0;
+  const asked = (turn: number) => (atContact > 0 ? (split ? atContact / 2 : turn ? 0 : atContact) + 0.5 : 0);
+  // Looked at every other step, and every few ms between wherever the two are close, so a fast swing that
+  // passes through between two looks isn't missed.
+  const close = scene.width * 0.06;
+  const quickly = (from: number, to: number) => (["red", "blue"] as const).some((side) => {
+    const { clip, time } = tracks[side];
+    return !!clip?.quick?.some((q) => time(from) <= q.to && time(to) >= q.from);
+  });
+  const near = new Set<number>();
+  let before = shortAt(0);
+  give(0, before);
+  for (let i = 2; i < count + 1; i += 2) {
+    const at = Math.min(i, count - 1);
+    const now = shortAt(Math.min(BEAT_MS, at * GIVE_STEP));
+    give(at, now);
+    if (before.short > -close || now.short > -close) {
+      for (const part of quickly((i - 2) * GIVE_STEP, at * GIVE_STEP) ? [0.25, 0.5, 0.75] : [0.5]) {
+        const between = shortAt(Math.min(BEAT_MS, (i - 2 + 2 * part) * GIVE_STEP));
+        give(i - 2, between);
+        give(i - 1, between);
+        give(at, between);
+      }
+      if (before.short > -close / 3 || now.short > -close / 3) near.add(i - 2).add(i - 1);
     }
-    if (to - from <= FINEST_MS) return false;
-    const a = at(from), b = at(to);
-    const moved = travelled(a.corners, b.corners, slid(b) - slid(a)) + travelled(a.theirs, b.theirs, 0);
-    if (before + after >= moved) return false;
-    const mid = (from + to) / 2, between = room(at(mid));
-    return crowded(from, mid, before, between) || crowded(mid, to, between, after);
-  };
-  const touches = () => {
-    let before = room(at(0));
-    for (let from = 0; from < BEAT_MS; from += LOOK_MS) {
-      const to = Math.min(BEAT_MS, from + LOOK_MS), after = room(at(to));
-      if (crowded(from, to, before, after)) return true;
-      before = after;
+    before = now;
+  }
+  const slope = scene.width * (gripped ? GRIP_SLOPE : GIVE_SLOPE) * GIVE_STEP;
+  // Nothing before or after a blow may pull it short of where it lands.
+  if (blow) order.forEach((side, turn) => { tracks[side].landing = asked(turn); });
+  const ease = () => {
+    for (const side of order) {
+      const n = need[side], into = tracks[side].give;
+      into.length = 0;
+      if (tracks[side].grip) tracks[side].grip!.ends = undefined;
+      if (!n.some((v) => v > 0)) continue;
+      // What is needed at one look is taken to be needed up to its neighbours too.
+      const out = n.map((v, i) => Math.max(v, n[i - 1] ?? 0, n[i + 1] ?? 0));
+      const smooth = () => {
+        for (let i = 1; i < count; i++) out[i] = Math.max(out[i]!, out[i - 1]! - slope);
+        for (let i = count - 2; i >= 0; i--) out[i] = Math.max(out[i]!, out[i + 1]! - slope);
+      };
+      smooth();
+      // Level across the hit-stop, where both are meant to be frozen.
+      const { frozen } = tracks[side];
+      if (frozen) {
+        const from = Math.floor(CONTACT_MS / GIVE_STEP), to = Math.ceil((CONTACT_MS + frozen) / GIVE_STEP);
+        const top = Math.max(...out.slice(from, to + 1));
+        out.fill(top, from, to + 1);
+        smooth();
+      }
+      // While a grip is held nothing may open it: the ease in and out stops short of the hold.
+      const held = tracks[side].grip?.give ?? GRIP_GIVE;
+      if (gripped) for (let i = 0; i < count; i++) {
+        const wall = i * GIVE_STEP;
+        const outside = Math.max(0, CONTACT_MS - wall, wall - SETTLE_MS) / GIVE_STEP;
+        out[i] = Math.min(out[i]!, held + outside * slope);
+      }
+      out[count - 2] = out[count - 1] = Math.max(out[count - 2]!, out[count - 1]!);
+      into.push(...out);
     }
-    return false;
   };
-  // With no lunge left there is nothing more to give back.
-  while (lunge.reach > 0 && (room(at(snag)) < 0 || touches())) lunge.reach -= 4;
+  ease();
+  // Then the finished poses are looked at again wherever the two were close, and whatever still touches is
+  // given on top: easing one side moves what it reaches with, so one pass isn't always enough.
+  for (let pass = 0; pass < 2; pass++) {
+    let more = false;
+    for (const i of near) {
+      for (const part of [0.25, 0.75]) {
+        const wall = Math.min(BEAT_MS, (i + part) * GIVE_STEP);
+        const now = shortAt(wall);
+        if (!(now.short > 0.4)) continue;
+        const already = { red: eased(tracks.red, wall, scene.width), blue: eased(tracks.blue, wall, scene.width) };
+        more = give(i, now, already) || more;
+        more = give(i + 1, now, already) || more;
+      }
+    }
+    if (!more) break;
+    ease();
+  }
 }
 
 function buildSegment(scene: Scene, spec: SegmentSpec, stance: Record<Side, number>, seed: number): Segment {
@@ -291,7 +646,8 @@ function buildSegment(scene: Scene, spec: SegmentSpec, stance: Record<Side, numb
   const actor = spec.actor ?? "red", target = other(actor);
   const symmetric = spec.actor === null;
   const hitStop = HITS.has(action) ? Math.round(45 + rng(seed)() * 30) : 0;
-  const still = (side: Side): Track => ({ clip: null, time: () => 0, stance: stance[side], reach: 0, aim: 0 });
+  const gives: Record<Side, number[]> = { red: [], blue: [] };
+  const still = (side: Side): Track => ({ clip: null, time: () => 0, stance: stance[side], reach: 0, aim: 0, give: gives[side], frozen: hitStop, lean: { use: null } });
   /** Its contact (or `anchor`) lands on the beat's contact moment. */
   const drive = (side: Side, clip: Clip, anchor = clip.contact.t): Track =>
     ({ ...still(side), clip, time: (wall) => clipTime(clip, wall, hitStop, anchor) });
@@ -300,16 +656,30 @@ function buildSegment(scene: Scene, spec: SegmentSpec, stance: Record<Side, numb
     ({ ...still(side), clip, time: (wall) => Math.max(0, wall - CONTACT_MS - hitStop) });
   const afloat = (side: Side) => !!scene[side].afloat;
   const clipFor = (side: Side, role: Role) => getClip(scene[side].species, action, role, afloat(side), symmetric);
-  // Travel for approach is a share of the space between the two, not of a solved contact.
-  const open = () => Math.max(0, gapBetween(scene, stance));
+  // Travel for approach is a share of the space between the two, not of a solved contact, and leaves
+  // enough between them for the next lunge to be seen.
+  const open = () => Math.max(0, gapBetween(scene, stance) - scene.width * KEEP_GAP);
   /** The travel and pitch that land `side`'s strike on the other, posed by `against` or standing. */
   const solve = (side: Side, clip: Clip, against: Clip | null, move: Attack) => {
     const victim = other(side);
     const pose = samplePose(clip, clip.contact.t);
     const theirs = against ? samplePose(against, against.contact.t) : samplePose(getClip(scene[victim].species, "hit"), 0);
     const pair = RIGS[scene[side].species].contacts[move];
-    const found = seat(scene, side, { pose, dx: stance[side], aim: 0 }, { pose: theirs, dx: stance[victim], aim: 0 }, pair);
-    return { travel: found.dx - pose.root.shift * scene[side].scale, aim: found.aim, aimWith: pair.aim };
+    /** The strike seated on the victim as `guard` has it, and how far short of the body it stops. */
+    const seated = (guard: Lean | undefined) => {
+      const held = { pose: guard ? guarded(theirs, guard, 1) : theirs, dx: stance[victim], aim: 0 };
+      const found = seat(scene, side, { pose, dx: stance[side], aim: 0 }, held, pair);
+      const at = anchorPoint(scene, side, { pose, dx: found.dx, aim: found.aim, aimWith: pair.aim }, pair.strike[0]!);
+      return { found, guard, short: signedDistance(at, fighterPolygons(scene, victim, held)) };
+    };
+    // Plain first; a guard is taken up only where the blow can't get there otherwise. A grip has its own stances.
+    let best = seated(undefined);
+    for (const guard of move === "grapple" || against ? [] : RIGS[scene[victim].species].guards ?? []) {
+      if (best.short <= REACHED) break;
+      const next = seated(guard);
+      if (next.short < best.short) best = next;
+    }
+    return { travel: best.found.dx - pose.root.shift * scene[side].scale, aim: best.found.aim, aimWith: pair.aim, guard: best.guard };
   };
 
   let actorTrack: Track, targetTrack: Track;
@@ -328,13 +698,7 @@ function buildSegment(scene: Scene, spec: SegmentSpec, stance: Record<Side, numb
     }
     actorTrack = both.red;
     targetTrack = both.blue;
-    if (action === "grapple") {
-      actorTrack = takeHold(scene, "red", both.red, both.blue, true);
-      targetTrack = takeHold(scene, "blue", both.blue, both.red, true);
-      const [red, blue] = [actorTrack.grip!, targetTrack.grip!];
-      red.back = blue.points;
-      blue.back = red.points;
-    }
+    if (action === "grapple") [actorTrack, targetTrack] = lock(scene, both.red, both.blue);
   } else {
     const clip = clipFor(actor, "actor");
     actorTrack = drive(actor, clip);
@@ -356,22 +720,24 @@ function buildSegment(scene: Scene, spec: SegmentSpec, stance: Record<Side, numb
       const pose = samplePose(attack, attack.contact.t);
       const found = seat(scene, target, { pose, dx: stance[target], aim: 0 }, at, pair);
       targetTrack = { ...targetTrack, reach: found.dx - pose.root.shift * scene[target].scale, aim: found.aim, aimWith: pair.aim };
-      keepClear(scene, target, targetTrack, actorTrack);
     } else if (action === "grapple") {
       const reaction = clipFor(target, "target");
       const { travel } = solve(actor, clip, reaction, action);
       targetTrack = { ...drive(target, reaction), reach: travel * (1 - GRAPPLE_SHARE) };
-      actorTrack = takeHold(scene, actor, { ...actorTrack, reach: travel * GRAPPLE_SHARE }, targetTrack, false);
+      actorTrack = takeHold(scene, actor, { ...actorTrack, reach: travel * GRAPPLE_SHARE }, targetTrack);
     } else if (isAttack(action)) {
       const reaction = clipFor(target, "target");
-      const { travel, aim, aimWith } = solve(actor, clip, null, action);
+      const { travel, aim, aimWith, guard } = solve(actor, clip, null, action);
       actorTrack = { ...actorTrack, aim, aimWith, reach: travel };
-      targetTrack = react(target, reaction);
+      targetTrack = { ...react(target, reaction), guard };
     }
   }
 
   const tracks = { [actor]: actorTrack, [target]: targetTrack } as Record<Side, Track>;
   const segment: Segment = { ...spec, start: 0, hitStop, tracks, seed, dust: [], impact: null };
+
+  const sides: Side[] = symmetric ? ["red", "blue"] : [actor, target];
+  holdApart(scene, tracks, sides, symmetric, symmetric ? ["red", "blue"] : [actor], isAttack(action) ? action : null);
 
   const size = (side: Side) => clamp(scene[side].scale * 2.4, 0.95, 1.9);
   const dust = (t: number, side: Side, which: "front" | "hind" | "all") => {

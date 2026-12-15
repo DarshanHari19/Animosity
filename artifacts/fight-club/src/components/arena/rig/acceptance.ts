@@ -1,0 +1,177 @@
+/**
+ * The acceptance criteria for this phase, as one audit of what the stage would paint. Nothing here calls
+ * into the solver's own choices: it reads frames, geometry and the data declared on rigs and clips.
+ */
+import { describe, expect, it, beforeAll } from "vitest";
+import traits from "../../../../../api-server/server/traits.json";
+import { meetingOf, shapes, type Zone } from "./ink";
+import { apply } from "./pose";
+import { RIGS, SPECIES } from "./rigs";
+import { anchorPoint, fighterMatrices, fighterPolygons, layoutScene, signedDistance, toStage, type Fighter, type Scene } from "./scene";
+import { BEAT_MS, PHASE_MS } from "./clock";
+import { buildTimeline, frameAt, type Timeline } from "./timeline";
+import type { Attack, SegmentSpec, Side, Species, Terrain } from "./types";
+
+const mass = (name: Species) => (traits as unknown as { name: string; mass_kg: number }[]).find((a) => a.name === name)!.mass_kg;
+export const PHONE = { width: 358, height: 340 };
+export const DESKTOP = { width: 920, height: 440 };
+export const PAIRS = SPECIES.flatMap((a) => SPECIES.map((b) => [a, b] as const));
+const SIDES = ["red", "blue"] as const;
+const other = (s: Side): Side => (s === "red" ? "blue" : "red");
+
+const S = (action: SegmentSpec["action"], actor: Side | null, both?: boolean): SegmentSpec => ({ action, actor, both });
+/** Every move after several different ones, by either corner and by neither. */
+export const SEQUENCES: Record<string, SegmentSpec[]> = {
+  a: [S("approach", "red", true), S("charge", "red"), S("bite", "blue"), S("dodge", "red"), S("grapple", "blue"), S("finish", "red")],
+  b: [S("approach", "blue"), S("dodge", "red"), S("grapple", "red"), S("bite", "red"), S("charge", "blue"), S("finish", "blue")],
+  c: [S("charge", "blue"), S("grapple", null), S("dodge", "blue"), S("approach", "red"), S("bite", null), S("drive_off", "red")],
+  d: [S("approach", "red"), S("dodge", "blue"), S("breakoff", null), S("charge", null), S("grapple", "red"), S("drive_off", "blue")],
+};
+
+const ATTACKS = new Set(["charge", "bite", "grapple", "finish"]);
+/** The disc around an intended contact point inside which ink may meet: a mouthful or a paw's width. */
+const zoneRadius = (scale: number) => Math.min(40, Math.max(10, 20 * scale));
+const OFFSET = 2.5, FRAME = 1000 / 60;
+
+export type Faults = Record<"ground" | "ink" | "grip" | "snap" | "travel", string[]>;
+
+/** The worst fault per move, so a failure reads as a list of broken moves and not a wall of instants. */
+function collector() {
+  const found = new Map<string, { kind: keyof Faults; by: number; text: string }>();
+  return {
+    note(kind: keyof Faults, where: string, by: number, text: string) {
+      const key = `${kind}|${where}`;
+      if (by > 0 && by > (found.get(key)?.by ?? 0)) found.set(key, { kind, by, text: `${where}: ${text}` });
+    },
+    list(): Faults {
+      const out: Faults = { ground: [], ink: [], grip: [], snap: [], travel: [] };
+      for (const f of found.values()) out[f.kind].push(f.text);
+      return out;
+    },
+  };
+}
+
+/** Is this side's clip inside one of its named fast windows? */
+function authored(tl: Timeline, time: number, side: Side): string | null {
+  const beat = Math.min(tl.segments.length - 1, Math.floor(time / BEAT_MS));
+  const track = tl.segments[beat]!.tracks[side];
+  if (!track.clip) return null;
+  const t = track.time(time - beat * BEAT_MS);
+  return track.clip.quick?.find((q) => t >= q.from && t <= q.to)?.why ?? null;
+}
+
+/** How far the lowest foot is below where the pose puts it, in pixels; null where feet don't count. */
+function footing(scene: Scene, side: Side, fighter: Fighter): number | null {
+  const p = scene[side];
+  const rig = RIGS[p.species];
+  const legs = rig.parts.filter((part) => /^[nf][fh]\d$/.test(part.joint));
+  if (p.afloat || !legs.length) return null;
+  const m = fighterMatrices(scene, side, fighter);
+  let low = -Infinity;
+  for (const part of legs) for (const s of part.shapes) {
+    if (s.detail) continue;
+    s.pts.forEach((pt, i) => {
+      low = Math.max(low, toStage(p, apply(m[s.bind?.[i] ?? part.joint]!, pt), fighter.dx, fighter.dy)[1]);
+    });
+  }
+  return low - (scene.groundY - Math.max(0, fighter.pose.root.lift) * p.scale);
+}
+
+function auditBout(found: ReturnType<typeof collector>, scene: Scene, specs: readonly SegmentSpec[], label: string, step: number) {
+  const tl = buildTimeline(scene, specs, 4);
+  const phone = scene.width < 500;
+  specs.forEach((spec, beat) => {
+    const where = `${label}#${beat} ${spec.action} ${spec.actor ?? "both"}`;
+    const attack = ATTACKS.has(spec.action) ? (spec.action as Attack) : null;
+    const actors: readonly Side[] = spec.actor ? [spec.actor] : SIDES;
+    const falls = (side: Side) => (spec.action === "finish" || spec.action === "knockdown") && !actors.includes(side);
+
+    for (let wall = OFFSET; wall < BEAT_MS; wall += step) {
+      const f = frameAt(tl, beat * BEAT_MS + wall);
+      const polys = { red: fighterPolygons(scene, "red", f.fighters.red), blue: fighterPolygons(scene, "blue", f.fighters.blue) };
+      for (const side of SIDES) {
+        // Knockdowns and rolls are authored leaves of the ground; jumps are measured from their own height.
+        if ((falls(side) && wall > PHASE_MS) || authored(tl, beat * BEAT_MS + wall, side) === "roll") continue;
+        const error = footing(scene, side, f.fighters[side]);
+        if (error !== null) found.note("ground", `${where} ${side}`, Math.abs(error) - 2, `feet ${error.toFixed(1)}px below at ${wall}`);
+      }
+      const zones: Zone[] = attack ? actors.flatMap((side) => {
+        const pair = RIGS[scene[side].species].contacts[attack];
+        return pair.strike.map((name) =>
+          ({ at: anchorPoint(scene, side, f.fighters[side], name), r: zoneRadius(scene[side].scale) }));
+      }) : [];
+      const met = meetingOf(shapes(polys.red), shapes(polys.blue), zones);
+      if (met) found.note("ink", where, 1, `ink meets at ${met.map((v) => v.toFixed(0))} at ${wall}`);
+      if (spec.action === "grapple" && wall >= PHASE_MS && wall <= BEAT_MS - PHASE_MS) {
+        for (const side of actors) for (const name of RIGS[scene[side].species].contacts.grapple.strike) {
+          const gap = signedDistance(anchorPoint(scene, side, f.fighters[side], name), polys[other(side)]);
+          found.note("grip", `${where} ${side} ${name}`, gap - 6, `${gap.toFixed(1)}px off at ${wall}`);
+        }
+      }
+    }
+
+    const lunging: readonly Side[] = spec.action === "dodge" ? actors.map(other) : attack ? actors : [];
+    if (phone) for (const side of lunging) {
+      let back = Infinity;
+      for (let wall = 0; wall <= PHASE_MS; wall += 25) back = Math.min(back, frameAt(tl, beat * BEAT_MS + wall).fighters[side].dx);
+      const travel = frameAt(tl, beat * BEAT_MS + PHASE_MS).fighters[side].dx - back;
+      found.note("travel", `${where} ${side}`, 24 - travel, `travels ${travel.toFixed(1)}px`);
+    }
+  });
+
+  // One frame and two, from starts that share no grid with the solver.
+  const anchorsAt = (time: number) => {
+    const f = frameAt(tl, time);
+    return SIDES.map((side) => {
+      const m = fighterMatrices(scene, side, f.fighters[side]);
+      return Object.keys(RIGS[scene[side].species].anchors).map((name) => anchorPoint(scene, side, f.fighters[side], name, m));
+    });
+  };
+  for (const offset of [1.7, 9.4]) {
+    const seen: ReturnType<typeof anchorsAt>[] = [];
+    for (let i = 0, t = offset; t < tl.total; i++, t = offset + i * FRAME) {
+      seen.push(anchorsAt(t));
+      for (const frames of [1, 2]) {
+        const before = seen[i - frames];
+        if (!before) continue;
+        const from = t - frames * FRAME;
+        SIDES.forEach((side, s) => {
+          const why = authored(tl, from, side) ?? authored(tl, t, side);
+          // One percent of the stage per 5 ms, rounded as the criteria state it (3.6 px on the phone, 9.2 px
+          // on the desktop); authored strikes, leaps and turns may go five times that.
+          const limit = (Math.ceil(scene.width * 0.1) / 10) * ((frames * FRAME) / 5) * (why ? 5 : 1);
+          seen[i]![s]!.forEach(([x, y], a) => {
+            const [px, py] = before[s]![a]!;
+            const moved = Math.hypot(x - px, y - py);
+            const beat = Math.min(specs.length - 1, Math.floor(from / BEAT_MS));
+            found.note("snap", `${label}#${beat} ${specs[beat]!.action} ${side}`, moved - limit,
+              `${Object.keys(RIGS[scene[side].species].anchors)[a]} moved ${moved.toFixed(0)}px (limit ${limit.toFixed(0)}) at ${(t - beat * BEAT_MS).toFixed(0)}`);
+          });
+        });
+      }
+    }
+  }
+}
+
+export function audit(size: typeof PHONE, terrain: Terrain, sequences: Record<string, SegmentSpec[]> = SEQUENCES,
+  pairs: readonly (readonly [Species, Species])[] = PAIRS, step = 11): Faults {
+  const found = collector();
+  for (const [a, b] of pairs) {
+    const scene = layoutScene(size, { species: a, mass: mass(a) }, { species: b, mass: mass(b) }, terrain);
+    for (const [name, specs] of Object.entries(sequences)) auditBout(found, scene, specs, `${a} v ${b} ${name}`, step);
+  }
+  return found.list();
+}
+
+export function describeAcceptance(size: typeof PHONE, terrain: Terrain) {
+  describe(`acceptance: ${terrain}, ${size.width} wide, every pair`, () => {
+    let faults: Faults;
+    beforeAll(() => { faults = audit(size, terrain); }, 300_000);
+    const first = (list: string[]) => [list.length, ...list.slice(0, 12)];
+    it("keeps every standing foot on the ground", () => expect(first(faults.ground)).toEqual([0]));
+    it("lets ink meet only at intended contact points", () => expect(first(faults.ink)).toEqual([0]));
+    it("holds every grip within 6 px", () => expect(first(faults.grip)).toEqual([0]));
+    it("never snaps outside authored strikes, throws and rolls", () => expect(first(faults.snap)).toEqual([0]));
+    if (size.width < 500) it("gives every attack at least 24 px of travel", () => expect(first(faults.travel)).toEqual([0]));
+  });
+}

@@ -34,10 +34,10 @@ const SIGNATURE: Partial<Record<ActionName, Override>> = {
     ear: [0, 9, -5, 8, 0], trunk1: [0, -8, 8, -7, 0], trunk2: [0, -12, 12, -10, 0], trunk3: [0, -10, 14, -12, 4],
   }),
   retreat: tracks({
-    ear: [0, 14, 8, 14, 6], trunk1: [0, -20, -12, -18, -8], trunk2: [0, -26, -16, -22, -10], trunk3: [0, -20, -12, -18, -8],
+    ear: [0, 14, 8, 14, 6], trunk1: [0, -9, -6, -8, -4], trunk2: [0, -11, -7, -10, -4], trunk3: [0, -9, -5, -8, -4],
   }),
   charge: tracks({
-    ear: [0, -12, 10, 18, 16, 4], trunk1: [0, 30, 36, -32, -40, -6], trunk2: [0, 46, 50, -36, -42, -4], trunk3: [0, 40, 40, -36, -42],
+    ear: [0, -12, 10, 18, 16, 4], trunk1: [0, 22, 26, -22, -28, -4], trunk2: [0, 32, 36, -24, -28, -3], trunk3: [0, 28, 28, -24, -28],
   }),
   bite: tracks({ ear: [0, 16, -6, 8], trunk1: [0, 40, 22, -20], trunk2: [0, 54, 34, -16], trunk3: [0, 44, 30, -10] }),
   dodge: tracks({ ear: [0, -8, 20, -6, 4], trunk1: [0, 8, -40, -10, -6], trunk2: [0, 10, -44, -8, -4], trunk3: [0, 6, -40] }),
@@ -45,7 +45,7 @@ const SIGNATURE: Partial<Record<ActionName, Override>> = {
     ear: [0, 10, 16, 20, 8], trunk1: [0, -34, -30, -52, -20], trunk2: [0, -22, -52, -74, -40], trunk3: [0, -16, -72, -90, -58],
   }),
   finish: tracks({
-    ear: [0, 18, 22, -14, -6, 6, 18], trunk1: [0, -18, -22, 8, 4, -10, -22], trunk2: [0, -38, -46, 22, 14, -8, -44], trunk3: [0, -50, -60, 26, 18, -4, -56],
+    ear: [0, 18, 22, -14, -6, 6, 18], trunk1: [0, -13, -16, 6, 3, -8, -16], trunk2: [0, -27, -33, 16, 10, -6, -32], trunk3: [0, -36, -43, 19, 13, -3, -40],
   }),
   knockdown: tracks({
     ear: [0, 18, 6, -24, -10, -26, -28],
@@ -193,6 +193,8 @@ export const ELEPHANT: Rig = {
     grapple: { strike: ["trunk"], onto: ["face", "neck", "head", "shoulder", "back", "leg"], aim: { trunk1: 1, trunk2: 0.8, trunk3: 0.5, neck: 0.4 } },
     finish: { strike: ["tusk"], onto: ["face", "shoulder", "neck", "head", "flank", "leg"], aim: { neck: 1, head: 0.5 } },
   },
+  guards: [{ j: { trunk1: -30 } }],
+  holds: [{}, { j: { neck: -16, head: -18 } }, { j: { neck: 14, head: 10 } }, { rot: -18 }],
   marks: { scratch: ["mark_shoulder", "mark_flank", "mark_haunch"], scuff: ["mark_chest", "mark_belly", "mark_thigh"] },
   feet: {
     front: [{ joint: "nf2", at: [155, 136] }, { joint: "ff2", at: [131, 134] }],

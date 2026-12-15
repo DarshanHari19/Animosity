@@ -246,7 +246,7 @@ const HEAVY: Record<ActionName, Clip> = {
   ]),
   retreat: clip("retreat", 1400, 1100, "plant", 1400, [
     { t: 0 },
-    { t: 280, root: { shift: -7, lift: 2 }, j: { ...legs([14, 8], [18], [-10, 18], [-10, 12]), neck: -6, head: -6, tail1: 14 } },
+    { t: 280, ease: "linear", root: { shift: -7, lift: 2 }, j: { ...legs([14, 8], [18], [-10, 18], [-10, 12]), neck: -6, head: -6, tail1: 14 } },
     { t: 560, root: { shift: -14 }, j: { ...legs([-10, 14], [-12, 16], [16], [16]), neck: -6, head: -4, tail1: 6 } },
     { t: 840, root: { shift: -21, lift: 2 }, j: { ...legs([12, 8], [16], [-10, 14], [-8, 10]), neck: -4, head: -5, tail1: 14 } },
     { t: 1100, root: { shift: -26 }, j: { head: -3 } },
@@ -258,8 +258,8 @@ const HEAVY: Record<ActionName, Clip> = {
     { t: 580, ease: "in", root: { advance: 0.5, lift: 4 }, j: { ...legs([-34, 46], [18], [18], [-24, 24]), neck: 18, head: 10, tail1: 34, tail2: 14 } },
     { t: 850, ease: "out", root: { advance: 1, rot: -4 }, j: { ...legs([-24, 6], [18], [-12], [10]), neck: -6, head: -16, jaw: 14, tail1: 40, tail2: 18 } },
     { t: 1030, root: { advance: 1, rot: -5 }, j: { ...legs([-20, 6], [16], [-10], [8]), neck: -10, head: -18, jaw: 14, tail1: 26 } },
-    { t: 1300, root: { advance: 0.35, lift: 3 }, j: { ...legs([14], [-10, 18], [-10, 16], [10]), tail1: 8 } },
-    { t: 1500 },
+    { t: 1300, ease: "linear", root: { advance: 0.35, lift: 3 }, j: { ...legs([14], [-10, 18], [-10, 16], [10]), tail1: 8 } },
+    { t: 1500, ease: "linear" },
   ]),
   bite: clip("bite", 1200, 620, "hit", 780, [
     { t: 0 },
@@ -320,7 +320,7 @@ const HEAVY: Record<ActionName, Clip> = {
   threat: clip("threat", 2000, 700, "plant", 1500, [
     { t: 0 },
     { t: 360, root: { advance: 0.14 }, j: { ...legs([-10, 16]), neck: 8, head: 6, tail1: 14 } },
-    { t: 700, ease: "out", root: { advance: 0.3, rot: -8 }, j: { ...legs([-30, 46], [8, -8]), neck: -16, head: -18, jaw: 24, tail1: 36, tail2: 16 } },
+    { t: 700, ease: "linear", root: { advance: 0.3, rot: -8 }, j: { ...legs([-30, 46], [8, -8]), neck: -16, head: -18, jaw: 24, tail1: 36, tail2: 16 } },
     { t: 1100, root: { advance: 0.32 }, j: { neck: -8, head: -10, jaw: 16, tail1: 20 } },
     { t: 1500, root: { advance: 0.32, rot: -5 }, j: { ...legs([-18, 28]), neck: -16, head: -16, jaw: 22, tail1: 34, tail2: 14 } },
     { t: 2000, root: { advance: 0.3 }, j: { neck: -6, head: -6, jaw: 8, tail1: 18 } },
@@ -451,6 +451,27 @@ const SWIMMER: Record<ActionName, Clip> = {
 
 const FAMILY: Record<Family, Record<ActionName, Clip>> = { feline: FELINE, reptile: REPTILE, heavy: HEAVY, swimmer: SWIMMER };
 
+/** The fast stretches of each action, about its contact time: a blow and its wind-up, a leap, a turn to run, the recoil from being hit. */
+const QUICK: Partial<Record<ActionName, (contact: number) => NonNullable<Clip["quick"]>>> = {
+  charge: (t) => [{ from: 0, to: t + 200, why: "strike" }],
+  bite: (t) => [{ from: t - 320, to: t + 250, why: "strike" }],
+  finish: (t) => [{ from: 0, to: t + 320, why: "strike" }],
+  grapple: (t) => [{ from: 0, to: t + 100, why: "strike" }],
+  dodge: () => [{ from: 150, to: 720, why: "leap" }],
+  flee: () => [{ from: 100, to: 420, why: "turn" }],
+  hit: (t) => [{ from: 0, to: t + 140, why: "impact" }],
+  knockdown: (t) => [{ from: 0, to: t + 140, why: "impact" }],
+};
+
+/** A roll, from the last key before the figure starts to turn over to the first where it is upright again. */
+function rolling(clip: Clip): NonNullable<Clip["quick"]> {
+  const upright = clip.keys.map((k) => (k.root?.sy ?? 1) >= 1);
+  const first = upright.indexOf(false);
+  if (first < 0 || !clip.keys.some((k) => (k.root?.sy ?? 1) < 0)) return [];
+  const after = upright.indexOf(true, first);
+  return [{ from: clip.keys[Math.max(0, first - 1)]!.t, to: after < 0 ? clip.duration : clip.keys[after]!.t, why: "roll" }];
+}
+
 const cache = new Map<string, Clip>();
 
 /** Which clip each side of a move plays. The target gets its own, never a copy of the attacker's. */
@@ -502,6 +523,8 @@ export function getClip(species: Species, move: Move | ActionName, role: Role = 
     found = own ? own(base) : base;
     // A fallen animal floats as it fell.
     if (afloat && action !== "knockdown") found = swim(found, family);
+    const quick = QUICK[action];
+    if (quick) found = { ...found, quick: [...rolling(found), ...quick(found.contact.t)] };
     cache.set(key, found);
   }
   return found;
