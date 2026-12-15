@@ -137,6 +137,23 @@ export function fighterMatrices(scene: Scene, side: Side, f: Fighter): Matrices 
   return jointMatrices(rig, pose, afloat);
 }
 
+/** How far the drawing reaches back toward its own wall (stage px past it is positive), without building it. */
+export function behindWall(scene: Scene, side: Side, f: Fighter): number {
+  const p = scene[side];
+  const m = fighterMatrices(scene, side, f);
+  let edge = Infinity;
+  for (const part of RIGS[p.species].parts) for (const shape of part.shapes) {
+    if (shape.detail || (shape.eyes && shape.eyes !== f.pose.eyes)) continue;
+    for (let i = 0; i < shape.pts.length; i++) {
+      const t = m[shape.bind?.[i] ?? part.joint]!, [x, y] = shape.pts[i]!;
+      const along = t[0] * x + t[2] * y + t[4];
+      if (along < edge) edge = along;
+    }
+  }
+  // In its own frame both sides face the same way, so the back wall is at travel zero for either.
+  return -(p.ox + p.scale * edge + f.dx);
+}
+
 export function fighterPolygons(scene: Scene, side: Side, f: Fighter): Vec[][] {
   const p = scene[side];
   const m = fighterMatrices(scene, side, f);

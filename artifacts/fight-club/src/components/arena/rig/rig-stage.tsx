@@ -12,13 +12,15 @@ import { apply } from "./pose";
 import { matrixAttr, paintRig, pointsAttr, RigArt, show, write } from "./rig-art";
 import { RIGS } from "./rigs/registry";
 import { fighterMatrices, layoutScene, toStage, type Fighter, type Scene } from "./scene";
-import { buildTimeline, frameAt, heldFrame, type Frame, type Segment } from "./timeline";
+import { buildTimeline, frameAt, heldFrame, idleFrame, preparedBeats, preparing, type Frame, type Segment, type Timeline } from "./timeline";
 import type { Side, Species } from "./types";
 import "./rig.css";
 
 const SIDES: Side[] = ["red", "blue"];
 const FALLBACK_SIZE = { width: 358, height: 340 };
 const DASHES = 16, DUST = 48, STARS = 3;
+/** How long one stretch of preparation may hold the main thread: under 50 ms even at four times slower. */
+const SLICE_MS = 8;
 
 const points = (p: [number, number][]) => pointsAttr(p);
 
@@ -172,19 +174,27 @@ function bannerFor(scene: Scene, segment: Segment): string {
   return actionLine({ animal: scene[actor].species, action: segment.action, text: "", facts_used: [] });
 }
 
-export function RigStage({ red, blue, bout, playhead, reducedMotion }: {
+export function RigStage({ red, blue, bout, playhead, reducedMotion, onReady }: {
   red: StageFighter; blue: StageFighter; bout: Bout; playhead: Playhead; reducedMotion: boolean;
+  /** Called once the bout's first frame is painted: the moment to start the clock. */
+  onReady?: () => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const svg = useRef<SVGSVGElement>(null);
-  const [size, setSize] = useState(FALLBACK_SIZE);
+  // Unknown until measured, so that nothing is ever laid out or solved for a size that won't be used.
+  const [size, setSize] = useState<{ width: number; height: number } | null>(null);
+  const ready = useRef(onReady);
+  ready.current = onReady;
+  const announced = useRef<Timeline | null>(null);
   const [beat, setBeat] = useState(() => playhead.read().beat);
 
   useLayoutEffect(() => {
     const el = box.current!;
     const measure = () => {
-      if (!el.clientWidth || !el.clientHeight) return;
-      setSize((s) => (s.width === el.clientWidth && s.height === el.clientHeight ? s : { width: el.clientWidth, height: el.clientHeight }));
+      const { clientWidth: width, clientHeight: height } = el;
+      // An element with no size yet (hidden) gets the phone's, until it has one of its own.
+      if (!width || !height) return setSize((s) => s ?? FALLBACK_SIZE);
+      setSize((s) => (s?.width === width && s.height === height ? s : { width, height }));
     };
     measure();
     if (typeof ResizeObserver === "undefined") return;
@@ -194,36 +204,68 @@ export function RigStage({ red, blue, bout, playhead, reducedMotion }: {
   }, []);
 
   const scene = useMemo(
-    () => layoutScene(size, { species: red.name, mass: red.mass_kg }, { species: blue.name, mass: blue.mass_kg }, bout.terrain),
+    () => size && layoutScene(size, { species: red.name, mass: red.mass_kg }, { species: blue.name, mass: blue.mass_kg }, bout.terrain),
     [size, red.name, red.mass_kg, blue.name, blue.mass_kg, bout.terrain],
   );
-  const timeline = useMemo(() => buildTimeline(scene, bout.segments, 1), [scene, bout]);
+  // Kept for as long as the bout and the stage are the same, so a replay solves nothing again.
+  const timeline = useMemo(() => scene && buildTimeline(scene, bout.segments, 1), [scene, bout]);
 
   useLayoutEffect(() => {
+    if (!timeline) return;
     const nodes = collectNodes(svg.current!);
-    const draw = ({ ms, beat, marksThrough }: Snapshot) => {
-      paint(nodes, timeline.scene, reducedMotion ? heldFrame(timeline, ms) : frameAt(timeline, ms));
+    const show = ({ beat, marksThrough }: Snapshot, frame: Frame) => {
+      paint(nodes, timeline.scene, frame);
       const marks = marksAt(bout, marksThrough);
       for (const side of SIDES) paintMarks(nodes.marks[side], marks[side]);
       setBeat(beat);
     };
-    draw(playhead.read());
-    return playhead.subscribe(draw);
+    const draw = (at: Snapshot) => show(at, reducedMotion ? heldFrame(timeline, at.ms) : frameAt(timeline, at.ms));
+    const solved = () => preparedBeats(timeline) > Math.min(playhead.read().beat, timeline.segments.length - 1);
+    const arrive = () => {
+      draw(playhead.read());
+      if (announced.current === timeline) return;
+      announced.current = timeline;
+      ready.current?.();
+    };
+    // A bout already under way is painted as it stands; a new one waits, standing, while its first beat is solved.
+    let waiting = !solved() && playhead.read().ms === 0;
+    if (waiting) show(playhead.read(), idleFrame(timeline));
+    else arrive();
+    const unsubscribe = playhead.subscribe(draw);
+
+    const work = preparing(timeline);
+    let timer: ReturnType<typeof setTimeout>;
+    const slice = () => {
+      const until = performance.now() + SLICE_MS;
+      let done = false;
+      do done = !!work.next().done;
+      while (!done && !(waiting && solved()) && performance.now() < until);
+      if (waiting && solved()) {
+        waiting = false;
+        arrive();
+      }
+      if (!done) timer = setTimeout(slice, 0);
+    };
+    timer = setTimeout(slice, 0);
+    return () => {
+      clearTimeout(timer);
+      unsubscribe();
+    };
   }, [timeline, bout, reducedMotion, playhead]);
 
-  const segment = timeline.segments[Math.min(beat, timeline.segments.length - 1)];
-  const label = segment ? bannerFor(scene, segment) : null;
+  const segment = timeline?.segments[Math.min(beat, timeline.segments.length - 1)];
+  const label = scene && segment ? bannerFor(scene, segment) : null;
 
   return (
     <div ref={box} className="rl-stage" data-testid="rig-stage" data-motion={reducedMotion ? "reduced" : "full"} data-action={segment?.action}>
-      <svg ref={svg} viewBox={`0 0 ${size.width} ${size.height}`} width="100%" height="100%" role="img" aria-label={`${red.name} against ${blue.name}`}>
+      {size && scene && <svg ref={svg} viewBox={`0 0 ${size.width} ${size.height}`} width="100%" height="100%" role="img" aria-label={`${red.name} against ${blue.name}`}>
         <g data-testid="rig-scene">
           <ArenaBackdrop width={size.width} height={size.height} groundY={scene.groundY} flooded={scene.terrain === "ocean"} />
           <Fighters scene={scene} />
           <Water scene={scene} />
           <Effects wet={scene.waterY !== null} />
         </g>
-      </svg>
+      </svg>}
       {/* Outside the shaking layer: interface never moves. */}
       {label && <div className="rl-banner" data-testid="rig-banner">{label}</div>}
     </div>

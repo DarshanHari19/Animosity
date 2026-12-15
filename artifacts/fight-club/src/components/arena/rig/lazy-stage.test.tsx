@@ -37,9 +37,11 @@ describe("the lazy bout boundary", () => {
   it("loads no animal, clip, solver or stage with the page that mounts it", () => {
     const eager = loadedBy("./lazy-stage.tsx");
     expect(eager).toContain("./rigs/registry.ts");
-    for (const heavy of [...ART, "./clips.ts", "./scene.ts", "./timeline.ts", "./grip.ts", "./rig-stage.tsx"]) {
+    for (const heavy of [...ART, "./clips.ts", "./scene.ts", "./timeline.ts", "./grip.ts", "./rig-stage.tsx", "./playhead.ts", "./ink.ts"]) {
       expect(eager).not.toContain(heavy);
     }
+    // The clock is Motion's, which a page that only picks animals should not download.
+    for (const file of eager) expect(sources[file], file).not.toContain('from "framer-motion"');
   });
 
   it("keeps every animal's art and clips out of the stage itself, so each is fetched only when it fights", () => {

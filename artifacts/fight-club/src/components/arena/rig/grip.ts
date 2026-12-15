@@ -208,10 +208,10 @@ const EASED_REACH = 5;
  * over the other and the holder's feet where they were. `fixed` holds the holder's travel; `theirs` are
  * contact points the held animal brings of its own; `taken` are joints no point may ride.
  */
-export function chooseGrips(
+export function* chooseGrips(
   scene: Scene, side: Side, holder: Fighter, held: Fighter,
   options: { fixed?: number; theirs?: readonly Zone[]; taken?: ReadonlySet<string>; thorough?: boolean } = {},
-): Choice {
+): Generator<void, Choice, void> {
   const other: Side = side === "red" ? "blue" : "red";
   const pair = RIGS[scene[side].species].contacts.grapple;
   const radius = contactRadius(scene[side].scale) * 0.9;
@@ -231,7 +231,7 @@ export function chooseGrips(
 
   const chosen: typeof candidates = [];
   let hold: Hold | null = null, total = 0, clean = true;
-  pair.strike.forEach((_, n) => {
+  for (let n = 0; n < pair.strike.length; n++) {
     const names = pair.strike.slice(0, n + 1);
     const spread = (c: (typeof candidates)[number]) => (chosen[0] ? length(sub(c.stage, chosen[0].stage)) : 0);
     // A second hand takes hold near the first, but not on top of it.
@@ -239,7 +239,7 @@ export function chooseGrips(
     // Points from all over the facing side, not only the ones nearest a region.
     const list = open.length ? open : candidates;
     const tried = options.thorough ? list : [...list.slice(0, SHORTLIST), ...list.slice(SHORTLIST).filter((_, i) => i % 5 === 0)];
-    const reached = tried.map((c) => {
+    const measure = (c: (typeof candidates)[number]) => {
       const targets = gripTargets(scene, other, held, [...chosen, c].map((x) => x.point));
       const solved = solveHold(scene, side, holder, names, targets, options.fixed);
       const buried = Math.max(0, -signedDistance(targets[n]!, body) - 5);
@@ -248,7 +248,13 @@ export function chooseGrips(
       const cost = c.near * 0.2 + (chosen[0] ? Math.abs(spread(c) - height * 0.2) * 0.2 : 0)
         + buried * 2 + (gap > 1.5 ? 30 + gap * 12 : gap);
       return { c, cost, gap, solved };
-    }).sort((a, b) => a.cost - b.cost);
+    };
+    const reached: ReturnType<typeof measure>[] = [];
+    for (const c of tried) {
+      reached.push(measure(c));
+      if (reached.length % 8 === 0) yield;
+    }
+    reached.sort((a, b) => a.cost - b.cost);
 
     let best: ((typeof reached)[number] & { clean: boolean }) | null = null;
     for (const found of options.thorough ? reached.slice(0, FINALISTS * 4) : reached.slice(0, FINALISTS)) {
@@ -267,11 +273,12 @@ export function chooseGrips(
       const cost = found.cost + (short > 0 ? 60 + short * 12 : 0) + (off > 1.5 ? 60 + off * 12 : 0)
         + (stretched > EASED_REACH ? 30 + stretched * 12 : 0);
       if (!best || cost < best.cost) best = { ...found, cost, clean: found.gap <= IN_REACH && stretched <= EASED_REACH && short <= 0 && off <= 1.5 };
+      yield;
     }
     chosen.push(best!.c);
     hold = best!.solved;
     total += best!.cost;
     clean &&= best!.clean;
-  });
+  }
   return { points: chosen.map((c) => c.point), hold: hold!, cost: total, clean };
 }

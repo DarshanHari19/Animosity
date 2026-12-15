@@ -6,12 +6,12 @@
  */
 import { BEAT_MS, PHASE_MS, readClock, totalMs } from "./clock";
 import { getClip } from "./clips";
-import { CLEARANCE, contactRadius, headway, meetingOf, shapes, type Zone } from "./ink";
+import { CLEARANCE, contactRadius, headway, meetingOf, shapes, type Box, type Zone } from "./ink";
 import { burstPoints, dashLines, dustPuffs, DUST_LIFE, rng, shakeAt, type Line, type Offset, type Puff } from "./effects";
 import { chooseGrips, GRIP_GIVE, gripTargets, offFloor, hanging, limbAngles, solveHold, type GripPoint, type Hold } from "./grip";
 import { apply, bounds, samplePose } from "./pose";
 import { RIGS } from "./rigs/registry";
-import { signedDistance, anchorPoint, fighterMatrices, fighterPolygons, seat, toStage, type Fighter, type Scene } from "./scene";
+import { behindWall, signedDistance, anchorPoint, fighterMatrices, fighterPolygons, seat, toStage, type Fighter, type Scene } from "./scene";
 import type { AimWeights, Attack, Clip, Lean, Move, Pose, Role, SegmentSpec, Side, Vec } from "./types";
 
 export type { SegmentSpec };
@@ -118,6 +118,9 @@ export type Segment = SegmentSpec & {
   impact: { x: number; y: number } | null;
 };
 export type Timeline = { scene: Scene; segments: Segment[]; total: number };
+
+/** Work that can be left and come back to: it pauses every few milliseconds. */
+type Work<T> = Generator<void, T, void>;
 
 export type Fx = {
   burst: { x: number; y: number; r: number; age: number; points: Vec[]; inner: Vec[] } | null;
@@ -267,11 +270,7 @@ function holding(scene: Scene, side: Side, track: Track, fighter: Fighter, wall:
 }
 
 /** The fighter a track describes at a time within the beat, held clear of the other and inside its own back wall. */
-const fighterAt = (scene: Scene, side: Side, track: Track, wall: number, swaying = true): Fighter =>
-  placedAt(scene, side, track, wall, swaying).fighter;
-
-/** `fighterAt`, with the polygons it had to build to find the wall. */
-function placedAt(scene: Scene, side: Side, track: Track, wall: number, swaying = true): { fighter: Fighter; polys: Vec[][] } {
+function fighterAt(scene: Scene, side: Side, track: Track, wall: number, swaying = true): Fighter {
   const placement = scene[side];
   const own = clipFighter(scene, side, track, wall);
   const held = track.grip ? holding(scene, side, track, own, wall) : own;
@@ -281,13 +280,8 @@ function placedAt(scene: Scene, side: Side, track: Track, wall: number, swaying 
       * Math.sin(Math.min(wall - CONTACT_MS, Math.max(0, wall - CONTACT_MS - track.frozen)) / SWAY_MS) : 0;
   const back = eased(track, wall, scene.width) - sway;
   const fighter = back ? { ...held, dx: held.dx - back } : held;
-  const polys = fighterPolygons(scene, side, fighter);
-  let edge = placement.dir === 1 ? Infinity : -Infinity;
-  for (const poly of polys) for (const [x] of poly) edge = placement.dir === 1 ? Math.min(edge, x) : Math.max(edge, x);
-  const behind = placement.dir === 1 ? -edge : edge - scene.width;
-  if (behind <= -2) return { fighter, polys };
-  const by = placement.dir * (behind + 2);
-  return { fighter: { ...fighter, dx: fighter.dx + behind + 2 }, polys: polys.map((poly) => poly.map(([x, y]): Vec => [x + by, y])) };
+  const behind = behindWall(scene, side, fighter);
+  return behind > -2 ? { ...fighter, dx: fighter.dx + behind + 2 } : fighter;
 }
 
 /** Other distances to try a mutual grip from, as shares of the stage. */
@@ -297,6 +291,8 @@ const STRETCH = [0, -0.02, 0.02, -0.045, 0.045];
 const ROLL_GIVE = 4.5;
 /** The most either side of a mutual lock may be eased back while it is held. */
 const MAX_GIVE = 6;
+/** How far off a dodged strike is kept, and for how long either side of when it would land. */
+const MISS_BY = 8.5, MISS_MS = 112;
 /** How far short of each other, in pixels, two fighting points may meet. */
 const APART = [0, 4, 7];
 /** How many pairings of stances a mutual grip may try: on the first look, and on each closer one. */
@@ -306,7 +302,7 @@ const QUICK_TRIES = 24, CLOSE_TRIES = 12;
  * Gives `side`'s track a grip on the other: tries its stances against the ways the other can be caught, keeps
  * the best, and lets the lunge end where the grip is so the last of the approach closes on it.
  */
-function takeHold(scene: Scene, side: Side, mine: Track, theirs: Track): Track {
+function* takeHold(scene: Scene, side: Side, mine: Track, theirs: Track): Work<Track> {
   const holds = RIGS[scene[side].species].holds;
   let best: { lean: Lean; caught: Lean; points: GripPoint[]; cost: number } | null = null;
   // Plainer stances first; bounded, and a closer second look only if nothing clean turns up.
@@ -321,7 +317,7 @@ function takeHold(scene: Scene, side: Side, mine: Track, theirs: Track): Track {
       mine.lean.use = lean;
       theirs.lean.use = caught;
       const holder = clipFighter(scene, side, mine, CONTACT_MS), held = fighterAt(scene, other(side), theirs, CONTACT_MS, false);
-      const found = chooseGrips(scene, side, holder, held, { thorough });
+      const found = yield* chooseGrips(scene, side, holder, held, { thorough });
       const cost = found.cost + (lean.lift ?? 0) * 0.2;
       if (!best || found.clean || cost < best.cost) best = { lean, caught, points: found.points, cost };
       if (found.clean) break search;
@@ -342,7 +338,7 @@ function takeHold(scene: Scene, side: Side, mine: Track, theirs: Track): Track {
  * Both holding each other: they choose their stances together, and how close to come, splitting the distance
  * so neither is shown pulling the other in.
  */
-function lock(scene: Scene, red: Track, blue: Track): [Track, Track] {
+function* lock(scene: Scene, red: Track, blue: Track): Work<[Track, Track]> {
   const tracks: Record<Side, Track> = { red, blue };
   const holds = (side: Side) => RIGS[scene[side].species].holds;
   const names = (side: Side) => RIGS[scene[side].species].contacts.grapple.strike;
@@ -371,24 +367,24 @@ function lock(scene: Scene, red: Track, blue: Track): [Track, Track] {
     return Math.max(-headway(a, b, scene[lead].dir, zones), meetingOf(a, b, zones) ? 1 : -Infinity);
   };
   /** Tries one pairing from one end; true once the two have a clean hold on each other. */
-  const attempt = (lean: Record<Side, Lean>, lead: Side, stretch: number, thorough: boolean) => {
+  const attempt = function* (lean: Record<Side, Lean>, lead: Side, stretch: number, thorough: boolean): Work<boolean> {
     red.lean.use = lean.red;
     blue.lean.use = lean.blue;
     const lift = ((lean.red.lift ?? 0) + (lean.blue.lift ?? 0)) * 0.2;
     const follow = other(lead);
     const l = clipFighter(scene, lead, tracks[lead], CONTACT_MS), f = clipFighter(scene, follow, tracks[follow], CONTACT_MS);
     // The leader's point sets how close the two come.
-    let first = chooseGrips(scene, lead, l, f, { taken: limbs(follow), theirs: touch(follow, f, true), thorough });
+    let first = yield* chooseGrips(scene, lead, l, f, { taken: limbs(follow), theirs: touch(follow, f, true), thorough });
     // Nothing clean at the distance its own reach asks for: try standing a little nearer or further off.
     if (stretch) {
       const dx = first.hold.dx + stretch * scene.width;
-      first = chooseGrips(scene, lead, l, f, { fixed: dx, taken: limbs(follow), theirs: touch(follow, f, true), thorough });
+      first = yield* chooseGrips(scene, lead, l, f, { fixed: dx, taken: limbs(follow), theirs: touch(follow, f, true), thorough });
     }
     if (best && first.cost + lift >= best.cost) return false;
     const share = (first.hold.dx - l.dx) / 2;
     const reaching = { ...l, dx: l.dx + share, dy: first.hold.dy, bend: first.hold.to };
     const near = { ...f, dx: f.dx + share };
-    const second = chooseGrips(scene, follow, near, reaching, { fixed: near.dx, theirs: touch(lead, reaching, true), thorough });
+    const second = yield* chooseGrips(scene, follow, near, reaching, { fixed: near.dx, theirs: touch(lead, reaching, true), thorough });
     // Look once more now both have closed their limbs.
     const closed = { ...near, dy: second.hold.dy, bend: second.hold.to };
     const short = overlap(lead, reaching, closed);
@@ -446,7 +442,16 @@ function lock(scene: Scene, red: Track, blue: Track): [Track, Track] {
     best = { lead, lean, share, points, cost, give };
     return true;
   };
-  const locked = pairs.some((lean) => leaders.some((lead) => APART.some((apart) => tips(lean, lead, apart))));
+  let locked = false;
+  touching: for (const lean of pairs) {
+    for (const lead of leaders) {
+      for (const apart of APART) {
+        locked = tips(lean, lead, apart);
+        yield;
+        if (locked) break touching;
+      }
+    }
+  }
   // The search is bounded so that preparing a beat stays quick: a first look across the pairings, then a
   // closer one at the best distances, then a little nearer and further off.
   const rounds = [
@@ -459,7 +464,7 @@ function lock(scene: Scene, red: Track, blue: Track): [Track, Track] {
     for (const lean of pairs) {
       for (const stretch of stretches) {
         for (const lead of leaders) {
-          if (attempt(lean, lead, stretch, thorough)) break search;
+          if (yield* attempt(lean, lead, stretch, thorough)) break search;
           if (--left <= 0) continue search;
         }
       }
@@ -512,7 +517,9 @@ const eased = ({ give, landing, frozen }: Track, wall: number, width: number) =>
  * `order` says who gives ground first; a side against its own wall passes what it can't give to the other.
  * `split` shares it between them, for a move neither is shown winning.
  */
-function holdApart(scene: Scene, tracks: Record<Side, Track>, order: Side[], split: boolean, strikers: Side[], move: Attack | null) {
+function* holdApart(scene: Scene, tracks: Record<Side, Track>, order: Side[], split: boolean, strikers: Side[], move: Attack | null,
+  /** The strike a dodge is getting out of the way of. */
+  dodged?: { by: Side; point: string }): Work<void> {
   const gripped = move === "grapple";
   const blow = !!move && !gripped;
   /** The blow is landed, and held, until the hit-stop is over. */
@@ -521,19 +528,31 @@ function holdApart(scene: Scene, tracks: Record<Side, Track>, order: Side[], spl
   const need: Record<Side, number[]> = { red: new Array(count).fill(0), blue: new Array(count).fill(0) };
   /** How far the two must be eased apart at `wall`; negative is the daylight between them. */
   const shortAt = (wall: number) => {
-    const red = placedAt(scene, "red", tracks.red, wall), blue = placedAt(scene, "blue", tracks.blue, wall);
-    const posed = { red: red.fighter, blue: blue.fighter };
-    const polys = { red: red.polys, blue: blue.polys };
+    const posed = { red: fighterAt(scene, "red", tracks.red, wall), blue: fighterAt(scene, "blue", tracks.blue, wall) };
+    const polys = { red: fighterPolygons(scene, "red", posed.red), blue: fighterPolygons(scene, "blue", posed.blue) };
+    // A dodged blow has to be seen to miss, so about the instant it would land its point is kept well off.
+    const wide = dodged && Math.abs(wall - CONTACT_MS) <= MISS_MS
+      ? MISS_BY - signedDistance(anchorPoint(scene, dodged.by, posed[dodged.by], dodged.point), polys[other(dodged.by)]) : -Infinity;
     const a = shapes(polys.red), b = shapes(polys.blue);
     // Further apart than anything asks about: the daylight between their boxes is answer enough.
     const daylight = scene.red.dir === 1 ? b.box.minX - a.box.maxX : a.box.minX - b.box.maxX;
-    if (daylight >= scene.width * 0.06) return { short: -daylight, polys };
+    const boxes = [a.box, b.box];
+    if (daylight >= scene.width * 0.06) return { short: -daylight, polys, boxes };
     const zones: Zone[] = !move ? [] : strikers.flatMap((side) => RIGS[scene[side].species].contacts[move].strike.map((name) => ({
       at: anchorPoint(scene, side, posed[side], name), r: contactRadius(scene[side].scale) * 0.9, still: side === "blue",
     })));
-    // How far one could slide says nothing of an overlap already behind the point of contact, so look too.
-    const slide = -headway(a, b, scene.red.dir, zones, CLEARANCE + 0.5, scene.width * 0.06);
-    return { short: slide <= 0 && meetingOf(a, b, zones) ? 1.5 : slide, polys };
+    // Most looks find them apart, which is quick to tell; how far one could slide is only worked out where
+    // they meet. A miss is graded, for deciding where to look again.
+    const gap = CLEARANCE + 0.5;
+    if (!meetingOf(a, b, zones, gap)) {
+      // Each grade is no more than the daylight really there, so doubt means looking again.
+      const near = [6, scene.width * 0.02, scene.width * 0.04];
+      const within = near.findIndex((d) => meetingOf(a, b, zones, gap + d));
+      const short = -[0.1, ...near][within < 0 ? near.length : within]!;
+      return { short: wide > 0 ? wide : short, polys, boxes };
+    }
+    const slide = -headway(a, b, scene.red.dir, zones, gap, scene.width * 0.06);
+    return { short: Math.max(wide > 0 ? wide : -Infinity, slide > 0 ? slide : meetingOf(a, b, zones) ? 1.5 : slide), polys, boxes };
   };
   /** Records at sample `i` what each side must give, on top of what it already is giving where looked. */
   const give = (i: number, { short, polys }: ReturnType<typeof shortAt>, already: Record<Side, number> = { red: 0, blue: 0 }) => {
@@ -574,16 +593,26 @@ function holdApart(scene: Scene, tracks: Record<Side, Track>, order: Side[], spl
     const at = Math.min(i, count - 1);
     const now = shortAt(Math.min(BEAT_MS, at * GIVE_STEP));
     give(at, now);
-    if (before.short > -close || now.short > -close) {
+    const moved = Math.max(...now.boxes.flatMap((box, side) => (Object.keys(box) as (keyof Box)[])
+      .map((edge) => Math.abs(box[edge] - before.boxes[side]![edge]))));
+    const nearest = Math.max(before.short, now.short);
+    if (nearest > -Math.min(close, moved * 1.5 + 4)) {
       for (const part of quickly((i - 2) * GIVE_STEP, at * GIVE_STEP) ? [0.25, 0.5, 0.75] : [0.5]) {
         const between = shortAt(Math.min(BEAT_MS, (i - 2 + 2 * part) * GIVE_STEP));
         give(i - 2, between);
         give(i - 1, between);
         give(at, between);
       }
-      if (before.short > -close / 3 || now.short > -close / 3) near.add(i - 2).add(i - 1);
+      if (nearest > -6) near.add(i - 2).add(i - 1);
     }
     before = now;
+    yield;
+  }
+  // Everything starts moving again at once when the hit-stop ends, which is its own brief chance to collide.
+  if (blow) for (const wall of [landedBy + 1, landedBy + 5]) {
+    const i = Math.floor(wall / GIVE_STEP), now = shortAt(wall);
+    give(i, now);
+    give(i + 1, now);
   }
   const slope = scene.width * (gripped ? GRIP_SLOPE : GIVE_SLOPE) * GIVE_STEP;
   // Nothing before or after a blow may pull it short of where it lands.
@@ -623,29 +652,34 @@ function holdApart(scene: Scene, tracks: Record<Side, Track>, order: Side[], spl
   ease();
   // Then the finished poses are looked at again wherever the two were close, and whatever still touches is
   // given on top: easing one side moves what it reaches with, so one pass isn't always enough.
+  let again: Iterable<number> = near;
   for (let pass = 0; pass < 2; pass++) {
-    let more = false;
-    for (const i of near) {
-      for (const part of [0.25, 0.75]) {
+    const changed = new Set<number>();
+    for (const i of again) {
+      // Where neither has been eased, the poses are the ones already looked at.
+      if (!tracks.red.give[i] && !tracks.blue.give[i]) continue;
+      yield;
+      for (const part of quickly(i * GIVE_STEP, (i + 1) * GIVE_STEP) ? [0.25, 0.75] : [0.5]) {
         const wall = Math.min(BEAT_MS, (i + part) * GIVE_STEP);
         const now = shortAt(wall);
         if (!(now.short > 0.4)) continue;
         const already = { red: eased(tracks.red, wall, scene.width), blue: eased(tracks.blue, wall, scene.width) };
-        more = give(i, now, already) || more;
-        more = give(i + 1, now, already) || more;
+        const here = give(i, now, already), next = give(i + 1, now, already);
+        if (here || next) changed.add(Math.max(0, i - 1)).add(i).add(i + 1);
       }
     }
-    if (!more) break;
+    if (!changed.size) break;
     ease();
+    again = changed;
   }
 }
 
-function buildSegment(scene: Scene, spec: SegmentSpec, stance: Record<Side, number>, seed: number): Segment {
+function* buildSegment(scene: Scene, spec: SegmentSpec, stance: Record<Side, number>, seed: number): Work<Segment> {
   const action = spec.action;
   // With no known actor both sides act the move, and neither is shown winning it.
   const actor = spec.actor ?? "red", target = other(actor);
   const symmetric = spec.actor === null;
-  const hitStop = HITS.has(action) ? Math.round(45 + rng(seed)() * 30) : 0;
+  const hitStop = hitStopOf(action, seed);
   const gives: Record<Side, number[]> = { red: [], blue: [] };
   const still = (side: Side): Track => ({ clip: null, time: () => 0, stance: stance[side], reach: 0, aim: 0, give: gives[side], frozen: hitStop, lean: { use: null } });
   /** Its contact (or `anchor`) lands on the beat's contact moment. */
@@ -698,7 +732,7 @@ function buildSegment(scene: Scene, spec: SegmentSpec, stance: Record<Side, numb
     }
     actorTrack = both.red;
     targetTrack = both.blue;
-    if (action === "grapple") [actorTrack, targetTrack] = lock(scene, both.red, both.blue);
+    if (action === "grapple") [actorTrack, targetTrack] = yield* lock(scene, both.red, both.blue);
   } else {
     const clip = clipFor(actor, "actor");
     actorTrack = drive(actor, clip);
@@ -724,7 +758,7 @@ function buildSegment(scene: Scene, spec: SegmentSpec, stance: Record<Side, numb
       const reaction = clipFor(target, "target");
       const { travel } = solve(actor, clip, reaction, action);
       targetTrack = { ...drive(target, reaction), reach: travel * (1 - GRAPPLE_SHARE) };
-      actorTrack = takeHold(scene, actor, { ...actorTrack, reach: travel * GRAPPLE_SHARE }, targetTrack);
+      actorTrack = yield* takeHold(scene, actor, { ...actorTrack, reach: travel * GRAPPLE_SHARE }, targetTrack);
     } else if (isAttack(action)) {
       const reaction = clipFor(target, "target");
       const { travel, aim, aimWith, guard } = solve(actor, clip, null, action);
@@ -737,7 +771,8 @@ function buildSegment(scene: Scene, spec: SegmentSpec, stance: Record<Side, numb
   const segment: Segment = { ...spec, start: 0, hitStop, tracks, seed, dust: [], impact: null };
 
   const sides: Side[] = symmetric ? ["red", "blue"] : [actor, target];
-  holdApart(scene, tracks, sides, symmetric, symmetric ? ["red", "blue"] : [actor], isAttack(action) ? action : null);
+  yield* holdApart(scene, tracks, sides, symmetric, symmetric ? ["red", "blue"] : [actor], isAttack(action) ? action : null,
+    action === "dodge" && !symmetric ? { by: target, point: RIGS[scene[target].species].contacts.charge.strike[0]! } : undefined);
 
   const size = (side: Side) => clamp(scene[side].scale * 2.4, 0.95, 1.9);
   const dust = (t: number, side: Side, which: "front" | "hind" | "all") => {
@@ -789,6 +824,16 @@ function gapBetween(scene: Scene, stance: Record<Side, number>): number {
   return edge("blue") - edge("red");
 }
 
+/** How long a blow freezes the beat it lands in. */
+const hitStopOf = (action: SegmentSpec["action"], seed: number) => (HITS.has(action) ? Math.round(45 + rng(seed)() * 30) : 0);
+
+/** The unsolved part of each timeline: how far it has got, and the work that takes it one pause further. */
+const progress = new WeakMap<Timeline, { done: number; step(): void }>();
+
+/**
+ * The bout, solved only as it is asked for: a segment's tracks are worked out the first time they are read,
+ * along with every beat before it, since each starts where the last one left the two.
+ */
 export function buildTimeline(scene: Scene, specs: readonly SegmentSpec[], seed: number): Timeline {
   const segments: Segment[] = [];
   const stance: Record<Side, number> = { red: 0, blue: 0 };
@@ -798,15 +843,54 @@ export function buildTimeline(scene: Scene, specs: readonly SegmentSpec[], seed:
     const gap = Math.max(0, gapBetween(scene, stance));
     for (const side of lone.actor ? [lone.actor] : (["red", "blue"] as const)) stance[side] = gap * (lone.actor ? 0.7 : 0.4);
   }
+  const solved: Segment[] = [];
+  const seedOf = (i: number) => specs[i]!.seed ?? seed * 101 + i * 17 + 1;
+  let current: Work<Segment> | null = null;
+  const state = {
+    done: 0,
+    step() {
+      const i = state.done;
+      current ??= buildSegment(scene, specs[i]!, stance, seedOf(i));
+      const next = current.next();
+      if (!next.done) return;
+      current = null;
+      const segment = next.value;
+      segment.start = i * BEAT_MS;
+      for (const side of ["red", "blue"] as const) stance[side] = fighterAt(scene, side, segment.tracks[side], BEAT_MS).dx;
+      solved.push(segment);
+      state.done++;
+    },
+  };
+  const solve = (i: number) => {
+    while (state.done <= i) state.step();
+    return solved[i]!;
+  };
   specs.forEach((spec, i) => {
-    const segment = buildSegment(scene, spec, stance, spec.seed ?? seed * 101 + i * 17 + 1);
-    segment.start = i * BEAT_MS;
-    for (const side of ["red", "blue"] as const) {
-      stance[side] = fighterAt(scene, side, segment.tracks[side], BEAT_MS).dx;
-    }
-    segments.push(segment);
+    segments.push({
+      ...spec, seed: seedOf(i), start: i * BEAT_MS, hitStop: hitStopOf(spec.action, seedOf(i)),
+      get tracks() { return solve(i).tracks; },
+      get dust() { return solve(i).dust; },
+      get impact() { return solve(i).impact; },
+    });
   });
-  return { scene, segments, total: totalMs(specs.length) };
+  const tl = { scene, segments, total: totalMs(specs.length) };
+  progress.set(tl, state);
+  return tl;
+}
+
+/** How many beats of a timeline are solved. */
+export const preparedBeats = (tl: Timeline) => progress.get(tl)!.done;
+
+/**
+ * Solves the rest of a timeline a few milliseconds at a time, beat by beat in playing order. Drive it as
+ * slowly as you like; asking for a frame further on simply finishes what is needed first.
+ */
+export function* preparing(tl: Timeline): Work<void> {
+  const state = progress.get(tl)!;
+  while (state.done < tl.segments.length) {
+    state.step();
+    yield;
+  }
 }
 
 const NO_FX = (): Fx => ({ burst: null, accent: null, dashes: [], dust: [], stars: [], shake: { x: 0, y: 0 } });
@@ -845,7 +929,8 @@ function fightersAt(tl: Timeline, seg: Segment, wall: number): Record<Side, Figh
 }
 
 /** Both fighters standing at their corners: a bout with nothing to play. */
-function idleFrame(tl: Timeline): Frame {
+/** Both standing where the bout begins, which needs nothing solved. */
+export function idleFrame(tl: Timeline): Frame {
   const stand = (side: Side): Fighter => ({ pose: samplePose(getClip(tl.scene[side].species, "hit"), 0), dx: 0, aim: 0 });
   return { fighters: { red: stand("red"), blue: stand("blue") }, fx: NO_FX() };
 }
