@@ -8,7 +8,7 @@ import traits from "../../../../../api-server/server/traits.json";
 import { hanging } from "./grip";
 import { apart, meetingOf, REACH, shapes, type Shapes, type Zone } from "./ink";
 import { FACE_VISIBLE, facesCovered, gripCovered, GRIP_VISIBLE, limbPolygons } from "./look";
-import { apply } from "./pose";
+import { apply, samplePose } from "./pose";
 import { RIGS, SPECIES } from "./rigs";
 import { anchorPoint, fighterMatrices, fighterPolygons, fighterShapes, layoutScene, signedDistance, SOLE_INK, toStage, type Fighter, type Scene } from "./scene";
 import { buildBout } from "./bout";
@@ -122,7 +122,9 @@ function declaredUp(tl: Timeline, time: number, side: Side, foot: Foot): boolean
   const track = tl.segments[beat]!.tracks[side];
   const wall = time - beat * BEAT_MS;
   // A stance is taken up and let go of around the hold.
-  if (track.lean.use?.lifted?.includes(foot) && wall >= PHASE_MS - 250 && wall <= BEAT_MS - PHASE_MS + 650) return true;
+  // The stance carries the clip's own contact lifts with it, from a little before the grip closes until it has let go.
+  if (track.lean.use && wall >= PHASE_MS - 500 && wall <= BEAT_MS - PHASE_MS + 740
+    && (track.lean.use.lifted?.includes(foot) || (track.clip && (samplePose(track.clip, track.clip.contact.t).free?.[foot] ?? 0) > 0))) return true;
   if (!track.clip) return false;
   const t = track.time(wall);
   return !!track.clip.lifts?.some((l) => l.feet.includes(foot) && t > l.from && (l.to === undefined || t < l.to));
@@ -188,6 +190,7 @@ export function auditBout(found: ReturnType<typeof collector>, scene: Scene, spe
 
     // How long each face is covered, in ms: while a roll, a fall or a blow on it is happening, and at any other time.
     const during: Record<Side, number> = { red: 0, blue: 0 }, otherwise: Record<Side, number> = { red: 0, blue: 0 };
+    const spans: Record<Side, [number, number]> = { red: [Infinity, 0], blue: [Infinity, 0] };
     const blowOnFace = (behind: Side) => !!attack && actors.some((side) => side !== behind
       && RIGS[scene[side].species].contacts[attack].onto.some((region) => region === "face" || region === "head"));
     for (let wall = OFFSET; wall < BEAT_MS; wall += step) {
@@ -223,6 +226,7 @@ export function auditBout(found: ReturnType<typeof collector>, scene: Scene, spe
           const now = beat * BEAT_MS + wall;
           const event = authored(tl, now, behind) === "roll" || (falls(behind) && wall > PHASE_MS) || (blowOnFace(behind) && wall >= STRIKE[0] && wall <= STRIKE[1]);
           (event ? during : otherwise)[behind] += FACE_STEP;
+          if (!event) spans[behind] = [Math.min(spans[behind][0], Math.round(wall)), Math.max(spans[behind][1], Math.round(wall))];
         }
         // Each gripping limb of the holder, by itself, stays at least 60% in view.
         if (spec.action === "grapple" && spec.actor === behind && wall >= HOLD[0] && wall <= HOLD[1]) {
@@ -239,7 +243,7 @@ export function auditBout(found: ReturnType<typeof collector>, scene: Scene, spe
     }
 
     for (const side of SIDES) {
-      found.note("face", `${where} ${side}`, otherwise[side], `its face is covered for ${otherwise[side]} ms outside any roll, fall or blow`);
+      found.note("face", `${where} ${side}`, otherwise[side], `its face is covered for ${otherwise[side]} ms outside any roll, fall or blow (from ${spans[side][0]} to ${spans[side][1]})`);
       found.note("face", `${where} ${side} event`, during[side] - COVER_MS, `its face is covered for ${during[side]} ms in a roll, fall or blow`);
     }
     // A blow lands on its target: the striking anchor is at the other's surface, and not buried in it, once it has landed.

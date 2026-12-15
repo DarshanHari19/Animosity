@@ -17,6 +17,8 @@ export type Cell = {
   on: string[];
   /** Who is painted over the other. */
   front: "holder" | "held";
+  /** How far the holder is backed off its grip, in px, where the default leaves a face covered or a limb past its grip. */
+  off?: number;
 };
 
 /** Every cell, authored, keyed `holder>held` by body type. Down is positive for neck and head. */
@@ -25,15 +27,15 @@ export const CELLS: Record<string, Cell> = {
   "quad>long": { holder: { rot: -30, j: { neck: -10 }, lifted: ["nf", "ff"] }, held: {}, on: ["face", "face"], front: "holder" },
   "quad>heavy": { holder: {}, held: {}, on: ["leg", "face"], front: "holder" },
   "quad>upright": { holder: { rot: -10 }, held: { rot: -14, j: { neck: -30, head: -24 }, lifted: ["nf", "ff"] }, on: ["leg", "leg"], front: "holder" },
-  "long>quad": { holder: {}, held: { rot: -10, j: { neck: -24, head: -20 }, lifted: ["nf", "ff"] }, on: ["shoulder"], front: "holder" },
+  "long>quad": { holder: {}, held: { rot: -10, j: { neck: -24, head: -20 }, lifted: ["nf", "ff"] }, on: ["leg"], front: "holder" },
   "long>long": { holder: { j: { neck: -12, head: -14 } }, held: { rot: -10, j: { neck: -24, head: -20 }, lifted: ["nf", "ff"] }, on: ["leg"], front: "holder" },
-  "long>heavy": { holder: {}, held: { rot: -10, j: { neck: -24, head: -20 }, lifted: ["nf", "ff"] }, on: ["neck"], front: "holder" },
+  "long>heavy": { holder: {}, held: { rot: -10, j: { neck: -24, head: -20 }, lifted: ["nf", "ff"] }, on: ["leg"], front: "holder" },
   "long>swimmer": { holder: {}, held: {}, on: ["face"], front: "holder" },
-  "long>upright": { holder: { j: { neck: -12, head: -14 } }, held: { rot: -10, j: { neck: -24, head: -20 }, lifted: ["nf", "ff"] }, on: ["flank"], front: "holder" },
+  "long>upright": { holder: { j: { neck: -12, head: -14 } }, held: { rot: -10, j: { neck: -24, head: -20 }, lifted: ["nf", "ff"] }, on: ["leg"], front: "holder" },
   "heavy>quad": { holder: {}, held: {}, on: ["neck"], front: "held" },
-  "heavy>long": { holder: {}, held: { j: { neck: 30, head: 26 } }, on: ["neck"], front: "held" },
+  "heavy>long": { holder: {}, held: { j: { neck: 30, head: 26 } }, on: ["face"], front: "held" },
   "heavy>upright": { holder: {}, held: {}, on: ["neck"], front: "held" },
-  "swimmer>quad": { holder: {}, held: { rot: -10, j: { neck: -24, head: -20 }, lifted: ["nf", "ff"] }, on: ["leg"], front: "held" },
+  "swimmer>quad": { holder: {}, held: { rot: -10, j: { neck: -24, head: -20 }, lifted: ["nf", "ff"] }, on: ["face"], front: "held" },
   "swimmer>upright": { holder: {}, held: { rot: -10, j: { neck: -24, head: -20 }, lifted: ["nf", "ff"] }, on: ["leg"], front: "holder" },
   "upright>long": { holder: { rot: 0, j: { neck: -8, head: 4 }, lifted: ["nf", "ff"] }, held: {}, on: ["face", "face"], front: "holder" },
   "upright>heavy": { holder: { rot: 0, j: { neck: -8, head: 4 }, lifted: ["nf", "ff"] }, held: {}, on: ["leg", "leg"], front: "holder" },
@@ -48,8 +50,25 @@ export const CELLS: Record<string, Cell> = {
   "upright>upright": { holder: { rot: -35, j: { neck: -8, head: 4 }, lifted: ["nf", "ff"] }, held: {}, on: ["face", "face"], front: "holder" },
 };
 
-/** The hold of a `holder` body type on a `held` one. */
-export const cellFor = (holder: Body, held: Body): Cell => CELLS[`${holder}>${held}`]!;
+/**
+ * Where one cell can't serve a held that is much larger or much smaller than the holder, a variant of it for that
+ * size, keyed `holder>held/larger` or `holder>held/smaller`. Never for a single pair of animals.
+ */
+export const VARIANTS: Record<string, Cell> = {
+  // A lion on an elephant three times its height: its paw on the face covers a fifth of it in deep water, so it takes the trunk.
+  "quad>heavy/larger": { holder: {}, held: {}, on: ["trunk", "leg"], front: "holder" },
+  // Against a swimmer that big it stands lower, so its chest and paws leave the face clear.
+  "quad>swimmer/larger": { holder: { rot: 0, j: { neck: -30, head: 0 } }, held: {}, on: ["face", "face"], front: "holder" },
+};
+/** Larger or smaller than the holder, by painted height, at least this many times over. */
+export const SIZE_SPLIT = 2;
+
+/** The hold of a `holder` body type on a `held` one, the held's painted height being `ratio` times the holder's. */
+export const cellFor = (holder: Body, held: Body, ratio = 1): Cell => {
+  const key = `${holder}>${held}`;
+  const variant = ratio >= SIZE_SPLIT ? VARIANTS[`${key}/larger`] : ratio <= 1 / SIZE_SPLIT ? VARIANTS[`${key}/smaller`] : undefined;
+  return variant ?? CELLS[key]!;
+};
 
 /**
  * Authored lock-ups, for a clinch with no named actor: one stance for each body type, and where another body type

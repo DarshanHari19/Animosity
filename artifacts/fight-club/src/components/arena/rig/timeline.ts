@@ -35,6 +35,9 @@ const HITS = new Set<Move>(["charge", "bite", "grapple", "finish"]);
 const isAttack = (move: Move): move is Attack => HITS.has(move);
 /** A grapple is met halfway: the actor covers this share of the distance. */
 const GRAPPLE_SHARE = 0.6;
+/** How far a holder stands back from its grip, in px; each of two in a lock-up, half of it. */
+const HOLD_OFF = 6;
+const LOCK_OFF = 1.5;
 /** How far a clinch rocks, as a share of the stage, and how quickly. */
 const SWAY = 0.006, SWAY_MS = 130;
 /** How far apart a second gripping anchor sits from the first when both press the same place. */
@@ -48,7 +51,7 @@ const SETTLE_MS = BEAT_MS - PHASE_MS;
  * Clip time at `wall` ms into a beat, with the clip's `anchor` (its contact) pinned to CONTACT_MS and held
  * there for the hit-stop. Wind-ups play at their own speed unless they are too long for the approach.
  */
-export function clipTime(clip: Clip, wall: number, hitStop: number, anchor = clip.contact.t): number {
+export function clipTime(clip: Clip, wall: number, hitStop: number, anchor = clip.contact.t, apart = 0): number {
   const lead = Math.min(anchor, CONTACT_MS);
   if (wall <= CONTACT_MS) return Math.max(0, wall - (CONTACT_MS - lead)) * (anchor / lead);
   const freeze = CONTACT_MS + hitStop;
@@ -59,8 +62,8 @@ export function clipTime(clip: Clip, wall: number, hitStop: number, anchor = cli
     return Math.min(recover, anchor + (wall - freeze) * rate);
   }
   const from = clipTime(clip, SETTLE_MS, hitStop, anchor);
-  // Spread over the whole settle, and at rest by the beat's last millisecond.
-  return Math.min(clip.duration, from + (wall - SETTLE_MS) * ((clip.duration - from) / (BEAT_MS - 1 - SETTLE_MS)));
+  // Spread over the whole settle, and at rest by the beat's last millisecond; after a hold, at rest in `apart` ms.
+  return Math.min(clip.duration, from + (wall - SETTLE_MS) * ((clip.duration - from) / (apart || BEAT_MS - 1 - SETTLE_MS)));
 }
 
 /** The beat time at which a clip time is first reached. */
@@ -85,6 +88,8 @@ type Track = {
   /** Holding on to the other animal, posed by `on`, at `points` of its body, or at `fixed` places of the stage. */
   grip?: {
     on: Track; points: GripPoint[]; fixed?: Vec[];
+    /** How far the holder stands back from where its anchors meet the grip points, in px: faces keep clear. */
+    off?: number;
     /** The grip as it is first and last held, kept once solved. */
     ends?: Map<number, { then: Fighter } & Solved>;
   };
@@ -126,15 +131,34 @@ export type Frame = { fighters: Record<Side, Fighter>; fx: Fx; front: Side | nul
 const other = (s: Side): Side => (s === "red" ? "blue" : "red");
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
-/** How long before the blow a grip starts to close, and how long after the hold it takes to let go. */
+/**
+ * How a grip is taken and let go. The two are not done in one move: the stance (the joints and the way the body is
+ * turned) is taken up first, while they are still apart, and only then do they close; and on the way out they are
+ * pulled apart first, and only then does the stance unwind. Otherwise the two are close while the braced limbs and
+ * heads move through each other.
+ */
 const TAKE_HOLD_MS = 250;
+/** The stance is taken up this long before the closing starts. */
+const BRACE_LEAD_MS = 0;
+const LEAD_STRETCH = 1;
+/** After the hold, the two are apart in this long, and the stance is let go of from this long in, over the rest of LET_GO_MS. */
+export const APART_MS = 400;
+const UNWIND_AFTER_MS = 80;
 const LET_GO_MS = 740;
 
-/** 0 = the clip alone, 1 = fully holding on. */
-function gripWeight(wall: number, slow = 1): number {
-  const smooth = (u: number) => { const v = Math.min(1, Math.max(0, u)); return v * v * (3 - 2 * v); };
-  return wall <= SETTLE_MS ? smooth((wall - (CONTACT_MS - TAKE_HOLD_MS * slow)) / (TAKE_HOLD_MS * slow)) : 1 - smooth((wall - SETTLE_MS) / LET_GO_MS);
+const smooth = (u: number) => { const v = Math.min(1, Math.max(0, u)); return v * v * (3 - 2 * v); };
+
+/** 0 = the clip alone, 1 = fully holding on: `pos` for where the two stand and the limbs that grip, `pose` for the stance. */
+function gripWeights(wall: number, slow = 1): { pos: number; pose: number } {
+  if (wall <= SETTLE_MS) {
+    const from = CONTACT_MS - TAKE_HOLD_MS * slow;
+    // The one held takes its stance over twice as long, so it already starts early.
+    const lead = slow > 1 ? 0 : BRACE_LEAD_MS;
+    return { pos: smooth((wall - from) / (TAKE_HOLD_MS * slow)), pose: smooth((wall - (from - lead)) / (TAKE_HOLD_MS * slow + lead * LEAD_STRETCH)) };
+  }
+  return { pos: 1 - smooth((wall - SETTLE_MS) / APART_MS), pose: 1 - smooth((wall - SETTLE_MS - UNWIND_AFTER_MS) / (LET_GO_MS - UNWIND_AFTER_MS)) };
 }
+const gripWeight = (wall: number, slow = 1) => gripWeights(wall, slow).pos;
 
 /**
  * The pose part way (`w`) from the clip as it plays into the braced stance: the clip's contact pose turned by
@@ -142,8 +166,8 @@ function gripWeight(wall: number, slow = 1): number {
  */
 function braced(pose: Pose, clip: Clip, lean: Lean, w: number, turned = w): Pose {
   if (w <= 0 && turned <= 0) return pose;
+  // How far it advances and shifts goes with where they stand (`w`); every other turn of the body with the stance (`turned`).
   const at = samplePose(clip, clip.contact.t);
-  const mix = (a: number, b: number) => a + (b - a) * w;
   const j: Record<string, number> = {};
   for (const id of new Set([...Object.keys(pose.j), ...Object.keys(at.j), ...Object.keys(lean.j ?? {})])) {
     const live = pose.j[id] ?? 0;
@@ -153,7 +177,8 @@ function braced(pose: Pose, clip: Clip, lean: Lean, w: number, turned = w): Pose
   const root = { ...pose.root };
   const rolls = clip.keys.some((k) => (k.root?.sy ?? 1) < 0);
   for (const k of Object.keys(root) as (keyof typeof root)[]) {
-    if (!(rolls && (k === "sx" || k === "sy" || k === "lift"))) root[k] = mix(pose.root[k], still[k]);
+    const by = k === "advance" ? w : k === "shift" ? w : turned;
+    if (!(rolls && (k === "sx" || k === "sy" || k === "lift"))) root[k] = pose.root[k] + (still[k] - pose.root[k]) * by;
   }
   // A foot the stance takes up stays up for as long as the stance is on.
   const free = { ...pose.free };
@@ -161,7 +186,7 @@ function braced(pose: Pose, clip: Clip, lean: Lean, w: number, turned = w): Pose
     const live = free[foot] ?? 0;
     // A rolling body goes on turning while it holds, so its feet stay up as long as the clip has them up.
     const held = lean.lifted?.includes(foot) ? 1 : Math.max(at.free?.[foot] ?? 0, rolls ? live : 0);
-    if (held || live) free[foot] = mix(live, held);
+    if (held || live) free[foot] = live + (held - live) * turned;
   }
   return { ...pose, j, root, free };
 }
@@ -170,7 +195,7 @@ function braced(pose: Pose, clip: Clip, lean: Lean, w: number, turned = w): Pose
 function clipFighter(scene: Scene, side: Side, track: Track, wall: number): Fighter {
   const placement = scene[side];
   let pose = track.clip ? samplePose(track.clip, track.time(wall)) : samplePose(getClip(placement.species, "hit"), 0);
-  if (track.lean.use && track.clip) pose = braced(pose, track.clip, track.lean.use, gripWeight(wall), track.lean.early ? gripWeight(wall, 2) : undefined);
+  if (track.lean.use && track.clip) pose = braced(pose, track.clip, track.lean.use, gripWeights(wall).pos, gripWeights(wall, track.lean.early ? 2 : 1).pose);
   const dx = track.stance + pose.root.advance * track.reach + pose.root.shift * placement.scale;
   return { pose, dx, aim: track.aim * clamp(pose.root.advance, 0, 1), aimWith: track.aimWith };
 }
@@ -185,6 +210,8 @@ function solveAt(scene: Scene, side: Side, own: Fighter, grip: NonNullable<Track
   const anchors = RIGS[scene[side].species].contacts.grapple.strike;
   const targets = grip.fixed ?? gripTargets(scene, them, fighterAt(scene, them, grip.on, wall, false), grip.points);
   const hold = solveHold(scene, side, own, anchors, targets);
+  // A fighter's dx is its own travel, forward toward the other.
+  const back = grip.off ?? 0;
   let { dy } = hold;
   // A roll turns the whole figure over about its grip, which stays where it is.
   if (own.pose.root.sy < 1) {
@@ -192,7 +219,7 @@ function solveAt(scene: Scene, side: Side, own: Fighter, grip: NonNullable<Track
     const m = fighterMatrices(scene, side, turned);
     dy += anchors.reduce((sum, name, i) => sum + targets[i]![1] - anchorPoint(scene, side, turned, name, m)[1], 0) / anchors.length;
   }
-  return { dx: hold.dx, dy, hold };
+  return { dx: hold.dx - back, dy, hold };
 }
 
 /**
@@ -201,10 +228,10 @@ function solveAt(scene: Scene, side: Side, own: Fighter, grip: NonNullable<Track
  * as it is first or last held, so a limb never chases a target that is itself on the way.
  */
 function holding(scene: Scene, side: Side, track: Track, fighter: Fighter, wall: number): Fighter {
-  const w = gripWeight(wall);
-  if (w <= 0) return fighter;
+  const { pos: w, pose: turned } = gripWeights(wall);
+  if (w <= 0 && turned <= 0) return fighter;
   const grip = track.grip!;
-  if (w >= 1) {
+  if (w >= 1 && turned >= 1) {
     const { dx, dy, hold } = solveAt(scene, side, fighter, grip, wall, track);
     return { ...fighter, dx, dy, bend: hold.to };
   }
@@ -221,7 +248,7 @@ function holding(scene: Scene, side: Side, track: Track, fighter: Fighter, wall:
   for (const [joint, a] of Object.entries(live)) {
     // The way round is the one the held grip takes from its own clip pose, so it can't flip part way.
     const turn = short(hold.to[joint]! - hold.from[joint]!);
-    bend[joint] = a + (turn + short(hold.to[joint]! - a - turn)) * w;
+    bend[joint] = a + (turn + short(hold.to[joint]! - a - turn)) * turned;
   }
   return { ...fighter, dx: fighter.dx + (dx - then.dx) * w, dy: dy * w, bend };
 }
@@ -256,11 +283,11 @@ const pointOn = (rig: Rig, name: string): GripPoint => ({ joint: rig.anchors[nam
  */
 function holdOn(scene: Scene, side: Side, mine: Track, theirs: Track): { track: Track; front: Side } {
   const holder = RIGS[scene[side].species], held = RIGS[scene[other(side)].species];
-  const cell = cellFor(holder.body, held.body);
+  const cell = cellFor(holder.body, held.body, (scene[other(side)].extent[1] * scene[other(side)].scale) / (scene[side].extent[1] * scene[side].scale));
   mine.lean.use = cell.holder;
   theirs.lean.use = cell.held;
   theirs.lean.early = true;
-  const grip = { on: theirs, points: cell.on.map((name) => pointOn(held, name)) };
+  const grip = { on: theirs, points: cell.on.map((name) => pointOn(held, name)), off: cell.off ?? HOLD_OFF };
   const own = clipFighter(scene, side, mine, CONTACT_MS);
   const landed = solveAt(scene, side, own, grip, CONTACT_MS, mine);
   const { advance } = own.pose.root;
@@ -285,9 +312,9 @@ function lockUp(scene: Scene, tracks: Record<Side, Track>): Side | undefined {
   const close = (at: Vec) => {
     const one = (side: Side) => {
       const fixed = RIGS[scene[side].species].contacts.grapple.strike.map((_, i): Vec => [at[0], at[1] + i * PAWS_APART]);
-      const grip = { on: tracks[other(side)], points: [], fixed };
+      const grip = { on: tracks[other(side)], points: [], fixed, off: LOCK_OFF };
       const solved = solveAt(scene, side, own[side], grip, CONTACT_MS, tracks[side]);
-      const tip = anchorPoint(scene, side, { ...own[side], dx: solved.dx, dy: solved.dy, bend: solved.hold.to }, RIGS[scene[side].species].contacts.grapple.strike[0]!);
+      const tip = anchorPoint(scene, side, { ...own[side], dx: solved.dx + (grip.off ?? 0), dy: solved.dy, bend: solved.hold.to }, RIGS[scene[side].species].contacts.grapple.strike[0]!);
       return { grip, travel: solved.dx - start[side], miss: Math.hypot(tip[0] - fixed[0]![0], tip[1] - fixed[0]![1]), y: tip[1] };
     };
     return { red: one("red"), blue: one("blue") };
@@ -366,8 +393,11 @@ function* buildSegment(scene: Scene, spec: SegmentSpec, stance: Record<Side, num
   const hitStop = hitStopOf(action, seed);
   const still = (side: Side): Track => ({ clip: null, time: () => 0, stance: stance[side], reach: 0, aim: 0, frozen: hitStop, lean: { use: null } });
   /** Its contact (or `anchor`) lands on the beat's contact moment. */
-  const drive = (side: Side, clip: Clip, anchor = clip.contact.t): Track =>
-    ({ ...still(side), clip, time: (wall) => clipTime(clip, wall, hitStop, anchor) });
+  const drive = (side: Side, clip: Clip, anchor = clip.contact.t): Track => {
+    const track = still(side);
+    // Once it is holding (the stance is set after, and shared by every copy of the track) it is let go of quickly.
+    return { ...track, clip, time: (wall) => clipTime(clip, wall, hitStop, anchor, track.lean.use ? APART_MS : 0) };
+  };
   /** Starts when the blow has landed and the freeze is over. */
   const react = (side: Side, clip: Clip): Track =>
     ({ ...still(side), clip, time: (wall) => Math.max(0, wall - CONTACT_MS - hitStop) });
