@@ -138,10 +138,14 @@ export type Clip = {
   lifts?: Lift[];
   /**
    * Stretches of the clip that are meant to be fast, and why. Everywhere else a figure moves no more than
-   * 1% of the stage in 5 ms.
+   * 1% of the stage in 5 ms. Each names the joints that may move fast, with whatever hangs off them ("body"
+   * is the whole figure), and only for its own stretch.
    */
-  quick?: { from: number; to: number; why: "strike" | "leap" | "turn" | "impact" | "roll" }[];
+  quick?: Quick[];
 };
+
+/** A stretch of a clip, in clip time, in which these joints and what hangs off them may move fast. */
+export type Quick = { from: number; to: number; why: "strike" | "leap" | "turn" | "impact" | "roll"; joints: readonly string[] };
 
 /** A clip in a rig's repertoire. */
 export type ActionName =

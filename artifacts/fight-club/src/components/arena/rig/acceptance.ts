@@ -5,6 +5,7 @@
 import { describe, expect, it, beforeAll } from "vitest";
 import type { Env, Mode } from "@/lib/arena";
 import traits from "../../../../../api-server/server/traits.json";
+import { hanging } from "./grip";
 import { meetingOf, REACH, type Zone } from "./ink";
 import { apply } from "./pose";
 import { RIGS, SPECIES } from "./rigs";
@@ -175,8 +176,25 @@ function auditBout(found: ReturnType<typeof collector>, scene: Scene, specs: rea
       found.note("travel", `${where} ${side}`, 24 - travel, `travels ${travel.toFixed(1)}px`);
     }
   });
+  snaps(found, scene, tl, specs, label);
+}
 
-  // One frame and two, from starts that share no grid with the solver.
+/** The fast moment, if any, the clip declares for this joint just now: its own joints and what hangs off them. */
+function fastAt(scene: Scene, tl: Timeline, time: number, side: Side, joint: string): string | null {
+  const beat = Math.min(tl.segments.length - 1, Math.floor(time / BEAT_MS));
+  const track = tl.segments[beat]!.tracks[side];
+  if (!track.clip) return null;
+  const rig = RIGS[scene[side].species];
+  const t = track.time(time - beat * BEAT_MS);
+  return track.clip.quick?.find((q) => t >= q.from && t <= q.to && q.joints.some((j) => hanging(rig, j).includes(joint)))?.why ?? null;
+}
+
+/**
+ * No anchor moves more than 1% of the stage per 5 ms, over one frame and over two, read off the rendered
+ * coordinates from starts that share no grid with the solver. Strikes, leaps, turns and impacts may go five
+ * times that, for the joints and the time their clip declares.
+ */
+export function snaps(found: ReturnType<typeof collector>, scene: Scene, tl: Timeline, specs: readonly SegmentSpec[], label: string) {
   const anchorsAt = (time: number) => {
     const f = frameAt(tl, time);
     return SIDES.map((side) => {
@@ -193,21 +211,35 @@ function auditBout(found: ReturnType<typeof collector>, scene: Scene, specs: rea
         if (!before) continue;
         const from = t - frames * FRAME;
         SIDES.forEach((side, s) => {
-          const why = authored(tl, from, side) ?? authored(tl, t, side);
-          // One percent of the stage per 5 ms, rounded as the criteria state it (3.6 px on the phone, 9.2 px
-          // on the desktop); authored strikes, leaps and turns may go five times that.
-          const limit = (Math.ceil(scene.width * 0.1) / 10) * ((frames * FRAME) / 5) * (why ? 5 : 1);
+          const rig = RIGS[scene[side].species];
+          const names = Object.keys(rig.anchors);
+          // One percent of the stage per 5 ms, rounded as the criteria state it (3.6 px on the phone, 9.2 px on the desktop).
+          const base = (Math.ceil(scene.width * 0.1) / 10) * ((frames * FRAME) / 5);
           seen[i]![s]!.forEach(([x, y], a) => {
             const [px, py] = before[s]![a]!;
             const moved = Math.hypot(x - px, y - py);
+            if (moved <= base) return;
+            const joint = rig.anchors[names[a]!]!.joint;
+            const limit = base * (fastAt(scene, tl, from, side, joint) ?? fastAt(scene, tl, t, side, joint) ? 5 : 1);
             const beat = Math.min(specs.length - 1, Math.floor(from / BEAT_MS));
             found.note("snap", `${label}#${beat} ${specs[beat]!.action} ${side}`, moved - limit,
-              `${Object.keys(RIGS[scene[side].species].anchors)[a]} moved ${moved.toFixed(0)}px (limit ${limit.toFixed(0)}) at ${(t - beat * BEAT_MS).toFixed(0)}`);
+              `${names[a]} moved ${moved.toFixed(0)}px (limit ${limit.toFixed(0)}) at ${(t - beat * BEAT_MS).toFixed(0)}`);
           });
         });
       }
     }
   }
+}
+
+/** The snap faults of `specs` on every pair and floor, for tests that play one long bout. */
+export function snapAudit(size: typeof PHONE, specs: readonly SegmentSpec[], terrains: readonly Terrain[] = ["sand", "shallows", "ocean"],
+  pairs: readonly (readonly [Species, Species])[] = PAIRS): string[] {
+  const found = collector();
+  for (const terrain of terrains) for (const [a, b] of pairs) {
+    const scene = layoutScene(size, { species: a, mass: mass(a) }, { species: b, mass: mass(b) }, terrain);
+    snaps(found, scene, buildTimeline(scene, specs, 4), specs, `${a} v ${b} ${terrain}`);
+  }
+  return found.list().snap;
 }
 
 export function audit(size: typeof PHONE, terrain: Terrain, sequences: Record<string, SegmentSpec[]> = SEQUENCES,

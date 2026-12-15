@@ -7,7 +7,7 @@
  */
 import { legs } from "./clip-tools";
 import { RIGS } from "./rigs/registry";
-import type { ActionName, Clip, Family, Foot, Key, Lift, Move, Role, Species } from "./types";
+import type { ActionName, Clip, Family, Foot, Key, Lift, Move, Quick, Role, Species } from "./types";
 
 export const ACTIONS: ActionName[] = [
   "approach", "charge", "bite", "dodge", "grapple", "retreat", "finish", "knockdown", "hit", "grappled", "threat", "flee",
@@ -455,25 +455,59 @@ const SWIMMER: Record<ActionName, Clip> = {
 
 const FAMILY: Record<Family, Record<ActionName, Clip>> = { feline: FELINE, reptile: REPTILE, heavy: HEAVY, swimmer: SWIMMER };
 
-/** The fast stretches of each action, about its contact time: a blow and its wind-up, a leap, a turn to run, the recoil from being hit. */
-const QUICK: Partial<Record<ActionName, (contact: number) => NonNullable<Clip["quick"]>>> = {
-  charge: (t) => [{ from: 0, to: t + 200, why: "strike" }],
-  bite: (t) => [{ from: t - 320, to: t + 250, why: "strike" }],
-  finish: (t) => [{ from: 0, to: t + 320, why: "strike" }],
-  grapple: (t) => [{ from: 0, to: t + 100, why: "strike" }],
-  dodge: () => [{ from: 150, to: 720, why: "leap" }],
-  flee: () => [{ from: 100, to: 420, why: "turn" }],
-  hit: (t) => [{ from: 0, to: t + 140, why: "impact" }],
-  knockdown: (t) => [{ from: 0, to: t + 140, why: "impact" }],
+/**
+ * The fast stretches of each action, in clip time, as measured on the bouts the stage plays: the joints that
+ * really move faster than 1% of the stage per 5 ms, and when, with about 50 ms to spare either side. A blow
+ * and its wind-up carry the whole figure ("body"); a turn to run, the same; a leap or a snapping jaw only the
+ * head. What isn't listed for a species never moves that fast. A reaction starts at clip time 0 and waits
+ * there until the blow lands, so its windows start just after it.
+ */
+const BODY = ["body"] as const, HEAD = ["head"] as const;
+const quick = (why: Quick["why"], from: number, to: number, joints: readonly string[] = BODY): Quick => ({ from, to, why, joints });
+const QUICK: Record<Family, Partial<Record<ActionName, Quick[]>>> = {
+  feline: {
+    charge: [quick("strike", 220, 780)],
+    bite: [quick("strike", 330, 680)],
+    finish: [quick("strike", 130, 860)],
+    grapple: [quick("strike", 280, 450, ["nf1", "nh1"])],
+    dodge: [quick("leap", 130, 240, HEAD)],
+    flee: [quick("turn", 90, 200, HEAD)],
+    hit: [quick("impact", 1, 50, HEAD)],
+    knockdown: [quick("impact", 1, 760)],
+  },
+  reptile: {
+    charge: [quick("strike", 230, 760)],
+    bite: [quick("strike", 360, 700)],
+    finish: [quick("strike", 270, 820)],
+    flee: [quick("turn", 85, 380)],
+    hit: [quick("impact", 1, 40, HEAD)],
+  },
+  swimmer: {
+    charge: [quick("strike", 225, 745)],
+    bite: [quick("strike", 350, 490)],
+    finish: [quick("strike", 260, 810)],
+    dodge: [quick("leap", 130, 740, HEAD)],
+    flee: [quick("turn", 85, 380)],
+  },
+  heavy: {
+    charge: [quick("strike", 70, 740)],
+    bite: [quick("strike", 490, 780)],
+    finish: [quick("strike", 110, 1000)],
+    grapple: [quick("strike", 35, 195, ["trunk1"])],
+    dodge: [quick("leap", 150, 750, HEAD)],
+    flee: [quick("turn", 100, 445)],
+    hit: [quick("impact", 1, 230)],
+    knockdown: [quick("impact", 1, 400, HEAD)],
+  },
 };
 
 /** A roll, from the last key before the figure starts to turn over to the first where it is upright again. */
-function rolling(clip: Clip): NonNullable<Clip["quick"]> {
+function rolling(clip: Clip): Quick[] {
   const upright = clip.keys.map((k) => (k.root?.sy ?? 1) >= 1);
   const first = upright.indexOf(false);
   if (first < 0 || !clip.keys.some((k) => (k.root?.sy ?? 1) < 0)) return [];
   const after = upright.indexOf(true, first);
-  return [{ from: clip.keys[Math.max(0, first - 1)]!.t, to: after < 0 ? clip.duration : clip.keys[after]!.t, why: "roll" }];
+  return [{ from: clip.keys[Math.max(0, first - 1)]!.t, to: after < 0 ? clip.duration : clip.keys[after]!.t, why: "roll", joints: BODY }];
 }
 
 const cache = new Map<string, Clip>();
@@ -527,8 +561,7 @@ export function getClip(species: Species, move: Move | ActionName, role: Role = 
     found = own ? own(base) : base;
     // A fallen animal floats as it fell.
     if (afloat && action !== "knockdown") found = swim(found, family);
-    const quick = QUICK[action];
-    if (quick) found = { ...found, quick: [...rolling(found), ...quick(found.contact.t)] };
+    found = { ...found, quick: [...rolling(found), ...(QUICK[family][action] ?? [])] };
     cache.set(key, found);
   }
   return found;
