@@ -196,10 +196,27 @@ export function auditBout(found: ReturnType<typeof collector>, scene: Scene, spe
 
     // How long each face is covered, in ms: the longest run in a row while a grapple starts or ends, a roll, a fall or a blow on it is
     // happening, and in all at any other time.
-    const run: Record<Side, number> = { red: 0, blue: 0 }, during: Record<Side, number> = { red: 0, blue: 0 }, otherwise: Record<Side, number> = { red: 0, blue: 0 };
+    // A covered run is one of an event if any look in it falls in a roll, a fall, a grapple's start or end or a blow's window, however far it goes on after.
+    type Run = { len: number; event: boolean; from: number; to: number };
+    const none = (): Run => ({ len: 0, event: false, from: 0, to: 0 });
+    const run: Record<Side, Run> = { red: none(), blue: none() };
+    const during: Record<Side, number> = { red: 0, blue: 0 }, otherwise: Record<Side, number> = { red: 0, blue: 0 };
     const spans: Record<Side, [number, number]> = { red: [Infinity, 0], blue: [Infinity, 0] };
-    const blowOnFace = (behind: Side) => !!attack && actors.some((side) => side !== behind
-      && RIGS[scene[side].species].contacts[attack].onto.some((region) => region === "face" || region === "head"));
+    const close = (side: Side) => {
+      const r = run[side];
+      if (r.len) {
+        if (r.event) during[side] = Math.max(during[side], r.len);
+        else {
+          otherwise[side] += r.len;
+          spans[side] = [Math.min(spans[side][0], r.from), Math.max(spans[side][1], r.to)];
+        }
+      }
+      run[side] = none();
+    };
+    // Around a blow's contact, a face of either animal in it may be painted over: the striker's behind the struck, or the other way round.
+    const inBlow = !!attack && attack !== "grapple";
+    // Likewise a fall or a roll: a face of either animal in it may be painted over by the other.
+    const falling = spec.action === "finish" || spec.action === "knockdown";
     for (let wall = OFFSET; wall < BEAT_MS; wall += step) {
       const f = frameAt(tl, beat * BEAT_MS + wall);
       const polys = { red: fighterPolygons(scene, "red", f.fighters.red), blue: fighterPolygons(scene, "blue", f.fighters.blue) };
@@ -234,15 +251,14 @@ export function auditBout(found: ReturnType<typeof collector>, scene: Scene, spe
         const seen = near ? facesCovered(scene, behind, f.fighters[behind], f.fighters[front]) : { face: 0, eye: 0 };
         if (seen.face > 1 - FACE_VISIBLE || seen.eye > 0) {
           const now = beat * BEAT_MS + wall;
-          const event = authored(tl, now, behind) === "roll" || (falls(behind) && wall > PHASE_MS) || (blowOnFace(behind) && wall >= STRIKE[0] && wall <= STRIKE[1])
+          const event = SIDES.some((side) => authored(tl, now, side) === "roll") || (falling && wall > PHASE_MS) || (inBlow && wall >= STRIKE[0] && wall <= STRIKE[1])
             || (spec.action === "grapple" && (wall < SETTLED[0] || wall > SETTLED[1]));
-          if (event) during[behind] = Math.max(during[behind], run[behind] += FACE_STEP);
-          else {
-            run[behind] = 0;
-            otherwise[behind] += FACE_STEP;
-            spans[behind] = [Math.min(spans[behind][0], Math.round(wall)), Math.max(spans[behind][1], Math.round(wall))];
-          }
-        } else run[behind] = 0;
+          const r = run[behind];
+          if (!r.len) r.from = Math.round(wall);
+          r.len += FACE_STEP;
+          r.to = Math.round(wall);
+          r.event ||= event;
+        } else close(behind);
         // Each gripping limb of the holder, by itself, stays at least 60% in view while the hold is settled.
         if (near && spec.action === "grapple" && spec.actor === behind && wall >= SETTLED[0] && wall <= SETTLED[1]) {
           const hidden = gripCovered(scene, behind, f.fighters[behind], f.fighters[front]);
@@ -257,6 +273,7 @@ export function auditBout(found: ReturnType<typeof collector>, scene: Scene, spe
       }
     }
 
+    for (const side of SIDES) close(side);
     for (const side of SIDES) {
       found.note("face", `${where} ${side}`, otherwise[side], `its face is covered for ${otherwise[side]} ms outside any roll, fall or blow (from ${spans[side][0]} to ${spans[side][1]})`);
       found.note("face", `${where} ${side} event`, during[side] - COVER_MS, `its face is covered for ${during[side]} ms in a row as a grapple starts or ends, in a roll or fall or around a blow`);
