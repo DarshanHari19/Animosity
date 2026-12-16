@@ -1,12 +1,12 @@
 /** Placing two rigs on a stage and finding where a strike lands. Pure geometry, in stage pixels. */
 import { cubeRootScale } from "@/lib/arena";
-import { REACH, shapes, type Shapes, type Zone } from "./ink";
+import { shapes, type Shapes } from "./ink";
 import { ACTIONS, getClip } from "./clips";
 import { apply, bounds, extremes, GROUND, jointMatrices, neutralPose, owners, posedPolygons, rigExtent, samplePose, type Afloat, type Matrices } from "./pose";
 import { SHAKE_MAX } from "./effects";
 import { OUTLINE } from "./rig-art";
 import { RIGS } from "./rigs/registry";
-import type { AimWeights, Attack, Contact, Pose, Rig, Side, Species, Terrain, Vec } from "./types";
+import type { AimWeights, Contact, Pose, Rig, Side, Species, Terrain, Vec } from "./types";
 
 export type Size = { width: number; height: number };
 export type Placement = {
@@ -273,49 +273,6 @@ export function fighterPolygons(scene: Scene, side: Side, f: Fighter): Vec[][] {
 /** A fighter's outlines, each still known by its limb. */
 export function fighterShapes(scene: Scene, side: Side, f: Fighter): Shapes {
   return shapes(fighterPolygons(scene, side, f), { side, owners: owners(RIGS[scene[side].species], f.pose.eyes) });
-}
-
-/** The limbs of `side` that a strike on any of `onto` may land on. */
-export const receiving = (scene: Scene, side: Side, onto: readonly string[], spare: readonly string[] = []): Set<string> => {
-  const regions = RIGS[scene[side].species].regions;
-  const out = new Set(onto.flatMap((region) => regions[region] ?? []));
-  for (const limb of spare.flatMap((region) => regions[region] ?? [])) out.delete(limb);
-  return out;
-};
-
-/**
- * Where `by`'s strike may meet the other: about each striking anchor, its striking limb against the receiving
- * regions. Where both strike at once (`clash`), the two striking limbs may also meet each other.
- */
-export function strikeZones(
-  scene: Scene, by: Side, f: Fighter, move: Attack, r: number, { clash = false, still = false } = {},
-): Zone[] {
-  const other: Side = by === "red" ? "blue" : "red";
-  const contact = RIGS[scene[by].species].contacts[move];
-  const limb = new Set(contact.limb);
-  const onto = receiving(scene, other, contact.onto, contact.spare);
-  const weapons = new Set<string>();
-  if (clash) {
-    const theirs = RIGS[scene[other].species].contacts[move];
-    for (const part of [...theirs.limb, ...(theirs.clash ?? [])]) weapons.add(part);
-    for (const part of weapons) onto.add(part);
-  }
-  const zones: Zone[] = contact.strike.map((name) => ({ at: anchorPoint(scene, by, f, name), r: r * REACH, still, by, limb, onto }));
-  // What only comes into play in a clash meets the other's weapons and nothing else.
-  if (clash && contact.clash?.length) {
-    const extra = new Set(contact.clash);
-    for (const zone of [...zones]) zones.push({ ...zone, limb: extra, onto: weapons });
-  }
-  zones.push(...alsoZones(scene, by, f, contact, still));
-  return zones;
-}
-
-/** The zones of a contact's secondary limbs, each about its own anchor. */
-export function alsoZones(scene: Scene, by: Side, f: Fighter, contact: Contact, still = false): Zone[] {
-  const other: Side = by === "red" ? "blue" : "red";
-  return (contact.also ?? []).map((extra) => ({
-    at: anchorPoint(scene, by, f, extra.at), r: extra.reach * scene[by].scale, still, by, limb: new Set(extra.limb), onto: receiving(scene, other, extra.onto),
-  }));
 }
 
 /** A named anchor of one fighter, in stage pixels. */

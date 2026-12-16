@@ -16,10 +16,6 @@ export type Hold = {
   /** Local angles of every joint in the gripping limbs, as the clip has them and as the grip wants them. */
   from: Record<string, number>;
   to: Record<string, number>;
-  /** How far the worst anchor still is from its point, in pixels: non-zero only if limbs disagree. */
-  miss: number;
-  /** How far the whole figure had to be hoisted or dropped to make the grip, in pixels. */
-  hoist: number;
 };
 
 /** The share of its full stretch a limb likes to grip at. */
@@ -143,8 +139,5 @@ function reachFor(
   ];
   // Only a swimming figure can rise or sink to its grip; a standing one keeps its feet where they are.
   const lift = p.afloat ? mean[1] : 0;
-  return {
-    dx: dx + p.dir * mean[0], dy: lift, from, to,
-    miss: Math.max(...gaps.map((g) => length(sub(g, [mean[0], lift])))), hoist: Math.abs(mean[1]),
-  };
+  return { dx: dx + p.dir * mean[0], dy: lift, from, to };
 }
