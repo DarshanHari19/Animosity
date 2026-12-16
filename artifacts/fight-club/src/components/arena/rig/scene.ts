@@ -270,9 +270,9 @@ export function fighterPolygons(scene: Scene, side: Side, f: Fighter): Vec[][] {
   return posedPolygons(RIGS[p.species], f.pose, m, (pt) => toStage(p, pt, f.dx, f.dy));
 }
 
-/** A fighter's outlines, each still known by its limb. */
-export function fighterShapes(scene: Scene, side: Side, f: Fighter): Shapes {
-  return shapes(fighterPolygons(scene, side, f), { side, owners: owners(RIGS[scene[side].species], f.pose.eyes) });
+/** A fighter's outlines, each still known by its limb; `polys` are its polygons if the caller has them already. */
+export function fighterShapes(scene: Scene, side: Side, f: Fighter, polys: Vec[][] = fighterPolygons(scene, side, f)): Shapes {
+  return shapes(polys, { side, owners: owners(RIGS[scene[side].species], f.pose.eyes) });
 }
 
 /** A named anchor of one fighter, in stage pixels. */

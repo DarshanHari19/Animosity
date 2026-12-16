@@ -112,9 +112,10 @@ export const SNAP_SLACK = 2;
 export function collector() {
   const found = new Map<string, { kind: keyof Faults; by: number; text: string }>();
   return {
-    note(kind: keyof Faults, where: string, by: number, text: string) {
+    /** `text` may be a function, which is only called for a fault that is kept: most looks find none. */
+    note(kind: keyof Faults, where: string, by: number, text: string | (() => string)) {
       const key = `${kind}|${where}`;
-      if (by > 0 && by > (found.get(key)?.by ?? 0)) found.set(key, { kind, by, text: `${where}: ${text}` });
+      if (by > 0 && by > (found.get(key)?.by ?? 0)) found.set(key, { kind, by, text: `${where}: ${typeof text === "function" ? text() : text}` });
     },
     list(): Faults {
       const out: Faults = { ground: [], overlap: [], face: [], touch: [], clear: [], grip: [], snap: [], travel: [], frame: [] };
@@ -236,17 +237,18 @@ export function auditBout(found: ReturnType<typeof collector>, scene: Scene, spe
       for (const side of SIDES) for (const [foot, below] of soles(scene, side, f.fighters[side])) {
         const up = declaredUp(tl, beat * BEAT_MS + wall, side, foot);
         if (up && ((falls(side) && wall > PHASE_MS) || authored(tl, beat * BEAT_MS + wall, side) === "roll")) continue;
-        found.note("ground", `${where} ${side} ${foot}`, (up ? below : Math.abs(below)) - 2, `${foot} ${below.toFixed(1)}px below at ${wall}`);
+        found.note("ground", `${where} ${side} ${foot}`, (up ? below : Math.abs(below)) - 2, () => `${foot} ${below.toFixed(1)}px below at ${wall}`);
       }
       // The whole stage is shaken; the ink, outline included, stays inside it on all four edges and out of the caption.
-      found.note("frame", where, outOfFrame(scene, [...polys.red, ...polys.blue], f.fx.shake), `ink is ${outOfFrame(scene, [...polys.red, ...polys.blue], f.fx.shake).toFixed(1)}px outside the stage or under the caption at ${Math.round(beat * BEAT_MS + wall)}`);
+      const outside = outOfFrame(scene, [...polys.red, ...polys.blue], f.fx.shake);
+      found.note("frame", where, outside, () => `ink is ${outside.toFixed(1)}px outside the stage or under the caption at ${Math.round(beat * BEAT_MS + wall)}`);
       const zones = declaredZones(scene, spec, f.fighters, wall);
-      const shape = { red: fighterShapes(scene, "red", f.fighters.red), blue: fighterShapes(scene, "blue", f.fighters.blue) };
+      const shape = { red: fighterShapes(scene, "red", f.fighters.red, polys.red), blue: fighterShapes(scene, "blue", f.fighters.blue, polys.blue) };
       // A hold is read by the visual rules instead (look-audit.ts): bodies may overlap in a clinch.
       if (spec.action !== "grapple") {
         // How deep the one reaches into the other: the blow's own limb may be in what it strikes.
         const deep = Math.max(sunk(shape.red, shape.blue, zones), sunk(shape.blue, shape.red, zones));
-        found.note("overlap", where, deep - OVERLAP[phone ? "phone" : "desktop"], `bodies overlap ${deep.toFixed(1)}px at ${wall}`);
+        found.note("overlap", where, deep - OVERLAP[phone ? "phone" : "desktop"], () => `bodies overlap ${deep.toFixed(1)}px at ${wall}`);
         if (spec.action === "dodge" && spec.actor) {
           const lunger = other(spec.actor);
           // Ink to ink, the lunger's whole body against the dodger's. The nearest the two come is rarely on a look: where they are
@@ -280,13 +282,13 @@ export function auditBout(found: ReturnType<typeof collector>, scene: Scene, spe
         // Each gripping limb of the holder, by itself, stays at least 60% in view while the hold is settled.
         if (near && spec.action === "grapple" && spec.actor === behind && wall >= SETTLED[0] && wall <= SETTLED[1]) {
           const hidden = gripCovered(scene, behind, f.fighters[behind], f.fighters[front]);
-          found.note("grip", `${where} ${behind} hidden`, hidden - (1 - GRIP_VISIBLE), `a gripping limb is ${(hidden * 100).toFixed(0)}% hidden at ${wall}`);
+          found.note("grip", `${where} ${behind} hidden`, hidden - (1 - GRIP_VISIBLE), () => `a gripping limb is ${(hidden * 100).toFixed(0)}% hidden at ${wall}`);
         }
       }
       if (spec.action === "grapple" && wall >= PHASE_MS && wall <= BEAT_MS - PHASE_MS) {
         for (const side of spec.actor ? actors : SIDES) for (const name of RIGS[scene[side].species].contacts.grapple.strike) {
           const gap = signedDistance(anchorPoint(scene, side, f.fighters[side], name), polys[other(side)]);
-          found.note("grip", `${where} ${side} ${name}`, gap - 6, `${gap.toFixed(1)}px off at ${wall}`);
+          found.note("grip", `${where} ${side} ${name}`, gap - 6, () => `${gap.toFixed(1)}px off at ${wall}`);
         }
       }
     }
@@ -361,7 +363,7 @@ export function snaps(found: ReturnType<typeof collector>, scene: Scene, tl: Tim
             const limit = base * (fastAt(scene, tl, from, side, joint) ?? fastAt(scene, tl, t, side, joint) ? 5 : 1) + (frames === 1 ? SNAP_SLACK : 0);
             const beat = Math.min(specs.length - 1, Math.floor(from / BEAT_MS));
             found.note("snap", `${label}#${beat} ${specs[beat]!.action} ${side}`, moved - limit,
-              `${names[a]} moved ${moved.toFixed(0)}px (limit ${limit.toFixed(0)}) at ${(t - beat * BEAT_MS).toFixed(0)}`);
+              () => `${names[a]} moved ${moved.toFixed(0)}px (limit ${limit.toFixed(0)}) at ${(t - beat * BEAT_MS).toFixed(0)}`);
           });
         });
       }
