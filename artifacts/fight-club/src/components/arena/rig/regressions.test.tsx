@@ -148,14 +148,18 @@ describe("elephant against elephant, as the lab narrates it", () => {
 describe("the narrated bouts the audit plays", () => {
   it("covers every bout the lab adapter narrates, mirrors included", () => {
     const all = (["sand", "shallows", "ocean"] as const).flatMap((terrain) => narrated(terrain));
-    // 9 species, 3 floors and 2 modes make 486 bouts; the unnarrated ones are the pairs with no verdict to act (122: the same 90 as with 7
-    // species, and 32 more with a bear in them, all of them "realistic" bouts of a bear and an animal that cannot meet it on that floor).
-    // So 486 - 122 = 364 narrated. Of those 40 are mirrors (the 28 there were, and a grizzly and a polar bear each against its own kind
-    // on every floor in both modes: 2 x 3 x 2 = 12), so 364 - 40 = 324 are not.
-    // (Was 7 species and 204 narrated bouts, 176 unmirrored; the two bears added two rows and two columns of pairs. Before that 6 species,
-    // 138 narrated and 116 unmirrored; the Tiger added a row and a column.)
-    expect(all.length).toBe(364);
-    expect(all.filter((bout) => bout.red !== bout.blue).length).toBe(324);
+    // 12 species, 3 floors and 2 modes make 864 bouts; the unnarrated ones are the pairs with no verdict to act (186: the 122 there were
+    // with 9 species, and 64 more with a rhinoceros, a hippopotamus or a Komodo dragon in them). Of the 64: on sand and on shallows, in
+    // "realistic" mode, an orca or a shark cannot meet any of the three (3 x 2 x 2 = 12) nor can a gorilla meet a rhinoceros (2), on each
+    // floor (2 x 14 = 28); in deep water, "realistic", the rhinoceros meets nobody (23: with each of the 12, either way round, once
+    // for itself) and a lion or a gorilla meets neither the hippopotamus nor the Komodo dragon (2 x 2 x 2 = 8), 31; and in deep water,
+    // "forced_fight", a rhinoceros against a lion, a gorilla or itself (5). 28 + 31 + 5 = 64.
+    // So 864 - 186 = 678 narrated. Of those 56 are mirrors (the 40 there were, and each of the three against its own kind on every floor
+    // in both modes but the rhinoceros in deep water: 3 x 3 x 2 - 2 = 16), so 678 - 56 = 622 are not.
+    // (Was 9 species and 364 narrated bouts, 324 unmirrored; the three added three rows and three columns of pairs. Before that 7 species and
+    // 204 narrated, 176 unmirrored; the two bears added two rows and two columns. Before that 6 species, 138 narrated and 116 unmirrored.)
+    expect(all.length).toBe(678);
+    expect(all.filter((bout) => bout.red !== bout.blue).length).toBe(622);
     expect(all.every((bout) => bout.specs.length === 6)).toBe(true);
   });
 });
