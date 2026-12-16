@@ -23,6 +23,8 @@ export default defineConfig({
     setupFiles: ["./src/test/setup.ts"],
     clearMocks: true,
     restoreMocks: true,
+    // The owner's laptop has no fan; see "Running tests" in CLAUDE.md.
+    maxWorkers: 2,
     // Run in turn, so that neither the dense checks nor anything else starves a test with an ordinary time
     // limit of the processor.
     projects: dense
