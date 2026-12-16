@@ -7,6 +7,8 @@ import type { Rig } from "../types";
 const foreArm = [
   poly("base", "138,48 166,50 176,68 170,98 148,100 136,74"),
   facet("light", "142,52 164,54 170,68 158,66"),
+  // Rim light: a thin lit edge on the outer contour, so the dark coat reads against dark water and grey hide.
+  facet("light", "166,50 176,68 170,98 166,98 171,68 164,53"),
   facet("shade", "136,74 148,100 154,100 146,78"),
   facet("shade", "150,92 170,94 170,98 148,100"),
 ];
@@ -26,6 +28,7 @@ const fist = [
 const hindThigh = [
   poly("base", "62,74 94,72 100,96 90,112 72,112 60,94"),
   facet("light", "68,76 90,76 94,88 76,86"),
+  facet("light", "62,74 94,72 100,96 96,95 91,76 64,78"),
   facet("shade", "60,94 72,112 80,112 70,92"),
 ];
 const hindShin = [poly("base", "72,106 94,106 92,128 76,128"), facet("shade", "72,106 80,106 78,128 76,128")];
@@ -40,7 +43,7 @@ export const GORILLA: Rig = {
   species: "Gorilla",
   family: "primate",
   palette: {
-    base: "#454957", shade: "#2C2F3B", light: "#6D7287", far: "#30333F", farShade: "#1E2029",
+    base: "#4F5467", shade: "#2C2F3B", light: "#9096B2", far: "#30333F", farShade: "#1E2029",
     accent: "#B8BCCB", accentDark: "#7C6A60", cream: "#E8DCC4", ink: "#0C0D13", mouth: "#5A1A22", eye: "#F2D27A",
   },
   joints: [
@@ -74,12 +77,15 @@ export const GORILLA: Rig = {
       poly("base", "58,76 76,60 106,50 136,38 160,36 178,52 178,82 166,100 132,108 98,108 70,100 56,90"),
       facet("accent", "76,62 106,52 134,40 148,40 132,58 104,66 82,70"),
       facet("light", "134,42 156,38 170,50 150,52"),
+      facet("light", "58,76 76,60 106,50 136,38 160,36 178,52 175,53 159,40 136,42 106,54 78,64 61,78"),
+      facet("light", "178,52 178,82 175,82 175,54"),
       facet("shade", "70,100 98,108 132,108 166,100 170,92 140,98 108,96 74,92"),
     ] },
 
     { joint: "neck", layer: "main", shapes: [
       poly("base", "146,38 178,36 188,50 186,74 164,82 148,68"),
       facet("shade", "150,70 164,80 186,74 184,66 166,70"),
+      facet("light", "146,38 178,36 188,50 185,50 177,40 148,41"),
     ] },
 
     // Mouth interior: hinge and palate on the head, floor on the jaw.
@@ -96,6 +102,7 @@ export const GORILLA: Rig = {
       // The skull, a crest on top, and a heavy brow.
       edged("base", "174,40 188,22 204,26 214,36 222,48 224,62 220,72 200,72 190,76 178,70 172,54", { detail: false }),
       facet("light", "178,40 188,26 202,30 210,38 196,38 184,44"),
+      facet("light", "188,22 204,26 214,36 222,48 219,49 212,38 203,29 189,26"),
       facet("shade", "174,56 190,70 190,76 178,70 172,54"),
       // The bare face: darker skin round the eyes and nose, and a lip.
       facet("accentDark", "196,42 218,46 224,60 220,72 200,72 194,60"),
