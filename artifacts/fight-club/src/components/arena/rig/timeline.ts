@@ -7,7 +7,6 @@
 import { BEAT_MS, PHASE_MS, readClock, totalMs } from "./clock";
 import { getClip } from "./clips";
 import { headway, shapes } from "./ink";
-import { limbPolygons } from "./look";
 import { burstPoints, dashLines, dustPuffs, DUST_LIFE, rng, SHAKE_MAX, shakeAt, type Line, type Offset, type Puff } from "./effects";
 import { gripTargets, limbAngles, solveHold, type GripPoint, type Hold } from "./grip";
 import { cellFor, LOCKS, lockLow, lockStance } from "./holds";
@@ -358,10 +357,11 @@ function fitFrame(scene: Scene, side: Side, f: Fighter): Fighter {
 }
 
 /** How far a dodged strike's limb is kept off the dodger, in px, and when it is looked at: every so often around the blow. */
-const MISS_BY = 5.5;
+const MISS_BY = OUTLINE + 1.5;
 /** How far two weapons that meet in a clash cross, in px. */
 const CROSS = 1;
-const MISS_AT = Array.from({ length: 101 }, (_, i) => 250 + i * 12.5);
+const MISS_STEP = 12.5;
+const MISS_AT = Array.from({ length: 101 }, (_, i) => 250 + i * MISS_STEP);
 
 /** The point of the held that a gripping anchor takes: one of its named anchors, riding its own joint. */
 const pointOn = (rig: Rig, name: string): GripPoint => ({ joint: rig.anchors[name]!.joint, at: rig.anchors[name]!.at });
@@ -427,21 +427,27 @@ function lockUp(scene: Scene, tracks: Record<Side, Track>): Side | undefined {
 }
 
 /**
- * How far a lunge may go before its striking limb comes within MISS_BY of the dodger, looked at every few
+ * How far a lunge may go before any of the lunger comes within MISS_BY of the dodger, looked at every few
  * milliseconds around the blow, as a travel that goes with the lunger's own advance. The dodger is posed as
  * its track has it; the lunge is the one the track describes, without any travel yet.
  */
-function stopShort(scene: Scene, lunger: Side, track: Track, dodger: Side, theirs: Track, limb: readonly string[]): number {
-  let reach = Infinity;
+function stopShort(scene: Scene, lunger: Side, track: Track, dodger: Side, theirs: Track): number {
   const bare: Track = { ...track, reach: 0 };
-  for (const wall of MISS_AT) {
+  /** How far the lunge may be scaled at `wall` before any of the lunger's ink comes within MISS_BY of the dodger's. */
+  const reachAt = (wall: number): number => {
     const own = clipFighter(scene, lunger, bare, wall);
     const { advance } = own.pose.root;
-    if (advance < 0.05) continue;
-    const room = headway(shapes(limbPolygons(scene, lunger, own, limb)), fighterShapes(scene, dodger, fighterAt(scene, dodger, theirs, wall)),
-      scene[lunger].dir, [], MISS_BY);
-    reach = Math.min(reach, room / advance);
+    if (advance < 0.05) return Infinity;
+    return headway(shapes(fighterPolygons(scene, lunger, own)), fighterShapes(scene, dodger, fighterAt(scene, dodger, theirs, wall)),
+      scene[lunger].dir, [], MISS_BY) / advance;
+  };
+  let reach = Infinity, closest = 0;
+  for (const wall of MISS_AT) {
+    const at = reachAt(wall);
+    if (at < reach) { reach = at; closest = wall; }
   }
+  // The closest approach is rarely on a sample: look again, every millisecond, either side of the one that came nearest.
+  if (reach < Infinity) for (let wall = closest - MISS_STEP; wall <= closest + MISS_STEP; wall++) reach = Math.min(reach, reachAt(wall));
   return reach;
 }
 
@@ -599,7 +605,7 @@ function* buildSegment(scene: Scene, spec: SegmentSpec, stance: Record<Side, num
       const aimed = placeStrike(scene, target, { pose, dx: stance[target], aim: 0 }, { pose: samplePose(clip, 0), dx: stance[actor], aim: 0 }, pair,
         blowFor(RIGS[scene[target].species].body, RIGS[scene[actor].species].body, "charge"));
       targetTrack = { ...targetTrack, reach: aimed.dx - pose.root.shift * scene[target].scale, aim: aimed.aim, aimWith: pair.aim };
-      targetTrack.reach = Math.min(targetTrack.reach, stopShort(scene, target, targetTrack, actor, actorTrack, pair.limb));
+      targetTrack.reach = Math.min(targetTrack.reach, stopShort(scene, target, targetTrack, actor, actorTrack));
       // The dodger is painted in front, so its face stays clear; a heavy dodger's trunk hangs over the other, so it goes behind.
       front = RIGS[scene[actor].species].body === "heavy" ? target : actor;
     } else if (action === "grapple") {

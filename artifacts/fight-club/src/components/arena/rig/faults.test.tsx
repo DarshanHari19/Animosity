@@ -3,8 +3,14 @@
 import { describe, expect, it } from "vitest";
 import { auditBout, collector, DESKTOP, narrated, PHONE, SEQUENCES, type Faults } from "./acceptance";
 import { mass } from "./contact-bouts";
+import { meetingOf, shapes } from "./ink";
 import { holdFaults } from "./look-audit";
-import { layoutScene } from "./scene";
+import { limbPolygons } from "./look";
+import { OUTLINE } from "./rig-art";
+import { RIGS } from "./rigs";
+import { fighterPolygons, layoutScene } from "./scene";
+import { BEAT_MS } from "./clock";
+import { buildTimeline, frameAt } from "./timeline";
 import type { SegmentSpec, Species, Terrain } from "./types";
 
 const ELEPHANT = "African bush elephant", CROC = "Saltwater crocodile";
@@ -76,4 +82,29 @@ describe("a dodge keeps its ink inside the stage even where the pose is eased un
   it("Orca v Lion, desktop, land, bout a (red dodges)", () => expect(faultsOf("Orca", "Lion", "sand", DESKTOP, "a", ["frame"])).toEqual([]));
   it("Orca v Gorilla, desktop, land, bout a (red dodges)", () => expect(faultsOf("Orca", "Gorilla", "sand", DESKTOP, "a", ["frame"])).toEqual([]));
   it("Gorilla v Orca, desktop, land, bout c (blue dodges)", () => expect(faultsOf("Gorilla", "Orca", "sand", DESKTOP, "c", ["frame"])).toEqual([]));
+});
+
+describe("a dodged strike's ink stays clear of the dodger, at the closest approach", () => {
+  /** The times, in ms into the bout, that any of the lunger's ink touches the dodger's: polygons nearer than the outline is wide, read every millisecond. */
+  function touching(red: Species, blue: Species, terrain: Terrain, size: typeof PHONE, bout: string, beat: number): number[] {
+    const scene = layoutScene(size, { species: red, mass: mass(red) }, { species: blue, mass: mass(blue) }, terrain);
+    const specs = bout in SEQUENCES ? SEQUENCES[bout]! : narrated(terrain, [[red, blue]]).find((b) => b.mode === bout)!.specs;
+    const tl = buildTimeline(scene, specs, 4);
+    const dodger = specs[beat]!.actor!, lunger = dodger === "red" ? "blue" : "red";
+    const at: number[] = [];
+    for (let wall = 0; wall < BEAT_MS; wall++) {
+      const f = frameAt(tl, beat * BEAT_MS + wall);
+      const mine = shapes(fighterPolygons(scene, lunger, f.fighters[lunger])), body = shapes(fighterPolygons(scene, dodger, f.fighters[dodger]));
+      if (meetingOf(mine, body, [], OUTLINE)) at.push(beat * BEAT_MS + wall);
+    }
+    return at;
+  }
+  it("Elephant v gorilla, desktop, deep water, narrated forced fight: the ink never overlaps (it did by 2.4 px at 6,928.8 ms)", () => {
+    const at = touching(ELEPHANT, "Gorilla", "ocean", DESKTOP, "forced_fight", 2);
+    expect([at.length, at[0], at.at(-1)]).toEqual([0, undefined, undefined]);
+  });
+  it("Gorilla v elephant, the same bout the other way round", () => {
+    const at = touching("Gorilla", ELEPHANT, "ocean", DESKTOP, "forced_fight", 2);
+    expect([at.length, at[0], at.at(-1)]).toEqual([0, undefined, undefined]);
+  });
 });

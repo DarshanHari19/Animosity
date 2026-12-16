@@ -6,9 +6,10 @@ import { describe, expect, it, beforeAll } from "vitest";
 import type { Env, Mode } from "@/lib/arena";
 import traits from "../../../../../api-server/server/traits.json";
 import { hanging } from "./grip";
-import { apart, meetingOf, REACH, shapes, type Shapes, type Zone } from "./ink";
-import { FACE_VISIBLE, facesCovered, gripCovered, GRIP_VISIBLE, limbPolygons, outOfFrame } from "./look";
+import { apart, meetingOf, REACH, type Shapes, type Zone } from "./ink";
+import { FACE_VISIBLE, facesCovered, gripCovered, GRIP_VISIBLE, outOfFrame } from "./look";
 import { apply, samplePose } from "./pose";
+import { OUTLINE } from "./rig-art";
 import { RIGS, SPECIES } from "./rigs";
 import { anchorPoint, fighterMatrices, fighterPolygons, fighterShapes, layoutScene, signedDistance, SOLE_INK, toStage, type Fighter, type Scene } from "./scene";
 import { buildBout } from "./bout";
@@ -88,8 +89,11 @@ export type Faults = Record<"ground" | "overlap" | "face" | "touch" | "clear" | 
 
 /** How far two bodies may overlap away from the blow itself, in px: the stage is about 2.6 times as wide on the desktop. */
 export const OVERLAP = { phone: 8, desktop: 16 } as const;
-/** How far a dodged blow's limb must stay from the dodger, in px, and how far off the body a blow's anchor may land. */
-export const CLEAR = 4, TOUCH = 6;
+/**
+ * How far apart the polygons of a dodged blow's lunger and the dodger must stay, in px: the width of the outline, so that
+ * their ink does not meet. NEAR more than that, and they are looked at every millisecond. How far off the body a blow's anchor may land.
+ */
+export const CLEAR = OUTLINE, NEAR = 12, TOUCH = 6;
 /** The least an attack travels on the phone, in px. */
 export const MIN_ATTACK_TRAVEL = 20;
 /** How long, in a row, a face may be covered as a grapple starts or ends, in a roll or fall or around a blow's contact, in ms; and every look at faces is this many ms apart. */
@@ -238,9 +242,16 @@ export function auditBout(found: ReturnType<typeof collector>, scene: Scene, spe
         found.note("overlap", where, deep - OVERLAP[phone ? "phone" : "desktop"], `bodies overlap ${deep.toFixed(1)}px at ${wall}`);
         if (spec.action === "dodge" && spec.actor) {
           const lunger = other(spec.actor);
-          const weapon = shapes(limbPolygons(scene, lunger, f.fighters[lunger], RIGS[scene[lunger].species].contacts.charge.limb));
-          const hit = meetingOf(weapon, shape[spec.actor], [], CLEAR);
-          if (hit) found.note("clear", where, 1, `the strike comes within ${CLEAR}px of the dodger at ${hit.map((v) => v.toFixed(0))} at ${wall}`);
+          // Ink to ink, the lunger's whole body against the dodger's. The nearest the two come is rarely on a look: where they are
+          // near, every millisecond either side of it is read.
+          if (meetingOf(shape[lunger], shape[spec.actor], [], CLEAR + NEAR)) {
+            const now = beat * BEAT_MS + wall;
+            for (let ms = Math.max(0, now - step); ms <= Math.min(tl.total, now + step); ms++) {
+              const g = frameAt(tl, ms);
+              const hit = meetingOf(fighterShapes(scene, lunger, g.fighters[lunger]), fighterShapes(scene, spec.actor, g.fighters[spec.actor]), [], CLEAR);
+              if (hit) found.note("clear", where, 1, `the lunger's ink comes within ${CLEAR}px of the dodger's at ${hit.map((v) => v.toFixed(0))} at ${(ms - beat * BEAT_MS).toFixed(0)}`);
+            }
+          }
         }
       }
       // Every beat, whole, at every look: only the one painted behind can be covered, and boxes that don't meet
@@ -382,7 +393,7 @@ export function describeAcceptance(size: typeof PHONE, terrain: Terrain) {
     it("never overlaps bodies past the limit, away from the blow", () => expect(first(faults.overlap)).toEqual([0]));
     it("keeps every face in view, but as a blow lands on it or in a roll or fall", () => expect(first(faults.face)).toEqual([0]));
     it("lands every blow on its target, within 6 px", () => expect(first(faults.touch)).toEqual([0]));
-    it("keeps a dodged strike 4 px clear of the dodger", () => expect(first(faults.clear)).toEqual([0]));
+    it("keeps a dodged lunge's ink clear of the dodger, at the closest approach", () => expect(first(faults.clear)).toEqual([0]));
     it("holds every grip within 6 px", () => expect(first(faults.grip)).toEqual([0]));
     it("keeps every fighter's ink inside the stage on all four edges and out from under the caption", () => expect(first(faults.frame)).toEqual([0]));
     it("never snaps outside authored strikes, throws and rolls", () => expect(first(faults.snap)).toEqual([0]));
