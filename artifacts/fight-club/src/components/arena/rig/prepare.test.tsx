@@ -30,12 +30,29 @@ describe("preparing a bout", () => {
     const seen = [0];
     for (const work = preparing(pieces); !work.next().done; steps++) {
       if (preparedBeats(pieces) !== seen.at(-1)) seen.push(preparedBeats(pieces));
-      // A frame asked for part way through takes over the same work rather than starting it again.
-      if (steps === 5) expect(frameAt(pieces, 10)).toEqual(frameAt(whole, 10));
     }
     expect(preparedBeats(pieces)).toBe(FULL_BOUT.length);
     expect(steps).toBeGreaterThanOrEqual(FULL_BOUT.length);
     expect(seen.length).toBeGreaterThan(3);
     for (let t = 0; t <= whole.total; t += 113) expect(frameAt(pieces, t), `at ${t}`).toEqual(frameAt(whole, t));
+  });
+
+  it("hands over to a frame asked for part way through, even from a beat not prepared yet, and goes on from there", () => {
+    const whole = buildTimeline(scene(), FULL_BOUT, 4);
+    const pieces = buildTimeline(scene(), FULL_BOUT, 4);
+    const work = preparing(pieces);
+    work.next();
+    work.next();
+    const asked = 4 * BEAT_MS + 10;
+    // A beat takes two steps, so only the first is done by now; the fifth is not, and asking for it solves everything up to it.
+    expect(preparedBeats(pieces)).toBe(1);
+    expect(frameAt(pieces, asked)).toEqual(frameAt(whole, asked));
+    expect(preparedBeats(pieces)).toBe(5);
+    // The same work carries on from the sixth beat, two steps of it: nothing is solved twice, and what is left finishes.
+    let left = 0;
+    while (!work.next().done) left++;
+    expect(left).toBeLessThanOrEqual(2);
+    expect(preparedBeats(pieces)).toBe(FULL_BOUT.length);
+    for (let t = 0; t <= whole.total; t += 257) expect(frameAt(pieces, t), `at ${t}`).toEqual(frameAt(whole, t));
   });
 });
