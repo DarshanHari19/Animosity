@@ -98,6 +98,13 @@ export const CLEAR = OUTLINE, NEAR = 12, TOUCH = 6;
 export const MIN_ATTACK_TRAVEL = 20;
 /** How long, in a row, a face may be covered as a grapple starts or ends, in a roll or fall or around a blow's contact, in ms; and every look at faces is this many ms apart. */
 export const COVER_MS = 250, FACE_STEP = 33;
+/**
+ * `pnpm test:rig-dense` sets RIG_DENSE and reads every bout every 11 ms, from two starts that share no grid with the solver. The
+ * ordinary run reads every pair, floor and size through complete beats every FACE_STEP ms, from one start.
+ */
+export const DENSE = process.env.RIG_DENSE === "1";
+export const LOOK_STEP = DENSE ? 11 : FACE_STEP;
+const SNAP_STARTS = DENSE ? [1.7, 9.4] : [1.7];
 /** How far over its limit an anchor may go in a single frame (not over two), in px. */
 export const SNAP_SLACK = 2;
 
@@ -266,7 +273,7 @@ export function auditBout(found: ReturnType<typeof collector>, scene: Scene, spe
             || (spec.action === "grapple" && (wall < SETTLED[0] || wall > SETTLED[1]));
           const r = run[behind];
           if (!r.len) r.from = Math.round(wall);
-          r.len += FACE_STEP;
+          r.len += Math.max(step, FACE_STEP);
           r.to = Math.round(wall);
           r.event ||= event;
         } else close(behind);
@@ -332,7 +339,7 @@ export function snaps(found: ReturnType<typeof collector>, scene: Scene, tl: Tim
       return Object.keys(RIGS[scene[side].species].anchors).map((name) => anchorPoint(scene, side, f.fighters[side], name, m));
     });
   };
-  for (const offset of [1.7, 9.4]) {
+  for (const offset of SNAP_STARTS) {
     const seen: ReturnType<typeof anchorsAt>[] = [];
     for (let i = 0, t = offset; t < tl.total; i++, t = offset + i * FRAME) {
       seen.push(anchorsAt(t));
@@ -374,7 +381,7 @@ export function snapAudit(size: typeof PHONE, specs: readonly SegmentSpec[], ter
 }
 
 export function audit(size: typeof PHONE, terrain: Terrain, sequences: Record<string, SegmentSpec[]> = SEQUENCES,
-  pairs: readonly (readonly [Species, Species])[] = PAIRS, step = 11): Faults {
+  pairs: readonly (readonly [Species, Species])[] = PAIRS, step = LOOK_STEP): Faults {
   const found = collector();
   for (const [a, b] of pairs) {
     const scene = layoutScene(size, { species: a, mass: mass(a) }, { species: b, mass: mass(b) }, terrain);
