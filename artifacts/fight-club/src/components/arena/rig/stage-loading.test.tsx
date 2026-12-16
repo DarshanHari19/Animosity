@@ -54,6 +54,32 @@ describe("a stage getting ready", () => {
   });
 });
 
+describe("a stage that is resized", () => {
+  it("says it is ready once for a bout, through a resize and a rotation, and again for the next bout", () => {
+    vi.useFakeTimers();
+    let width = 358, height = 340, fire = () => {};
+    vi.stubGlobal("ResizeObserver", class { constructor(cb: () => void) { fire = cb; } observe() {} disconnect() {} });
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(() => width);
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(() => height);
+    const onReady = vi.fn();
+    const playhead = createPlayhead(bout.segments.length);
+    const settle = () => act(() => { vi.runAllTimers(); });
+    const { rerender } = render(stage({ onReady, playhead }));
+    settle();
+    expect(onReady).toHaveBeenCalledTimes(1);
+    act(() => { width = 920; height = 440; fire(); });
+    settle();
+    act(() => { width = 340; height = 358; fire(); });
+    settle();
+    expect(built().mock.calls.map((c) => c[0].width)).toEqual([358, 920, 340]);
+    expect(onReady).toHaveBeenCalledTimes(1);
+    rerender(stage({ onReady, playhead, bout: { ...bout } }));
+    settle();
+    expect(onReady).toHaveBeenCalledTimes(2);
+    vi.unstubAllGlobals();
+  });
+});
+
 describe("the bout behind its boundary", () => {
   it("can be fetched ahead, clock and all", async () => {
     const loaded = await loadBout(["Lion", "Orca"]);

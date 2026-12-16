@@ -12,7 +12,7 @@ import { apply } from "./pose";
 import { matrixAttr, paintRig, pointsAttr, RigArt, show, write } from "./rig-art";
 import { RIGS } from "./rigs/registry";
 import { fighterMatrices, layoutScene, toStage, type Fighter, type Scene } from "./scene";
-import { buildTimeline, frameAt, heldFrame, idleFrame, preparedBeats, preparing, type Frame, type Segment, type Timeline } from "./timeline";
+import { buildTimeline, frameAt, heldFrame, idleFrame, preparedBeats, preparing, type Frame, type Segment } from "./timeline";
 import type { Side, Species } from "./types";
 import "./rig.css";
 
@@ -179,7 +179,7 @@ function bannerFor(scene: Scene, segment: Segment): string {
 
 export function RigStage({ red, blue, bout, playhead, reducedMotion, onReady }: {
   red: StageFighter; blue: StageFighter; bout: Bout; playhead: Playhead; reducedMotion: boolean;
-  /** Called once the bout's first frame is painted: the moment to start the clock. */
+  /** Called once the bout's first frame is painted, once for each bout (not again after a resize): the moment to start the clock. */
   onReady?: () => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
@@ -188,7 +188,8 @@ export function RigStage({ red, blue, bout, playhead, reducedMotion, onReady }: 
   const [size, setSize] = useState<{ width: number; height: number } | null>(null);
   const ready = useRef(onReady);
   ready.current = onReady;
-  const announced = useRef<Timeline | null>(null);
+  // The bout whose first frame has been announced: a resize or a rotation solves it again for the new size, and says nothing.
+  const announced = useRef<Bout | null>(null);
   const [beat, setBeat] = useState(() => playhead.read().beat);
 
   useLayoutEffect(() => {
@@ -226,8 +227,8 @@ export function RigStage({ red, blue, bout, playhead, reducedMotion, onReady }: 
     const solved = () => preparedBeats(timeline) > Math.min(playhead.read().beat, timeline.segments.length - 1);
     const arrive = () => {
       draw(playhead.read());
-      if (announced.current === timeline) return;
-      announced.current = timeline;
+      if (announced.current === bout) return;
+      announced.current = bout;
       ready.current?.();
     };
     // A bout already under way is painted as it stands; a new one waits, standing, while its first beat is solved.
