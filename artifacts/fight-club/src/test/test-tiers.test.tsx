@@ -2,6 +2,7 @@
 // Nothing may drop out of the test run unseen. Every frontend test file is in exactly one vitest project; the heavy rig tests
 // (the acceptance sweeps and the dense checks) are run, in full, by jobs on GitHub whose shards add up to every pair; and the
 // limit of two workers stays.
+import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -119,20 +120,67 @@ describe("the heavy jobs on GitHub", () => {
         expect(text).toMatch(/pnpm install --frozen-lockfile/);
       });
 
-      it("run on every push, and on a pull request only if it comes from a fork (a branch of this repo is covered by its push)", () => {
-        const condition = /\n    if:\s*(.+)\n/.exec(job(jobName))?.[1] ?? "";
-        expect(condition).toContain("github.event_name == 'push'");
-        expect(condition).toContain("github.event.pull_request.head.repo.full_name != github.repository");
+      it("run on every pull request and every push to main, with no condition of their own (a skipped heavy job must not look like a pass)", () => {
+        expect(job(jobName)).not.toMatch(/\n    if:/);
       });
     });
   }
 
-  it("keep read-only permissions, and pin every action to a commit, the same ones as the main test job", () => {
+  const body = (text: string) => text.split("\n").filter((line) => !/^\s*#/.test(line)).join("\n");
+  const jobNames = () => [...workflow.slice(workflow.indexOf("\njobs:\n")).matchAll(/\n {2}([\w-]+):[ \t]*\n/g)].map((m) => m[1]!);
+
+  it("run on every pull request (fork or not), on a push to main, and by hand, with no branch or path filter on a pull request", () => {
+    const on = /\non:\n([\s\S]*?)\n\n/.exec(workflow)?.[1] ?? "";
+    expect(body(on)).toBe("  pull_request:\n  push:\n    branches: [main]\n  workflow_dispatch:");
+  });
+
+  describe("the final job, test, which is the one check a merge to main requires", () => {
+    const others = () => jobNames().filter((name) => name !== "test");
+    const gate = () => job("test");
+    const script = () => {
+      const lines = gate().split("\n");
+      const at = lines.findIndex((line) => /^ {8}run:\s*\|\s*$/.test(line));
+      expect(at, "a multi-line run step").toBeGreaterThan(-1);
+      const run: string[] = [];
+      for (const line of lines.slice(at + 1)) { if (line.trim() && !line.startsWith(" ".repeat(10))) break; run.push(line.slice(10)); }
+      return run.join("\n");
+    };
+    const exitOf = (results: string) => spawnSync("sh", ["-c", script()], { env: { PATH: process.env.PATH, RESULTS: results } }).status;
+
+    it("is the only job named test, and the heavy jobs and the unit job are jobs of their own", () => {
+      expect(jobNames().filter((name) => name === "test")).toHaveLength(1);
+      expect(others().sort()).toEqual(["rig-dense", "rig-sweep", "unit"]);
+      expect(workflow).not.toMatch(/\n {4}name:/);
+    });
+
+    it("needs every other job, and runs whatever became of them, so that a skipped or cancelled job cannot let it be skipped", () => {
+      const needs = /\n {4}needs:\s*\[([^\]]*)\]/.exec(gate())?.[1]?.split(",").map((n) => n.trim()).sort();
+      expect(needs).toEqual(others().sort());
+      expect(gate()).toMatch(/\n {4}if:\s*always\(\)\s*\n/);
+      expect(gate()).not.toMatch(/continue-on-error|services:|secrets\./);
+      expect(gate()).toMatch(/timeout-minutes:\s*\d+/);
+      expect(gate()).toMatch(/\n {6}RESULTS:\s*\$\{\{\s*join\(needs\.\*\.result,\s*' '\)\s*\}\}\s*\n/);
+      for (const name of others()) expect(job(name), `${name} may not be continue-on-error`).not.toMatch(/continue-on-error/);
+    });
+
+    it("passes only when every job it needs succeeded: a failure, a skip, a cancellation or no result at all fails it", () => {
+      expect(exitOf("success success success")).toBe(0);
+      for (const bad of ["failure", "skipped", "cancelled"]) {
+        expect(exitOf(`success ${bad} success`), bad).not.toBe(0);
+        expect(exitOf(`${bad} success success`), bad).not.toBe(0);
+        expect(exitOf(`success success ${bad}`), bad).not.toBe(0);
+      }
+      expect(exitOf("success failure cancelled")).not.toBe(0);
+      expect(exitOf("")).not.toBe(0);
+    });
+  });
+
+  it("keep read-only permissions, and pin every action to a commit, the same ones as the unit job", () => {
     expect(workflow).toMatch(/\npermissions:\n {2}contents: read\n/);
     const uses = [...workflow.matchAll(/uses:\s*(\S+)/g)].map((m) => m[1]!);
     expect(uses.length).toBeGreaterThan(0);
     for (const use of uses) expect(use, use).toMatch(/@[0-9a-f]{40}$/);
-    const mainJob = job("test");
+    const mainJob = job("unit");
     for (const { jobName } of Object.values(CI_TIERS)) {
       const heavy = [...job(jobName).matchAll(/uses:\s*(\S+)/g)].map((m) => m[1]!);
       expect(heavy.length).toBeGreaterThan(0);
@@ -141,8 +189,8 @@ describe("the heavy jobs on GitHub", () => {
     expect(existsSync(path.join(repo, ".github/workflows/test.yml"))).toBe(true);
   });
 
-  it("leave the main test job as it was: the database, the backend and the default frontend run, and the type checks", () => {
-    const main = job("test");
+  it("leave the unit job as the old test job was: the database, the backend and the default frontend run, and the type checks", () => {
+    const main = job("unit");
     expect(main).toContain("run: pnpm --filter @workspace/fight-club test\n");
     expect(main).toContain("run: pnpm typecheck");
     expect(main).toContain("services:");

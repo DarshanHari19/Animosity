@@ -1,14 +1,18 @@
 name: Tests
 
 on:
-  push:
   pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  test:
+  # The database, the backend, the default frontend run and the type checks. The check that a merge to main requires is the last job,
+  # `test`, which waits for this one and for the heavy jobs below.
+  unit:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     services:
@@ -59,12 +63,12 @@ jobs:
       - name: Type checks
         run: pnpm typecheck
 
-  # The heavy rig tests, in full, on every push. They need no database and no secret. Each job runs a whole tier on shard k of n of
-  # the animal pairs (RIG_SHARD=k/n), so that each job is short and a new animal means a longer matrix, not a longer job. The shard
-  # counts live in artifacts/fight-club/src/test/projects.ts, and src/test/test-tiers.test.tsx fails if this file disagrees with
-  # them or the pairs outgrow them. A branch of this repository is run by its push, so a pull request is only run for a fork.
+  # The heavy rig tests, in full, on every pull request and every push to main (open a draft pull request for work in progress). They
+  # need no database and no secret. Each job runs a whole tier on shard k of n of the animal pairs (RIG_SHARD=k/n), so that each job
+  # is short and a new animal means a longer matrix, not a longer job. The shard counts live in
+  # artifacts/fight-club/src/test/projects.ts, and src/test/test-tiers.test.tsx fails if this file disagrees with them or the pairs
+  # outgrow them.
   rig-sweep:
-    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -89,7 +93,6 @@ jobs:
         run: pnpm --filter @workspace/fight-club test:rig-sweep
 
   rig-dense:
-    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -112,3 +115,21 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Rig dense checks (the sweeps every 11 ms, and the exhaustive geometry checks)
         run: pnpm --filter @workspace/fight-club test:rig-dense
+
+  # The one check the ruleset for main requires. It runs whatever became of the jobs it needs, and fails unless every one of them
+  # succeeded: a skipped or cancelled job (the default for a job that needs a failed one) is not a pass.
+  test:
+    needs: [unit, rig-sweep, rig-dense]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      RESULTS: ${{ join(needs.*.result, ' ') }}
+    steps:
+      - name: Every job must have succeeded
+        run: |
+          echo "Results: $RESULTS"
+          [ -n "$RESULTS" ] || exit 1
+          for result in $RESULTS; do
+            [ "$result" = success ] || exit 1
+          done
