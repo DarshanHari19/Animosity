@@ -17,7 +17,8 @@ jobs:
     timeout-minutes: 15
     services:
       postgres:
-        image: postgres:16
+        # The official image from Amazon's public mirror, not Docker Hub: the runners failed to pull from Docker Hub (token fetch errors).
+        image: public.ecr.aws/docker/library/postgres:16
         env:
           POSTGRES_USER: animosity_ci
           # Disposable CI-only credentials, not a real deployment secret.
