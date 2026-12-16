@@ -1,5 +1,5 @@
 import { edged, facet, farCopy, poly } from "../shapes";
-import type { Clip, Rig, Shape, Vec } from "../types";
+import type { Rig, Shape, Vec } from "../types";
 // Shortens a head's muzzle toward its hinge: the swiped paw must reach past the nose, or the nose paints over what it strikes.
 const shorter = (shapes: Shape[], hinge: number, k: number, dx = 0, dy = 0): Shape[] =>
   shapes.map((s) => ({ ...s, pts: s.pts.map(([x, y]) => [(x <= hinge ? x : hinge + (x - hinge) * k) + dx, y + dy] as Vec) }));
@@ -43,12 +43,6 @@ const hindFoot = [
   poly("ink", "94,129 102,132 94,134"),
   poly("ink", "92,133 102,136 92,136"),
 ];
-
-/** Its long neck swings the head a long way: held, it keeps the head low rather than wrenching it up over what holds it. */
-const lowHead = (base: Clip): Clip => ({
-  ...base,
-  keys: base.keys.map((k) => (k.j?.neck === undefined ? k : { ...k, j: { ...k.j, neck: k.j.neck * 0.15, head: (k.j.head ?? 0) * 0.15 } })),
-});
 
 export const POLAR_BEAR: Rig = {
   species: "Polar bear",
@@ -139,7 +133,6 @@ export const POLAR_BEAR: Rig = {
     { joint: "nf2", layer: "near", shapes: foreLower },
     { joint: "nf3", layer: "near", shapes: forePaw },
   ],
-  signature: { grappled: lowHead },
   limp: [
     { joint: "neck", bend: -1 },
     { joint: "head", bend: -1 },
@@ -185,7 +178,7 @@ export const POLAR_BEAR: Rig = {
     back: ["body"], flank: ["body"], leg: ["nf1", "nf2", "nf3", "ff1", "ff2", "ff3", "nh1", "nh2", "nh3", "fh1", "fh2", "fh3"],
   },
   /** How it holds and is held: one authored hold per pair of body types (holds.ts). */
-  body: "quad",
+  body: "bear",
   marks: { scratch: ["mark_shoulder", "mark_flank", "mark_haunch"], scuff: ["mark_chest", "mark_belly", "mark_thigh"] },
   feet: {
     front: [{ joint: "nf3", at: [162, 136] }, { joint: "ff3", at: [144, 133] }],

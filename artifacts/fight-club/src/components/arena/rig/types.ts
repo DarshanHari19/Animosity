@@ -6,7 +6,7 @@ export type Species =
 /** The arena floor, as named by TERRAINS. */
 export type Terrain = "sand" | "shallows" | "ocean";
 /** How a body clinches: what holds what, and from where. */
-export type Body = "long" | "quad" | "heavy" | "swimmer" | "upright";
+export type Body = "long" | "quad" | "heavy" | "swimmer" | "upright" | "bear";
 export type Family = "feline" | "reptile" | "heavy" | "swimmer" | "primate" | "bear";
 export type Side = "red" | "blue";
 export type Vec = [number, number];

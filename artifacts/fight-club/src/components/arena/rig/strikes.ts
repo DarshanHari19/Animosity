@@ -27,7 +27,7 @@ export type Blow = {
 export const BLOW_MOVES = ["charge", "bite", "finish"] as const;
 export type BlowMove = (typeof BLOW_MOVES)[number];
 
-const BODIES: readonly Body[] = ["quad", "long", "heavy", "swimmer", "upright"];
+const BODIES: readonly Body[] = ["quad", "long", "heavy", "swimmer", "upright", "bear"];
 
 type Row = { at: string; front?: Blow["front"]; vs?: Partial<Record<Body, Partial<Blow>>> };
 
@@ -39,6 +39,8 @@ export const BLOWS: Record<Body, Record<BlowMove, Row>> = {
   heavy: { charge: { at: "face", front: "struck" }, bite: { at: "neck", front: "struck", vs: { heavy: { at: "face" } } }, finish: { at: "head", front: "struck" } },
   swimmer: { charge: { at: "face", vs: { long: { at: "flank" } } }, bite: { at: "neck" }, finish: { at: "head" } },
   upright: { charge: { at: "face" }, bite: { at: "neck" }, finish: { at: "head", vs: { heavy: { at: "face" } } } },
+  // A bear swipes with a forepaw as a lion does, and bites and finishes as one: seeded from the quad's row.
+  bear: { charge: { at: "face" }, bite: { at: "neck" }, finish: { at: "head" } },
 };
 
 /** The blow of an `attacker` body type on a `victim` one. */

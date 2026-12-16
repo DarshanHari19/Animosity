@@ -49,6 +49,18 @@ export const CELLS: Record<string, Cell> = {
   "upright>quad": { holder: { rot: -10, j: { neck: -8, head: 4 }, lifted: ["nf", "ff"] }, held: { j: { neck: 15, head: 10 } }, on: ["face", "face"], front: "holder" },
   "upright>swimmer": { holder: { rot: 0, j: { neck: -8, head: 4 }, lifted: ["nf", "ff"] }, held: {}, on: ["face", "face"], front: "holder" },
   "upright>upright": { holder: { rot: -35, j: { neck: -8, head: 4 }, lifted: ["nf", "ff"] }, held: {}, on: ["face", "face"], front: "holder" },
+  // A bear on its hind legs, forepaws reaching: seeded from the upright cells (the gorilla's), which it stands and reaches as.
+  "bear>quad": { holder: { rot: -42, j: { neck: -14, head: -6 }, lifted: ["nf", "ff"] }, held: {}, on: ["face", "face"], front: "holder" },
+  "bear>long": { holder: { rot: -44, j: { neck: -14, head: -6 }, lifted: ["nf", "ff"] }, held: {}, on: ["face", "face"], front: "holder", off: 0 },
+  "bear>heavy": { holder: { rot: -44, j: { neck: -30, head: -6 }, lifted: ["nf", "ff"] }, held: {}, on: ["face", "face"], front: "holder" },
+  "bear>swimmer": { holder: { rot: -44, j: { neck: -14, head: -6 }, lifted: ["nf", "ff"] }, held: {}, on: ["face", "face"], front: "holder" },
+  "bear>upright": { holder: { rot: -44, j: { neck: -14, head: -6 }, lifted: ["nf", "ff"] }, held: {}, on: ["face", "face"], front: "holder" },
+  "bear>bear": { holder: { rot: -44, j: { neck: -14, head: -6 }, lifted: ["nf", "ff"] }, held: {}, on: ["face", "face"], front: "holder" },
+  "quad>bear": { holder: { rot: -10 }, held: { rot: -30, j: { neck: -30, head: -24 }, lifted: ["nf", "ff"] }, on: ["leg", "leg"], front: "holder" },
+  "long>bear": { holder: {}, held: { rot: -10, j: { neck: -24, head: -20 }, lifted: ["nf", "ff"] }, on: ["leg"], front: "holder" },
+  "heavy>bear": { holder: {}, held: { rot: 0, j: { neck: 0, head: 0 } }, on: ["leg"], front: "held" },
+  "swimmer>bear": { holder: {}, held: { rot: -10, j: { neck: -24, head: -20 }, lifted: ["nf", "ff"] }, on: ["leg"], front: "holder" },
+  "upright>bear": { holder: { rot: -35, j: { neck: -8, head: 4 }, lifted: ["nf", "ff"] }, held: { rot: 0, j: { neck: 0, head: 0 } }, on: ["face", "face"], front: "holder" },
 };
 
 /**
@@ -88,9 +100,24 @@ export const LOCKS: Record<Body, { stance: Lean; depth: number; vs?: Partial<Rec
   upright: {
     stance: { rot: -34, j: { neck: -25, head: 20 }, lifted: ["nf", "ff"] }, depth: 4,
     // Against its own kind it stands at the pitch that clears the caption, arms out and fists held low, below the chin.
-    vs: { quad: { rot: -10, j: { neck: -10, head: 0 }, lifted: ["nf", "ff"] }, upright: { rot: -32, j: { neck: -20, head: 20 }, lifted: ["nf", "ff"] } },
+    // Against a bear it stands taller, its head up, where the two heads would meet in the water.
+    vs: { quad: { rot: -10, j: { neck: -10, head: 0 }, lifted: ["nf", "ff"] }, upright: { rot: -32, j: { neck: -20, head: 20 }, lifted: ["nf", "ff"] }, bear: { rot: -64, j: { neck: -40, head: 0 }, lifted: ["nf", "ff"] } },
+    arm: { bear: 0.9 },
     low: { upright: 45 },
   },
+  // A bear stands up to lock up and meets the other's paws at its chest, its head up and its face clear above them: shorter than a lion, which
+  // rears right back. The same stance against each body type but a swimmer, which it faces lower, a heavy one, which it faces a little taller, a cat,
+  // which it faces a little less tall, and a gorilla, whose face it holds higher. The meeting is held a little lower than the midpoint of the paws (`low`, a little for a lion,
+  // a gorilla or an elephant, not at all for the rest), where the two faces stay clear; the lower it is, the less the two travel alike, so no more.
+  bear: { stance: { rot: -38, j: { neck: -38, head: -6 }, lifted: ["nf", "ff"] }, depth: 4,
+    vs: {
+      quad: { rot: -34, j: { neck: -38, head: -6 }, lifted: ["nf", "ff"] },
+      heavy: { rot: -46, j: { neck: -38, head: -6 }, lifted: ["nf", "ff"] },
+      swimmer: { rot: -38, j: { neck: -26, head: -6 }, lifted: ["nf", "ff"] },
+      upright: { rot: -38, j: { neck: -38, head: 6 }, lifted: ["nf", "ff"] },
+    },
+    arm: { quad: 0.97, long: 0.97, heavy: 1, upright: 0.97, bear: 0.9 },
+    low: { quad: 3, heavy: 8, upright: 5 } },
 };
 
 /** The share of its full stretch a `body` grips at in a lock-up with a `partner`: 1 holds the other at arm's length. */
