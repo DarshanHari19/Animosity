@@ -96,6 +96,8 @@ type Track = {
   };
   /** How long the beat's hit-stop lasts. */
   frozen: number;
+  /** How far, in px, it eases back from the one it struck once the hit-stop is over: until the settle, when it goes home. */
+  back?: number;
   /**
    * The stance it holds or is held in: its contact pose turned by `use`, eased in as the grip takes and kept
    * still while it lasts. Shared by every copy of its track.
@@ -143,11 +145,19 @@ const TAKE_HOLD_MS = 250;
 const BRACE_LEAD_MS = 0;
 const LEAD_STRETCH = 1;
 /** After the hold, the two are apart in this long, and the stance is let go of from this long in, over the rest of LET_GO_MS. */
-export const APART_MS = 400;
+export const APART_MS = 440;
 const UNWIND_AFTER_MS = 80;
 const LET_GO_MS = 740;
 
 const smooth = (u: number) => { const v = Math.min(1, Math.max(0, u)); return v * v * (3 - 2 * v); };
+
+/** After a blow, the two come apart in this long, and stay so until the settle takes them home. */
+const RECOIL_MS = 220;
+/** How much of its `back` a fighter has taken at `wall`: 0 at the blow, 1 through the recoil, 0 again, exactly, by the beat's last millisecond, as the clip is. */
+const recoiled = (wall: number, frozen: number) =>
+  smooth((wall - CONTACT_MS - frozen) / RECOIL_MS) * (1 - smooth((wall - SETTLE_MS) / (BEAT_MS - 1 - SETTLE_MS)));
+/** The clearance a striker leaves between its tip and the front of what it struck once it has backed off, in px. */
+const BACK_GAP = 2;
 
 /** 0 = the clip alone, 1 = fully holding on: `pos` for where the two stand and the limbs that grip, `pose` for the stance. */
 function gripWeights(wall: number, slow = 1): { pos: number; pose: number } {
@@ -197,7 +207,7 @@ function clipFighter(scene: Scene, side: Side, track: Track, wall: number): Figh
   const placement = scene[side];
   let pose = track.clip ? samplePose(track.clip, track.time(wall)) : samplePose(getClip(placement.species, "hit"), 0);
   if (track.lean.use && track.clip) pose = braced(pose, track.clip, track.lean.use, gripWeights(wall).pos, gripWeights(wall, track.lean.early ? 2 : 1).pose);
-  const dx = track.stance + pose.root.advance * track.reach + pose.root.shift * placement.scale;
+  const dx = track.stance + pose.root.advance * track.reach + pose.root.shift * placement.scale - (track.back ?? 0) * recoiled(wall, track.frozen);
   return { pose, dx, aim: track.aim * clamp(pose.root.advance, 0, 1), aimWith: track.aimWith };
 }
 
@@ -571,6 +581,11 @@ function* buildSegment(scene: Scene, spec: SegmentSpec, stance: Record<Side, num
   }
 
   const tracks = { [actor]: actorTrack, [target]: targetTrack } as Record<Side, Track>;
+  // After a blow the striker eases back until the front of what it struck is no further forward than its own tip: the pose is
+  // held through the recoil, and otherwise the two stay pressed together with a face painted over for a second or more.
+  if (action === "charge" || action === "bite" || action === "finish") {
+    for (const side of symmetric ? (["red", "blue"] as const) : [actor]) tracks[side].back = backOff(scene, side, action, tracks);
+  }
   const segment: Segment = { ...spec, start: 0, hitStop, tracks, seed, dust: [], impact: null, front };
 
   yield;
@@ -613,6 +628,19 @@ function* buildSegment(scene: Scene, spec: SegmentSpec, stance: Record<Side, num
     segment.impact = { x: x!, y: y! };
   }
   return segment;
+}
+
+/**
+ * How far `side` backs off after its blow, in px: how far the front of the one it struck reaches past its striking
+ * anchor toward it, as the two are held through the recoil, and a clearance.
+ */
+function backOff(scene: Scene, side: Side, move: Attack, tracks: Record<Side, Track>): number {
+  const struck = other(side), hold = SETTLE_MS - 1;
+  const tip = anchorPoint(scene, side, fighterAt(scene, side, tracks[side], hold), RIGS[scene[side].species].contacts[move].strike[0]!);
+  const box = bounds(fighterPolygons(scene, struck, fighterAt(scene, struck, tracks[struck], hold)).flat());
+  const dir = scene[side].dir;
+  const reaching = dir === 1 ? tip[0] - box.minX : box.maxX - tip[0];
+  return Math.max(0, reaching) + BACK_GAP;
 }
 
 /** Clear space between the two fighters' facing edges, standing at their current stances. */

@@ -23,7 +23,8 @@ export type Cell = {
 
 /** Every cell, authored, keyed `holder>held` by body type. Down is positive for neck and head. */
 export const CELLS: Record<string, Cell> = {
-  "quad>quad": { holder: { rot: -30, j: { neck: -10 }, lifted: ["nf", "ff"] }, held: {}, on: ["face", "face"], front: "held" },
+  // Two of a kind: a lion's forepaws on a lion's face, backed off 8 px (not 6) so the held, painted over it, hides under 40% of the paw in deep water.
+  "quad>quad": { holder: { rot: -30, j: { neck: -10 }, lifted: ["nf", "ff"] }, held: {}, on: ["face", "face"], front: "held", off: 8 },
   "quad>long": { holder: { rot: -30, j: { neck: -10 }, lifted: ["nf", "ff"] }, held: {}, on: ["face", "face"], front: "holder" },
   "quad>heavy": { holder: {}, held: {}, on: ["leg", "face"], front: "holder" },
   "quad>upright": { holder: { rot: -10 }, held: { rot: -14, j: { neck: -30, head: -24 }, lifted: ["nf", "ff"] }, on: ["leg", "leg"], front: "holder" },
