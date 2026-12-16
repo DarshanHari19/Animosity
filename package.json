@@ -12,6 +12,7 @@
     "eval": "node scripts/with-env.mjs pnpm --filter @workspace/api-server run eval",
     "preinstall": "sh -c 'rm -f package-lock.json yarn.lock; case \"$npm_config_user_agent\" in pnpm/*) ;; *) echo \"Use pnpm instead\" >&2; exit 1 ;; esac'",
     "start": "NODE_ENV=production node --enable-source-maps artifacts/api-server/dist/index.mjs",
+    "test:rig-sweep": "pnpm --filter @workspace/fight-club run test:rig-sweep",
     "test:rig-dense": "pnpm --filter @workspace/fight-club run test:rig-dense",
     "build:deploy": "BASE_PATH=/ PORT=3000 pnpm --filter @workspace/fight-club run build && pnpm --filter @workspace/api-server run build",
     "build": "pnpm run typecheck && pnpm -r --if-present run build",

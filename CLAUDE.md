@@ -5,7 +5,7 @@ Animosity is a fact-based animal matchup simulator. A deterministic engine decid
 ## Rules
 
 1. Do not change engine scoring, traits.json values, source tiers, verdict text, or narration validation rules unless the task explicitly says so and METHODOLOGY.md is updated in the same change with a changelog row.
-2. While working, run the tests related to your change. Before you report done, run the backend tests, frontend tests, and type checks once, in full (see "Running tests"). If anything fails, stop and report. Never edit, skip, or delete a test to make it pass.
+2. While working, run the tests related to your change. Before you report done, run the backend tests, frontend tests, and type checks once, in full (see "Running tests"; the heavy rig tests run on GitHub, not here). If anything fails, stop and report. Never edit, skip, or delete a test to make it pass.
 3. Never commit secrets. Keys live in `.env` locally (gitignored) and in the host's secret settings in production. Keep `.env.example` current with every variable, values blank.
 4. Stop and ask before creating accounts, spending money, changing DNS, running paid evals, merging to main, or deleting anything on Replit.
 5. Stay inside the repo. Stop and ask before installing system software (Homebrew, global npm packages, runtimes), changing files outside the repo (except the vault note in Project memory), or deleting anything outside the repo, including caches. Project dependencies through `pnpm install` are fine.
@@ -37,6 +37,10 @@ The owner's laptop has no fan, so full test runs overheat it.
 - Never run two full suites at the same time. This counts across all agents and worktrees on the machine. Before starting any vitest run, check for one already running with `pgrep -fl vitest` and wait for it to finish. Never kill a run you didn't start.
 - Keep `maxWorkers: 2` in `artifacts/fight-club/vitest.config.ts`. Don't raise it in the config or on the command line.
 - Don't skip, delete or weaken tests, and don't reduce coverage or iteration counts, without asking the owner.
+- The heavy rig tests run on GitHub, not on the laptop. `pnpm test` (and `pnpm --filter @workspace/fight-club test`) runs everything except the six acceptance sweeps. The sweeps (`pnpm test:rig-sweep`) and the dense tier (`pnpm test:rig-dense`) run in full on every push, split into shards, in the `rig-sweep` and `rig-dense` jobs of `.github/workflows/test.yml`. Don't run `test:rig-sweep` or `test:rig-dense` in full locally.
+- When you change rig files (rigs, clips, holds, strikes, timeline, scene, acceptance), check the affected pairs locally with a narrowed run, for example `RIG_PAIRS="Grizzly bear|Polar bear;Lion" pnpm --filter @workspace/fight-club test:rig-sweep` (add a path such as `src/components/arena/rig/acceptance-phone-sand.test.tsx` for one floor and size; `test:rig-dense` takes it too). Entries are `A|B`, `A|*`, `*|A` or just `A` (either side). It fails if set on CI or if an entry matches no pair, and it can't be combined with `RIG_SHARD`, which is how CI splits the pairs.
+- A rig change isn't done until the `rig-sweep` and `rig-dense` jobs on GitHub are green for that commit. Look at the checks on the pull request, or `gh run list --branch <branch>`.
+- A new animal squares the pair count. `src/test/test-tiers.test.tsx` fails when a shard would hold more pairs than budgeted: raise the shard count in `src/test/projects.ts` and the matrix and `RIG_SHARD` in the workflow together. The same test fails if a test file is in no vitest project or in two.
 
 ## Layout
 
@@ -56,14 +60,15 @@ Node 24 (`.nvmrc`) and pnpm 10.26.1 (`packageManager`). Run from the repo root.
 - Screenshots (needs a running frontend): `pnpm screenshots` captures the picker, VS, bout stage and How it works at 360, 390, 768 and 1280 widths into `screenshots/`. It blocks every non-GET request, so it never sends `POST /api/fight` or makes a model call. Target is `--base-url`, then `SCREENSHOT_BASE_URL`, then `http://localhost:$WEB_PORT`. Optional `--pair "Animal A,Animal B"` (or `SCREENSHOT_PAIR`) picks the VS matchup (default Hippopotamus,Lion); `--out <dir>` (or `SCREENSHOT_OUT`) changes the output directory
 - Tests (backend + frontend): `pnpm test` (loads `.env` but strips the provider keys and URLs and `MIGRATION_DATABASE_URL`, so tests never use billable keys)
   - Backend only: `pnpm --filter @workspace/api-server test`
-  - Frontend only: `pnpm --filter @workspace/fight-club test`
+  - Frontend only: `pnpm --filter @workspace/fight-club test` (leaves out the six rig acceptance sweeps and the dense tier)
+  - Heavy rig tests, run on GitHub and only narrowed locally (see "Running tests"): `pnpm --filter @workspace/fight-club test:rig-sweep` (every pair, floor and size, a look every 33 ms) and `test:rig-dense` (the sweeps every 11 ms, plus the exhaustive contact, framing and footing checks)
 - Type checks: `pnpm typecheck`
 - Database schema: `pnpm db:migrate` (alias `pnpm db:push`; runs drizzle-kit push over `MIGRATION_DATABASE_URL` (owner role) when set, which must reach the same database as `DATABASE_URL` or the push stops with an error; else over `DATABASE_URL_UNPOOLED` only when it is the `-pooler`-less twin of `DATABASE_URL` (same database, port and user); else `DATABASE_URL`)
 - Database: Neon staging is the default (pooled `DATABASE_URL` on the owner role locally, optional direct `DATABASE_URL_UNPOOLED` or `MIGRATION_DATABASE_URL`, the latter for schema pushes only and never in Railway). After the switch in `docs/database-roles.md`, Railway uses the least-privilege `animosity_app` role. Docker is the fallback: set `DATABASE_URL` to the Docker URL and clear `MIGRATION_DATABASE_URL` and `DATABASE_URL_UNPOOLED`. `db:migrate` prints the target host, database, role and variable before pushing
 - Narration eval (paid model calls, 75 fights): `pnpm eval` (ask first). Target is `--base-url`, then `EVAL_BASE_URL`, then `http://localhost:$PORT` (default 8080)
 - Root scripts load the repo-root `.env`; variables already in the shell win
 - Deploy (Railway, `production` = animosity.app and `staging` environments): `railpack.json` (build and start commands); build locally with `pnpm build:deploy`. Health check, region, replicas and sleeping are dashboard settings. Steps and variables are in README "Deploy (Railway)". `EVAL_TOKEN` (32+ characters) must match between server and `pnpm eval`
-- CI runs the tests and type checks on every push (`.github/workflows`)
+- CI runs the tests and type checks on every push (`.github/workflows`), and the heavy rig tests in their own sharded jobs (`rig-sweep`, `rig-dense`) on every push and on pull requests from forks
 
 ## Source of truth
 

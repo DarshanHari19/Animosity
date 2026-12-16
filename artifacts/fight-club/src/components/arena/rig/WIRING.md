@@ -137,7 +137,7 @@ Production build (Vite 8, framer-motion 15), gzip JS, with a page importing `Laz
 - Every other attack lists exactly one `strike` anchor.
 - `limp` parts either bend (`bend`) or, if they swing under the floor from both sides like a trunk,
   foreshorten (`squash`).
-- `body` names the rig's body type (`long`, `quad`, `heavy`, `swimmer`, `upright`). Holds are authored once for
+- `body` names the rig's body type (`long`, `quad`, `heavy`, `swimmer`, `upright`, `bear`: six). Holds are authored once for
   each ordered pair of body types in `holds.ts` (`CELLS`): both stances, which anchor of the held each gripping
   limb takes, and who is painted in front. A size variant (`holder>held/smaller`, `/larger`) is added only where
   one pose can't serve both sizes. If a hold looks wrong, change its cell, never a single pair of animals. A new
@@ -148,23 +148,41 @@ Production build (Vite 8, framer-motion 15), gzip JS, with a page importing `Laz
 
 ## Tests, and how fast they run
 
-- **`pnpm test`** (the frontend part is `app`, `bouts`, `sweep` in `vitest.config.ts`): `acceptance-*.test.tsx` audits
-  every pair, floor and size through complete beats, a look every 33 ms and one 60 fps snap start, on the four
-  hand-written sequences and on every bout the lab's adapter narrates (mirrors included; the count is pinned in
-  `regressions.test.tsx`). It checks footing, ink overlap, faces, landing, dodge clearance, grips, ink in the stage,
-  snapping and attack travel. Next to it are the exact regressions, one per fault found in review: `faults.test.tsx`
-  (named pair, floor, size and bout; reads every 11 ms), `neutral.test.tsx` (shared curve, approach room),
-  `prepare.test.tsx`, `stage-loading.test.tsx`, `regressions.test.tsx`.
+- **`pnpm test`** (the frontend part is the `app`, `rig-dom`, `rig` and `bouts` projects of `vitest.config.ts`, defined in
+  `src/test/projects.ts`): the exact regressions, one per fault found in review: `faults.test.tsx` (named pair, floor,
+  size and bout; reads every 11 ms), `neutral.test.tsx` (shared curve, approach room), `release.test.tsx`,
+  `lockup.test.tsx`, `hold-look.test.tsx`, `bear-look.test.tsx`, `prepare.test.tsx`, `stage-loading.test.tsx`,
+  `regressions.test.tsx`, and `bout.test.tsx` and `timeline.test.tsx`, which solve hundreds of beats and run on their own
+  after the rest. It does not run the sweeps below. The rig's tests run in node; only the ones that render (`rig-dom`) run in
+  jsdom, and a new one that needs a DOM has to be listed in `RIG_NEEDS_DOM` in `projects.ts`. `neutral`, `release` and `lockup` read
+  the same frame more than once and go through `frameOnce` (`frame-once.ts`), so that each is solved once.
+- **`pnpm test:rig-sweep`** (`RIG_SWEEP=1`): `acceptance-*.test.tsx` audits every pair, floor and size through complete
+  beats, a look every 33 ms and one 60 fps snap start, on the four hand-written sequences and on every bout the lab's
+  adapter narrates (mirrors included; the count is pinned in `regressions.test.tsx`). It checks footing, ink overlap,
+  faces, landing, dodge clearance, grips, ink in the stage, snapping and attack travel.
 - **`pnpm test:rig-dense`** (`RIG_DENSE=1`): the same acceptance files read every 11 ms from two snap starts (1.7 and
   9.4 ms), plus `contact`, `contact-dense-*` (holds, dodge clearance, anchor movement), `framing-*` and `footing`.
-  Run it after changing a rig, a clip, a cell or the timeline. Nothing else is in it.
+  It is not a superset of the sweep: the dodge check reads every millisecond within one look step of a close look, which
+  is 33 ms in the sweep and 11 ms here. So both run.
+- **Where they run.** The sweep and the dense tier are heavy: on GitHub, in full, on every push (jobs `rig-sweep` and
+  `rig-dense` in `.github/workflows/test.yml`, each split over a matrix of shards with `RIG_SHARD=k/n`, which gives each
+  job a share of the pairs). Don't run them in full on the laptop. After changing a rig, a clip, a cell, the timeline or the
+  audit, check the affected pairs with a narrowed run, and wait for the two jobs to be green for the commit:
+  `RIG_PAIRS="Grizzly bear|Polar bear;Lion" pnpm --filter @workspace/fight-club test:rig-sweep` (add
+  `src/components/arena/rig/acceptance-phone-sand.test.tsx` for one floor and size; `test:rig-dense` takes the same).
+  `RIG_PAIRS` entries are `A|B`, `A|*`, `*|A` or `A` (either side); it is refused on CI, and fails if an entry matches no
+  pair. `pair-select.ts` is the one place that decides which pairs a heavy test reads.
+- **Growing the roster.** `src/test/test-tiers.test.tsx` checks that every test file is in exactly one project, that the
+  workflow's matrix is 1 to n for the shard count in `projects.ts`, and that no shard holds more pairs than that file
+  budgets, so a new animal fails it until the shards (and the workflow matrix) are raised together.
 - The limits the audit holds to: a face covered for up to 250 ms in a row while a grapple starts or ends, in a roll
   or fall (either animal), or around a blow's contact (650 to 1000 ms), and not otherwise; the gripping limb at
   least 60% visible in the settled hold only (900 to 2100 ms); no anchor faster than 1% of the stage width per 5 ms,
   except 2 px over in a single frame, and except in a declared window; a mirror charge 20 px and an approach 9 px on
   the phone.
-- Time and cost grow with the number of ordered pairs, so with the square of the number of rigs. Measured at 6
-  rigs: the sweep is about two thirds of `pnpm test`.
+- Time and cost grow with the number of ordered pairs, so with the square of the number of rigs. Measured at 9
+  rigs (an M3 laptop, two workers): the six sweeps took about 250 s of a 311 s `pnpm test`, 80% of it, which is why they
+  now run on GitHub.
 
 ## Authoring a rig: what each new animal must declare
 
@@ -216,7 +234,7 @@ loudly, and a rig that declares too much hides a fault. Declare the least that i
   (scaled by the animal), and none of the regions of a face or head it must not cover. `spare` lists regions
   the primary strike may not grip even where `onto` includes them (the lion's paws and a trunk).
 - Every name in `onto` is also an anchor name on every rig (the grips look it up), so a new region name needs an
-  anchor on all four rigs, or has to be a name that already is one.
+  anchor on every rig, or has to be a name that already is one.
 
 **Fast moments**
 
@@ -231,7 +249,8 @@ loudly, and a rig that declares too much hides a fault. Declare the least that i
 
 - Register it (`rigs/registry.ts`, `rigs/index.ts`); the pairing tests then run it against every animal on
   every floor, at both sizes. Give it a `body` type; `hold-look.test.tsx` then judges its hold against every other rig.
-  Run `pnpm test` and `pnpm test:rig-dense`, then look at `holds-*`, `locks-*`, `charge-*` and `dodge-*` sheets for it.
+  Run `pnpm test` and, narrowed to the new animal (`RIG_PAIRS="New animal"`), `pnpm test:rig-sweep` and `pnpm test:rig-dense`; the
+  jobs on GitHub run all of it. Then look at `holds-*`, `locks-*`, `charge-*` and `dodge-*` sheets for it.
 - A mirror charge has to reach 20 px on the phone, and each of a mirrored pair has to be seen closing at least
   9 px in the approach (any pair, in `neutral.test.tsx` and the mirrored-pairs test in `regressions.test.tsx`). Two
   of a kind are still drawn smaller where the stage is short of room (`layoutScene`: `KEEP_GAP`, `LUNGE_ROOM`
