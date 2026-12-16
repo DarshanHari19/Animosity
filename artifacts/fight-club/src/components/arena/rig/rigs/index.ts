@@ -8,8 +8,9 @@ import { SHARK } from "./shark";
 import { GRIZZLY } from "./grizzly";
 import { POLAR_BEAR } from "./polar";
 import { TIGER } from "./tiger";
+import { RHINO } from "./rhino";
 import { RIGS, SPECIES } from "./registry";
 
-Object.assign(RIGS, { Lion: LION, "Saltwater crocodile": CROCODILE, "African bush elephant": ELEPHANT, Orca: ORCA, Gorilla: GORILLA, "Great white shark": SHARK, Tiger: TIGER, "Grizzly bear": GRIZZLY, "Polar bear": POLAR_BEAR });
+Object.assign(RIGS, { Lion: LION, "Saltwater crocodile": CROCODILE, "African bush elephant": ELEPHANT, Orca: ORCA, Gorilla: GORILLA, "Great white shark": SHARK, Tiger: TIGER, "Grizzly bear": GRIZZLY, "Polar bear": POLAR_BEAR, Rhinoceros: RHINO });
 
 export { RIGS, SPECIES };
