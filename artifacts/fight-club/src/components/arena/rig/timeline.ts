@@ -424,7 +424,15 @@ function lockUp(scene: Scene, tracks: Record<Side, Track>): Side | undefined {
   const stiff = first.red.miss > first.blue.miss ? first.red : first.blue;
   const low = Math.max(...sides.map((side) => lockLow(RIGS[scene[side].species].body, RIGS[scene[other(side)].species].body) * scene[side].scale));
   const meet: Vec = [middle[0] - lean * scene.red.dir, (stiff.miss > 1 ? stiff.y : middle[1]) + low];
-  const closed = close(meet);
+  let closed = close(meet);
+  // Where a limb fell short of the meeting height, the meeting point was moved in height as well, and the two bodies don't
+  // travel by what the first difference said they would: correct once more by what is left, but only when it is more than a
+  // pixel, so a pair that came out even is left where it stands.
+  const left = (closed.red.travel - closed.blue.travel) / 2;
+  if (Math.abs(left) > 1) {
+    meet[0] -= left * scene.red.dir;
+    closed = close(meet);
+  }
   for (const side of sides) {
     const mine = tracks[side], { advance } = own[side].pose.root;
     mine.grip = closed[side].grip;

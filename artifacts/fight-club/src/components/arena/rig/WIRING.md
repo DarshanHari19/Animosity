@@ -35,7 +35,9 @@ Known and deliberately not done in the prototype; none of them blocks a rig bein
   a new rig with an existing body type needs nothing. If a blow looks wrong, change its cell, never one pair.
 - **The elephant's trunk is hard to see** when it grapples the crocodile in the shallows (the water and the
   croc's body hide it); give it a pose that shows.
-- **Komodo belly support.** There is no way to declare a belly that rests on the floor; add it with the Komodo
+- **Komodo belly support.** Not needed in the end: the Komodo dragon is drawn on legs 36 art units long (hip to sole),
+  its belly 24 above the sole line, so it clears the floor at `LEG_STRETCH` and nothing had to be declared. There is
+  still no way to declare a belly that rests on the floor; a rig that is drawn lower than its legs reach has to add it
   (see "Feet" below).
 - **A cell's `holder` stance keeps every foot planted unless it says `lifted`; a `held` stance may lift the front
   feet (`lifted: ["nf","ff"]`) and rear** (`rot`). `heavy>heavy` is plain: neither rears. `look.ts` refuses a hold
@@ -137,11 +139,16 @@ Production build (Vite 8, framer-motion 15), gzip JS, with a page importing `Laz
 - Every other attack lists exactly one `strike` anchor.
 - `limp` parts either bend (`bend`) or, if they swing under the floor from both sides like a trunk,
   foreshorten (`squash`).
-- `body` names the rig's body type (`long`, `quad`, `heavy`, `swimmer`, `upright`, `bear`: six). Holds are authored once for
+- `body` names the rig's body type (`long`, `quad`, `heavy`, `swimmer`, `upright`, `bear`: six; the twelve animals use them: the
+  rhinoceros and the hippopotamus are `heavy`, the Komodo dragon `long`, none needed a seventh). Holds are authored once for
   each ordered pair of body types in `holds.ts` (`CELLS`): both stances, which anchor of the held each gripping
   limb takes, and who is painted in front. A size variant (`holder>held/smaller`, `/larger`) is added only where
   one pose can't serve both sizes. If a hold looks wrong, change its cell, never a single pair of animals. A new
   rig with an existing body type needs no new hold; a new body type needs a row and a column of cells.
+- A cell may only name anchors that **every rig of the held's body type has** (`holds.test.tsx` checks every cell and every
+  size variant). `quad>heavy/larger` once named `trunk`, which only the elephant has, and a lion grappling a rhinoceros
+  crashed. A `heavy` rig therefore declares `grasp`: the part of itself it holds out to be taken by a much smaller
+  holder (the elephant's trunk tip, the rhinoceros' and the hippopotamus' lower foreleg).
 - `hold-look.test.tsx` reads a hold as painted, for every ordered pair, floor and size, at three moments (900,
   1500 and 2100 ms): each eye fully visible and at least 80% of each face uncovered, each gripping limb at least 60%
   visible and within 6 px of what it holds, both animals inside the stage and clear of the caption.
@@ -206,8 +213,9 @@ loudly, and a rig that declares too much hides a fault. Declare the least that i
 - A stance that takes feet off the ground (`Lean.lifted` in a cell of `holds.ts`) says which. An upright animal (a grizzly
   rearing, a gorilla) lists its front feet there and in a `rear` lift on the clips that raise it.
 - A leg may stretch to reach the floor, but only to `LEG_STRETCH` (1.4) times its drawn length. A low-bellied
-  animal (a Komodo dragon) must be drawn with legs long enough for its belly to clear the floor at that limit;
-  there is no way yet to declare a belly that rests on the ground, and a rig that needs one has to add it.
+  animal (the Komodo dragon) must be drawn with legs long enough for its belly to clear the floor at that limit
+  (its legs are 36 units, its belly 24 above the sole line); there is no way yet to declare a belly that rests on
+  the ground, and a rig that needs one has to add it.
 
 **Limbs and regions (who may touch whom)**
 
@@ -235,6 +243,38 @@ loudly, and a rig that declares too much hides a fault. Declare the least that i
   the primary strike may not grip even where `onto` includes them (the lion's paws and a trunk).
 - Every name in `onto` is also an anchor name on every rig (the grips look it up), so a new region name needs an
   anchor on every rig, or has to be a name that already is one.
+
+**Reaching a low target (what the rhinoceros, the hippopotamus and the Komodo dragon taught)**
+
+- A limp head, jaw or neck never hangs below the lowest foot: it bends back until it lies along the floor, and what it
+  cannot bend back **hoists the whole body** off the sand, so every foot shows as floating (`ground` faults of 8 to
+  15 px). The striking anchor must therefore be the lowest point of the head and jaw, or the blow falls short of
+  anything near the floor. The rhinoceros' horn tip is lower than its chin (the chin is shortened, the horn points
+  forward, not up); the hippopotamus' `jaw` anchor sits on the head at the chin's level, not on the lip or the jaw joint.
+- A jaw opened wide at the contact does the same: the lower jaw swings under the anchor. Open wide on the wind-up and
+  about 20 degrees at the contact (`signature` `jaw` tracks, one value per key of the family clip: heavy charge 7 keys,
+  bite 5, grapple 6, grappled 6, finish 7). The mouth interior is a polygon bound half to the head and half to the jaw
+  (`bind`), so it fills the gap at any angle.
+- Put the strike anchor on the joint that does not move with the gape (the head, not the jaw): an anchor on a jaw that
+  swings back as it opens shortens the reach by the opening, 16 px or more.
+- A big animal cannot reach a small one's head if it is drawn at the floor: the Komodo dragon carries its head raised
+  on a rising neck, which is also how the animal stands, so the gorilla, the lion and the tiger grip it where they
+  can see it. The price is at the other end: a crocodile's finish and a polar bear's charge, pitched as low or as high as
+  they go (-30 and 90 degrees), still stop 7.7 and 8.5 px short of it at 358 wide (17.2 and 15.7 at 920).
+- A tongue or any other `detail` shape that sticks out past the outline is painted but not counted in the figure's
+  bounds (`rig-figure.test.tsx` then fails the frame): keep it within 2 px of the head's tip.
+- A small animal against a big one cannot reach the middle of the two strike anchors in height (the Komodo's jaw is 147
+  units below the elephant's trunk tip, and its neck reaches 104): the lock-up then meets at the height it can reach,
+  and the half-difference that evens the two travels is out by the change in height. `lockUp` (timeline.ts) corrects
+  once more by what is left when that is more than a pixel; a pair that was even is not moved.
+- A long neck is a long lever: the lock-up stance (`LOCKS.long`) lifts the head by the neck's angle times its length, so a
+  long-necked rig has its head higher among the other animal's arms than a short-necked one; draw the neck rising.
+- The `face` anchor is where a smaller holder grips, and a grip is judged within 6 px of the held's polygons: keep it
+  inside the head's polygon, and a few units off the lowest edge. The whole of `head` and `jaw` is the face region, so a
+  huge head is easy to cover and a small, long one is not (a face may be 20% covered at most).
+- A rig that must keep its forelegs out from under its head (so that what grips a leg is not under its muzzle) draws
+  them shifted back along the body; the rhinoceros' and the hippopotamus' forelegs stand 24 units behind where the
+  art would put them.
 
 **Fast moments**
 

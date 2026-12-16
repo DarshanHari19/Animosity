@@ -17,7 +17,7 @@ import type { ActionName, Move, Side, Species } from "./types";
 
 type Solo = Extract<ActionName, Move>;
 const SOLO_ACTIONS = ACTIONS.filter((a): a is Solo => !["hit", "grappled", "threat", "flee"].includes(a));
-const WEAPON: Record<Species, string> = { Lion: "bite", "Saltwater crocodile": "bite", "African bush elephant": "tusks", Orca: "bite", Gorilla: "knuckles", "Great white shark": "bite", Tiger: "bite", "Grizzly bear": "swipe", "Polar bear": "swipe", Rhinoceros: "horn", Hippopotamus: "jaws" };
+const WEAPON: Record<Species, string> = { Lion: "bite", "Saltwater crocodile": "bite", "African bush elephant": "tusks", Orca: "bite", Gorilla: "knuckles", "Great white shark": "bite", Tiger: "bite", "Grizzly bear": "swipe", "Polar bear": "swipe", Rhinoceros: "horn", Hippopotamus: "jaws", "Komodo dragon": "bite" };
 
 /** The frame that says what an action is: the wind-up, the contact, the held end, or the top of the jump. */
 function keyTime(species: Species, action: ActionName): number {
