@@ -14,6 +14,9 @@ export function rng(seed: number): () => number {
 
 export type Offset = { x: number; y: number };
 
+/** The most a shake moves the stage, sideways and up, in px. */
+export const SHAKE_MAX = { x: 4, y: 1.4 };
+
 /** A directional jolt of 2 to 4 px that dies away within 90 to 140 ms. */
 export function shakeAt(seed: number, age: number, dir: 1 | -1): Offset {
   const r = rng(seed);

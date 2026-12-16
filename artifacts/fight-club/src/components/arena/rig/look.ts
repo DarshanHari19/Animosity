@@ -7,7 +7,8 @@ import { hanging } from "./grip";
 import { apply, owners } from "./pose";
 import { OUTLINE } from "./rig-art";
 import { RIGS } from "./rigs/registry";
-import { anchorPoint, fighterMatrices, fighterPolygons, signedDistance, toStage, type Fighter, type Scene } from "./scene";
+import { anchorPoint, captionBottom, CAPTION_SHARE, fighterMatrices, fighterPolygons, signedDistance, toStage, type Fighter, type Scene } from "./scene";
+export { captionBottom };
 import type { Side, Vec } from "./types";
 
 const other = (s: Side): Side => (s === "red" ? "blue" : "red");
@@ -17,10 +18,6 @@ export const FACE_VISIBLE = 0.8;
 export const GRIP_VISIBLE = 0.6;
 export const GRIP_REACH = 6;
 
-/** The caption's height across the middle of the stage, in px: 10 px off the top and a line of 12 or 16 px type. */
-export const captionBottom = (width: number) => (width < 500 ? 38 : 50);
-/** The caption is at most this share of the stage wide, centred. */
-const CAPTION_SHARE = 0.68;
 
 function inside([x, y]: Vec, poly: Vec[]): boolean {
   let hit = false;
@@ -149,13 +146,17 @@ export function gripGaps(scene: Scene, side: Side, f: Fighter, held: Fighter): n
   return RIGS[scene[side].species].contacts.grapple.strike.map((name) => signedDistance(anchorPoint(scene, side, f, name), them));
 }
 
-/** How far the figure is outside the stage, or inside the caption's strip, in px; 0 if it is clear. */
-export function outOfFrame(scene: Scene, polys: readonly Vec[][]): number {
+/**
+ * How far the figure's ink, outline included, is outside the stage on any of its four edges, or inside the caption's
+ * strip, in px; 0 if it is clear. `shake` is how far the stage is shaken just now: it moves the ink and not the caption.
+ */
+export function outOfFrame(scene: Scene, polys: readonly Vec[][], shake: { x: number; y: number } = { x: 0, y: 0 }): number {
   let worst = 0;
   const left = scene.width * ((1 - CAPTION_SHARE) / 2), right = scene.width - left, bottom = captionBottom(scene.width);
-  for (const poly of polys) for (const [x, y] of poly) {
-    worst = Math.max(worst, -x, x - scene.width, -y, y - scene.height);
-    if (x > left && x < right && y < bottom) worst = Math.max(worst, bottom - y);
+  for (const poly of polys) for (const [px, py] of poly) {
+    const x = px + shake.x, y = py + shake.y;
+    worst = Math.max(worst, HALF_INK - x, x + HALF_INK - scene.width, HALF_INK - y, y + HALF_INK - scene.height);
+    if (x + HALF_INK > left && x - HALF_INK < right && y - HALF_INK < bottom) worst = Math.max(worst, bottom - (y - HALF_INK));
   }
   return worst;
 }

@@ -7,7 +7,7 @@ import type { Env, Mode } from "@/lib/arena";
 import traits from "../../../../../api-server/server/traits.json";
 import { hanging } from "./grip";
 import { apart, meetingOf, REACH, shapes, type Shapes, type Zone } from "./ink";
-import { FACE_VISIBLE, facesCovered, gripCovered, GRIP_VISIBLE, limbPolygons } from "./look";
+import { FACE_VISIBLE, facesCovered, gripCovered, GRIP_VISIBLE, limbPolygons, outOfFrame } from "./look";
 import { apply, samplePose } from "./pose";
 import { RIGS, SPECIES } from "./rigs";
 import { anchorPoint, fighterMatrices, fighterPolygons, fighterShapes, layoutScene, signedDistance, SOLE_INK, toStage, type Fighter, type Scene } from "./scene";
@@ -82,7 +82,7 @@ function sunk(from: Shapes, into: Shapes, zones: readonly Zone[]): number {
   return deep;
 }
 
-export type Faults = Record<"ground" | "overlap" | "face" | "touch" | "clear" | "grip" | "snap" | "travel", string[]>;
+export type Faults = Record<"ground" | "overlap" | "face" | "touch" | "clear" | "grip" | "snap" | "travel" | "frame", string[]>;
 
 /** How far two bodies may overlap away from the blow itself, in px: the stage is about 2.6 times as wide on the desktop. */
 export const OVERLAP = { phone: 8, desktop: 16 } as const;
@@ -100,7 +100,7 @@ export function collector() {
       if (by > 0 && by > (found.get(key)?.by ?? 0)) found.set(key, { kind, by, text: `${where}: ${text}` });
     },
     list(): Faults {
-      const out: Faults = { ground: [], overlap: [], face: [], touch: [], clear: [], grip: [], snap: [], travel: [] };
+      const out: Faults = { ground: [], overlap: [], face: [], touch: [], clear: [], grip: [], snap: [], travel: [], frame: [] };
       for (const f of found.values()) out[f.kind].push(f.text);
       return out;
     },
@@ -203,6 +203,8 @@ export function auditBout(found: ReturnType<typeof collector>, scene: Scene, spe
         if (up && ((falls(side) && wall > PHASE_MS) || authored(tl, beat * BEAT_MS + wall, side) === "roll")) continue;
         found.note("ground", `${where} ${side} ${foot}`, (up ? below : Math.abs(below)) - 2, `${foot} ${below.toFixed(1)}px below at ${wall}`);
       }
+      // The whole stage is shaken; the ink, outline included, stays inside it on all four edges and out of the caption.
+      found.note("frame", where, outOfFrame(scene, [...polys.red, ...polys.blue], f.fx.shake), `ink is ${outOfFrame(scene, [...polys.red, ...polys.blue], f.fx.shake).toFixed(1)}px outside the stage or under the caption at ${Math.round(beat * BEAT_MS + wall)}`);
       const zones = declaredZones(scene, spec, f.fighters, wall);
       const shape = { red: fighterShapes(scene, "red", f.fighters.red), blue: fighterShapes(scene, "blue", f.fighters.blue) };
       // A hold is read by the visual rules instead (look-audit.ts): bodies may overlap in a clinch.
@@ -351,6 +353,7 @@ export function describeAcceptance(size: typeof PHONE, terrain: Terrain) {
     it("lands every blow on its target, within 6 px", () => expect(first(faults.touch)).toEqual([0]));
     it("keeps a dodged strike 4 px clear of the dodger", () => expect(first(faults.clear)).toEqual([0]));
     it("holds every grip within 6 px", () => expect(first(faults.grip)).toEqual([0]));
+    it("keeps every fighter's ink inside the stage on all four edges and out from under the caption", () => expect(first(faults.frame)).toEqual([0]));
     it("never snaps outside authored strikes, throws and rolls", () => expect(first(faults.snap)).toEqual([0]));
     if (size.width < 500) it("gives every attack at least 24 px of travel", () => expect(first(faults.travel)).toEqual([0]));
   });

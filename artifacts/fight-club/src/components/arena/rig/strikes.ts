@@ -9,6 +9,8 @@
  *
  * If a blow looks wrong, change the cell of the body types, never a single pair of animals.
  */
+import { SHAKE_MAX } from "./effects";
+import { outOfFrame } from "./look";
 import { apply, bounds } from "./pose";
 import { RIGS } from "./rigs/registry";
 import { anchorPoint, fighterMatrices, fighterPolygons, frontEdge, strikePoint, toStage, type Fighter, type Scene, type Seat } from "./scene";
@@ -81,7 +83,17 @@ export function pitchFor(scene: Scene, side: Side, f: Fighter, pair: Contact, y:
   const turns = [along, Math.PI - along].map((angle) => wrap(angle - start) / rate);
   const [lo, hi] = PITCH;
   const inside = turns.filter((t) => t >= lo && t <= hi).sort((a, b) => Math.abs(a) - Math.abs(b));
-  return clamp(inside[0] ?? turns.sort((a, b) => Math.abs(a) - Math.abs(b))[0]!, lo, hi);
+  return inFrame(scene, side, f, pair, clamp(inside[0] ?? turns.sort((a, b) => Math.abs(a) - Math.abs(b))[0]!, lo, hi));
+}
+
+/** The pitch eased back toward level, 3 degrees at a time, until the figure's ink is clear of the stage edges and the caption. */
+function inFrame(scene: Scene, side: Side, f: Fighter, pair: Contact, pitch: number): number {
+  const out = (turn: number) => outOfFrame(scene, fighterPolygons(scene, side, { ...f, aim: turn, aimWith: pair.aim }), { x: 0, y: -SHAKE_MAX.y });
+  // Not the aim's doing if it is out of frame level as well, and nothing to ease if it is clear.
+  if (pitch === 0 || out(pitch) <= 0 || out(0) > 0) return pitch;
+  let turn = pitch;
+  while (turn !== 0 && out(turn) > 0) turn = turn > 0 ? Math.max(0, turn - 3) : Math.min(0, turn + 3);
+  return turn;
 }
 
 /** The x where a level line at `y` first meets the polygons coming from `dir`, or the nearest level that does meet. */

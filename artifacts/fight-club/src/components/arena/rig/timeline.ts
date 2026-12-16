@@ -8,12 +8,13 @@ import { BEAT_MS, PHASE_MS, readClock, totalMs } from "./clock";
 import { getClip } from "./clips";
 import { headway, shapes } from "./ink";
 import { limbPolygons } from "./look";
-import { burstPoints, dashLines, dustPuffs, DUST_LIFE, rng, shakeAt, type Line, type Offset, type Puff } from "./effects";
+import { burstPoints, dashLines, dustPuffs, DUST_LIFE, rng, SHAKE_MAX, shakeAt, type Line, type Offset, type Puff } from "./effects";
 import { gripTargets, limbAngles, solveHold, type GripPoint, type Hold } from "./grip";
 import { cellFor, LOCKS, lockLow, lockStance } from "./holds";
-import { apply, bounds, samplePose } from "./pose";
+import { OUTLINE } from "./rig-art";
+import { apply, bounds, extremes, samplePose } from "./pose";
 import { RIGS } from "./rigs/registry";
-import { behindWall, KEEP_GAP, LUNGE_ROOM, anchorPoint, fighterMatrices, fighterPolygons, fighterShapes, strikePoint, toStage, type Fighter, type Scene } from "./scene";
+import { behindWall, beyondFront, ceilingAt, KEEP_GAP, LUNGE_ROOM, anchorPoint, fighterMatrices, fighterPolygons, fighterShapes, strikePoint, toStage, type Fighter, type Scene } from "./scene";
 import { blowFor, pitchFor, placeStrike } from "./strikes";
 import type { AimWeights, Attack, Clip, Contact, Lean, Move, Pose, Rig, Role, SegmentSpec, Side, Vec } from "./types";
 
@@ -253,8 +254,11 @@ function holding(scene: Scene, side: Side, track: Track, fighter: Fighter, wall:
   return { ...fighter, dx: fighter.dx + (dx - then.dx) * w, dy: dy * w, bend };
 }
 
+/** How far inside its back wall a fighter's body is kept, in px: its outline and the most a shake moves the stage. */
+const WALL_GAP = 2 + OUTLINE / 2 + SHAKE_MAX.x;
+
 /** The fighter a track describes at a time within the beat, held clear of the other and inside its own back wall. */
-function fighterAt(scene: Scene, side: Side, track: Track, wall: number, swaying = true): Fighter {
+function fighterAt(scene: Scene, side: Side, track: Track, wall: number, swaying = true, fit = false): Fighter {
   const placement = scene[side];
   const own = clipFighter(scene, side, track, wall);
   const held = track.grip ? holding(scene, side, track, own, wall) : own;
@@ -264,7 +268,58 @@ function fighterAt(scene: Scene, side: Side, track: Track, wall: number, swaying
       * Math.sin(Math.min(wall - CONTACT_MS, Math.max(0, wall - CONTACT_MS - track.frozen)) / SWAY_MS) : 0;
   const fighter = sway ? { ...held, dx: held.dx + sway } : held;
   const behind = behindWall(scene, side, fighter);
-  return behind > -2 ? { ...fighter, dx: fighter.dx + behind + 2 } : fighter;
+  const walled = behind > -WALL_GAP ? { ...fighter, dx: fighter.dx + behind + WALL_GAP } : fighter;
+  // A figure turned about, running away, has its front where its back was: it may not go off the far edge either.
+  const past = beyondFront(scene, side, walled) + WALL_GAP;
+  const ahead = past > 0 ? { ...walled, dx: walled.dx - past } : walled;
+  const level = scene[side].afloat ? floated(scene, side, ahead) : ahead;
+  // Only the frames that are shown are fitted under the caption: the searches that place blows and grips look at the pose as authored.
+  return fit ? fitFrame(scene, side, level) : level;
+}
+
+/** A figure afloat that would hang below the bottom of the stage rides up the stage by as much as it hangs. */
+function floated(scene: Scene, side: Side, f: Fighter): Fighter {
+  const p = scene[side];
+  const m = fighterMatrices(scene, side, f);
+  const { pts, joints } = extremes(RIGS[p.species], f.pose.eyes);
+  let low = -Infinity;
+  for (let i = 0; i < pts.length; i++) low = Math.max(low, toStage(p, apply(m[joints[i]!]!, pts[i]!), f.dx, f.dy)[1]);
+  const over = low + OUTLINE / 2 - scene.height;
+  return over > 0 ? { ...f, dy: (f.dy ?? 0) - over } : f;
+}
+
+/** How far the ink of a figure reaches above the caption or the top of the stage, in px; 0 if it is clear. */
+function overhead(scene: Scene, side: Side, f: Fighter): number {
+  const p = scene[side], pad = OUTLINE / 2 + SHAKE_MAX.y;
+  const m = fighterMatrices(scene, side, f);
+  const { pts, joints } = extremes(RIGS[p.species], f.pose.eyes);
+  let worst = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const [x, y] = toStage(p, apply(m[joints[i]!]!, pts[i]!), f.dx, f.dy);
+    worst = Math.max(worst, ceilingAt(scene.width, x, pad) - y);
+  }
+  return worst;
+}
+
+/**
+ * A pose that would carry the ink over the caption or the top of the stage is relaxed toward standing, as little
+ * as it takes: a rear-up, a leap or a raised arm that would go under the caption stops short of it.
+ */
+function fitFrame(scene: Scene, side: Side, f: Fighter): Fighter {
+  if (overhead(scene, side, f) <= 0) return f;
+  const relaxed = (k: number): Fighter => ({
+    ...f, aim: f.aim * k,
+    pose: { ...f.pose, root: Object.fromEntries(Object.entries(f.pose.root).map(([key, v]) => [key, key === "sx" || key === "sy" ? 1 + (v - 1) * k : v * k])) as Pose["root"],
+      j: Object.fromEntries(Object.entries(f.pose.j).map(([key, v]) => [key, key.startsWith("tail") ? v : v * k])) },
+  });
+  // Standing as it does it is no better, so there is nothing to ease.
+  if (overhead(scene, side, relaxed(0)) > 0) return f;
+  let lo = 0, hi = 1;
+  for (let i = 0; i < 7; i++) {
+    const mid = (lo + hi) / 2;
+    if (overhead(scene, side, relaxed(mid)) <= 0) lo = mid; else hi = mid;
+  }
+  return relaxed(lo);
 }
 
 /** How far a dodged strike's limb is kept off the dodger, in px, and when it is looked at: every so often around the blow. */
@@ -679,7 +734,7 @@ function starsFor(tl: Timeline, side: Side, fighter: Fighter, time: number): Fx[
 }
 
 function fightersAt(tl: Timeline, seg: Segment, wall: number): Record<Side, Fighter> {
-  return { red: fighterAt(tl.scene, "red", seg.tracks.red, wall), blue: fighterAt(tl.scene, "blue", seg.tracks.blue, wall) };
+  return { red: fighterAt(tl.scene, "red", seg.tracks.red, wall, true, true), blue: fighterAt(tl.scene, "blue", seg.tracks.blue, wall, true, true) };
 }
 
 /** Both fighters standing at their corners: a bout with nothing to play. */

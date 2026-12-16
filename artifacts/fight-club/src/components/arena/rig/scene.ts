@@ -3,6 +3,7 @@ import { cubeRootScale } from "@/lib/arena";
 import { REACH, shapes, type Shapes, type Zone } from "./ink";
 import { ACTIONS, getClip } from "./clips";
 import { apply, bounds, extremes, GROUND, jointMatrices, neutralPose, owners, posedPolygons, rigExtent, samplePose, type Afloat, type Matrices } from "./pose";
+import { SHAKE_MAX } from "./effects";
 import { OUTLINE } from "./rig-art";
 import { RIGS } from "./rigs/registry";
 import type { AimWeights, Attack, Contact, Pose, Rig, Side, Species, Terrain, Vec } from "./types";
@@ -67,7 +68,27 @@ export const LUNGE_ROOM = 24;
 const APPROACH_NET = 0.5 * 0.45;
 const MIRROR_CLOSE = 14;
 /** Clear air kept above the tallest pose. */
+/**
+ * How far down the caption reaches from the top of the stage, in px: no ink goes above it where the caption is. The
+ * caption itself is about 47 px tall on the desktop (checked in verify.mjs), and 38 px on the phone.
+ */
+export const captionBottom = (width: number) => (width < 500 ? 38 : 50);
+/** The caption is at most this share of the stage wide, centred. */
+export const CAPTION_SHARE = 0.68;
+/** How far down from the top the ink may reach at stage x, with `pad` px of outline and shake: under the caption, or the top edge. */
+export const ceilingAt = (width: number, x: number, pad: number): number => {
+  const left = width * ((1 - CAPTION_SHARE) / 2), right = width - left;
+  return x + pad > left && x - pad < right ? captionBottom(width) + pad : pad;
+};
+/** Headroom over the tallest pose of every animal: the caption, and the half of the outline that is drawn over the edge. */
+/** The most an animal may be drawn smaller than it was before the caption was kept clear, as a share of its old size. */
+const SHRINK_MIN = 0.9;
+/** What the headroom was before: the top edge and a little. */
 const HEADROOM = 6;
+const headroom = (width: number) => captionBottom(width) + OUTLINE / 2 + SHAKE_UP + AIM_SLACK;
+/** What an aimed limb or a held pose can lift past the tallest pose a clip is sampled at, in px. */
+const AIM_SLACK = 1;
+const SHAKE_UP = SHAKE_MAX.y;
 
 const reaches = new Map<Species, number>();
 
@@ -79,7 +100,7 @@ function reach(species: Species): number {
     found = 0;
     for (const action of ACTIONS) {
       const clip = getClip(species, action);
-      for (let t = 0; t <= clip.duration; t += 80) {
+      for (let t = 0; t <= clip.duration; t += 20) {
         const pose = samplePose(clip, t);
         found = Math.max(found, GROUND - bounds(posedPolygons(rig, pose).flat()).minY);
       }
@@ -89,8 +110,51 @@ function reach(species: Species): number {
   return found;
 }
 
+const floatReaches = new Map<string, number>();
+
+/** How high above the surface it floats an animal gets in the tallest pose any of its clips strikes, in art units. */
+function floatReach(species: Species, floor: boolean): number {
+  const key = `${species}/${floor}`;
+  let found = floatReaches.get(key);
+  if (found === undefined) {
+    const rig = RIGS[species];
+    const afloat = { y: rig.float.draft, floor };
+    found = 0;
+    for (const action of ACTIONS) {
+      const clip = getClip(species, action, "actor", true);
+      for (let t = 0; t <= clip.duration; t += 20) {
+        const pose = samplePose(clip, t);
+        found = Math.max(found, -bounds(posedPolygons(rig, pose, jointMatrices(rig, pose, afloat)).flat()).minY);
+      }
+    }
+    floatReaches.set(key, found);
+  }
+  return found;
+}
+
 export function layoutScene(
   size: Size, red: { species: Species; mass: number }, blue: { species: Species; mass: number }, terrain: Terrain = "sand",
+): Scene {
+  // A floating animal rises from the surface, not from the floor: if its tallest pose would go over the caption, both are drawn
+  // smaller, in the one ratio, by what it takes.
+  let shrink = 1;
+  for (let pass = 0; pass < 3; pass++) {
+    const scene = layoutOnce(size, red, blue, terrain, shrink);
+    let need = 1;
+    for (const side of ["red", "blue"] as const) {
+      const p = scene[side];
+      if (!p.afloat || scene.waterY === null) continue;
+      const tall = p.scale * floatReach(p.species, p.afloat.floor);
+      need = Math.min(need, (scene.waterY - headroom(size.width)) / tall);
+    }
+    if (need >= 1) return scene;
+    shrink *= need * 0.999;
+  }
+  return layoutOnce(size, red, blue, terrain, shrink);
+}
+
+function layoutOnce(
+  size: Size, red: { species: Species; mass: number }, blue: { species: Species; mass: number }, terrain: Terrain, shrink: number,
 ): Scene {
   const masses = cubeRootScale(red.mass, blue.mass);
   const extents = [rigExtent(RIGS[red.species]), rigExtent(RIGS[blue.species])] as const;
@@ -98,10 +162,10 @@ export function layoutScene(
   // One shared reference size, so the painted silhouettes keep the cube-root mass ratio.
   const perUnit = extents.map(([w], i) => (w * masses[i]!) / geo[i]!);
   const groundY = size.height * GROUND_LINE;
-  const reference = Math.min(
+  const reference = shrink * Math.min(
     (MAX_PAIR_WIDTH * size.width) / (perUnit[0]! + perUnit[1]!),
     ...extents.map(([w, h], i) => Math.min(
-      (MAX_WIDTH * size.width) / w, (MAX_HEIGHT * size.height) / h, (groundY - HEADROOM) / reach([red, blue][i]!.species),
+      (MAX_WIDTH * size.width) / w, (MAX_HEIGHT * size.height) / h, Math.max((groundY - headroom(size.width)) / reach([red, blue][i]!.species), SHRINK_MIN * (groundY - HEADROOM) / reach([red, blue][i]!.species)),
     ) * geo[i]! / masses[i]!),
   );
 
@@ -117,7 +181,7 @@ export function layoutScene(
     const minX = bounds(posedPolygons(RIGS[species], neutralPose()).flat()).minX;
     return {
       species, scale, dir, extent: extents[i]!,
-      ox: size.width * MARGIN - scale * minX, oy: groundY - SOLE_INK - scale * GROUND, stageWidth: size.width,
+      ox: size.width * MARGIN + OUTLINE / 2 - scale * minX, oy: groundY - SOLE_INK - scale * GROUND, stageWidth: size.width,
     };
   };
   const placed = { red: place(red.species, 0, 1), blue: place(blue.species, 1, -1) };
@@ -176,17 +240,28 @@ const lastPosed = new WeakMap<Pose, Posed>();
 
 /** How far the drawing reaches back toward its own wall (stage px past it is positive), without building it. */
 export function behindWall(scene: Scene, side: Side, f: Fighter): number {
+  return -wallEdges(scene, side, f)[0];
+}
+
+/** How far the furthest forward painted point of `side` is past the stage's far edge, in px (negative inside). */
+export function beyondFront(scene: Scene, side: Side, f: Fighter): number {
+  return wallEdges(scene, side, f)[1] - scene.width;
+}
+
+/** Where the rearmost and the foremost painted points of a figure are along its own travel, in px from its own back wall. */
+function wallEdges(scene: Scene, side: Side, f: Fighter): [number, number] {
   const p = scene[side];
   const m = fighterMatrices(scene, side, f);
   const { pts, joints } = extremes(RIGS[p.species], f.pose.eyes);
-  let edge = Infinity;
+  let back = Infinity, front = -Infinity;
   for (let i = 0; i < pts.length; i++) {
     const t = m[joints[i]!]!, [x, y] = pts[i]!;
     const along = t[0] * x + t[2] * y + t[4];
-    if (along < edge) edge = along;
+    if (along < back) back = along;
+    if (along > front) front = along;
   }
   // In its own frame both sides face the same way, so the back wall is at travel zero for either.
-  return -(p.ox + p.scale * edge + f.dx);
+  return [p.ox + p.scale * back + f.dx, p.ox + p.scale * front + f.dx];
 }
 
 export function fighterPolygons(scene: Scene, side: Side, f: Fighter): Vec[][] {
