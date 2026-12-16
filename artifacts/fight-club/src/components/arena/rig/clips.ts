@@ -592,17 +592,39 @@ const levelHind = (c: Clip): Clip => ({
 
 const BEAR: Record<ActionName, Clip> = {
   ...PRIMATE,
-  // Both forepaws out to clamp the other, the front of the body up and the hind feet planted, as a cat does it: not stood up like an ape.
-  grapple: FELINE.grapple,
+  // A swipe: weight back on the hind legs and the near paw cocked high behind the shoulder, then the front of the body comes up and the
+  // paw is thrown forward, claws leading. The head stays up and the muzzle forward; the paw is what touches.
+  charge: levelHind(clip("charge", 1300, 720, "hit", 900, [
+    { t: 0 },
+    { t: 280, root: { advance: -0.04, sx: 1.03, sy: 0.92, rot: -10 }, j: { ...legs([64, -34, 8], [26, -30, 14], [22, -24], [26, -30, 14]), neck: -12, head: -8, jaw: 14 } },
+    { t: 520, ease: "out", root: { advance: 0.55, rot: -30, sx: 1.03, sy: 0.98 }, j: { ...legs([112, -40, 6], [30, -26, 12], [40, -20], [30, -26, 12]), neck: -18, head: -10, jaw: 30 } },
+    { t: 720, ease: "in", root: { advance: 1, rot: -24 }, j: { ...legs([-78, -8, 4], [24, -22, 10], [30, -12], [24, -22, 10]), neck: -14, head: -8, jaw: 26 } },
+    { t: 900, ease: "out", root: { advance: 0.98, rot: -16 }, j: { ...legs([-58, -10, 2], [14, -10], [20, -8], [14, -10]), neck: -8, head: -4, jaw: 12 } },
+    { t: 1100, ease: "linear", root: { advance: 0.45, rot: -4 }, j: { ...legs([-14, 8], [6], [-8, 6]) } },
+    { t: 1300 },
+  ], [up("rear", FRONT, 190, 1000)])),
+  // Up on its hind legs, forepaws reaching out and down in front to clamp what is there, the head high and the face clear above them.
+  grapple: levelHind(clip("grapple", 1400, 520, "hit", 1000, [
+    { t: 0 },
+    { t: 220, root: { advance: 0.25, sy: 0.94, rot: -12 }, j: { ...legs([-18, -12], [22, -34, 16], [-24, -12], [22, -34, 16]), neck: -6, head: -4 } },
+    { t: 520, ease: "inOut", root: { advance: 1, rot: -46 }, j: { ...legs([-30, -20, 4], [34, -22, 6], [-40, -24, 4], [34, -22, 6]), neck: -14, head: -8, jaw: 20 } },
+    { t: 760, root: { advance: 1.03, rot: -44 }, j: { ...legs([-28, -24], [34, -22, 6], [-34, -26], [34, -22, 6]), neck: -12, head: -6, jaw: 12 } },
+    { t: 1000, root: { advance: 0.95, rot: -48 }, j: { ...legs([-32, -18], [36, -22, 6], [-36, -22], [36, -22, 6]), neck: -14, head: -8, jaw: 18 } },
+    { t: 1400 },
+  ], [up("rear", FRONT, 220, 1400)])),
   finish: levelHind(PRIMATE.finish),
-  threat: clip("threat", 1800, 620, "plant", 1400, [
+  // Rears on planted hind feet, forepaws hanging in front and roaring, and sways its weight from side to side. It comes down over 500 ms, slowly
+  // enough that a paw on a long arm never moves faster than the stage allows.
+  threat: clip("threat", 1800, 620, "plant", 1300, [
     { t: 0 },
     { t: 320, root: { advance: 0.14, sy: 0.94, rot: -10 }, j: { ...legs([-10, 8], [22, -34, 16], [-10], [18, -28, 12]), neck: 8, head: 6 } },
     { t: 620, ease: "out", root: { advance: 0.3, rot: -52 }, j: { ...legs([-62, -44, -16], [38, -18], [-70, -36, -14], [34, -16]), neck: -12, head: -14, jaw: 44 } },
-    { t: 1000, root: { advance: 0.3, rot: -50 }, j: { ...legs([-50, -54, -20], [38, -18], [-76, -30, -10], [34, -16]), neck: -6, head: -8, jaw: 24 } },
-    { t: 1400, root: { advance: 0.3, rot: -52 }, j: { ...legs([-68, -40, -14], [38, -18], [-58, -50, -18], [34, -16]), neck: -12, head: -14, jaw: 42 } },
+    { t: 960, root: { advance: 0.3, rot: -50 }, j: { ...legs([-50, -54, -20], [38, -18], [-76, -30, -10], [34, -16]), neck: -6, head: -8, jaw: 24 } },
+    { t: 1300, root: { advance: 0.3, rot: -52 }, j: { ...legs([-68, -40, -14], [38, -18], [-58, -50, -18], [34, -16]), neck: -12, head: -14, jaw: 42 } },
     { t: 1800, root: { advance: 0.3, rot: -10 }, j: { neck: -4, head: -4, jaw: 8 } },
   ], [up("rear", FRONT, 320, 1700)]),
+  // Turns over a little more slowly than an ape: a bear's hips swing a long way.
+  flee: { ...PRIMATE.flee, keys: PRIMATE.flee.keys.map((k) => (k.t === 300 ? { ...k, t: 320 } : k.t === 460 ? { ...k, t: 520 } : k)) },
 };
 
 const FAMILY: Record<Family, Record<ActionName, Clip>> = { feline: FELINE, reptile: REPTILE, heavy: HEAVY, swimmer: SWIMMER, primate: PRIMATE, bear: BEAR };
