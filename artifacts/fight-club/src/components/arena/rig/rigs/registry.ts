@@ -4,7 +4,7 @@
  */
 import type { Rig, Species } from "../types";
 
-export const SPECIES: Species[] = ["Lion", "Saltwater crocodile", "African bush elephant", "Orca", "Gorilla", "Great white shark", "Tiger"];
+export const SPECIES: Species[] = ["Lion", "Saltwater crocodile", "African bush elephant", "Orca", "Gorilla", "Great white shark", "Tiger", "Grizzly bear", "Polar bear"];
 
 const LOADERS: Record<Species, () => Promise<Rig>> = {
   Lion: async () => (await import("./lion")).LION,
@@ -14,8 +14,8 @@ const LOADERS: Record<Species, () => Promise<Rig>> = {
   Gorilla: async () => (await import("./gorilla")).GORILLA,
   "Great white shark": async () => (await import("./shark")).SHARK,
   Tiger: async () => (await import("./tiger")).TIGER,
-  "Grizzly bear": async () => { throw new Error("not yet"); },
-  "Polar bear": async () => { throw new Error("not yet"); },
+  "Grizzly bear": async () => (await import("./grizzly")).GRIZZLY,
+  "Polar bear": async () => (await import("./polar")).POLAR_BEAR,
 };
 
 /** Read by everything that draws or moves an animal; only loaded ones are in it. */

@@ -572,7 +572,40 @@ const PRIMATE: Record<ActionName, Clip> = {
   ], [up("stride", ["nh"], 620, 1180), up("stride", ["nh"], 1180, 1700)]),
 };
 
-const FAMILY: Record<Family, Record<ActionName, Clip>> = { feline: FELINE, reptile: REPTILE, heavy: HEAVY, swimmer: SWIMMER, primate: PRIMATE };
+/**
+ * The bears' family: the primate's swing and its two-armed grip, a paw swung in for the blow, but its own threat.
+ * It rears on planted hind feet, forepaws hanging in front and roaring, and sways its weight from side to side.
+ */
+/** A bear that rears keeps its hind feet on the floor: the same angles on both, no hop. */
+const levelHind = (c: Clip): Clip => ({
+  ...c,
+  keys: c.keys.map((k) => {
+    const root = k.root?.lift ? { ...k.root, lift: 0 } : k.root;
+    if (!k.j) return { ...k, root };
+    const j = { ...k.j };
+    for (const n of [1, 2, 3]) { const v = j[`nh${n}`]; if (v !== undefined) j[`fh${n}`] = v; else delete j[`fh${n}`]; }
+    return { ...k, root, j };
+  }),
+  // Only the forepaws leave the ground: it rears and comes down on planted hind feet.
+  lifts: c.lifts?.filter((l) => l.why !== "leap"),
+});
+
+const BEAR: Record<ActionName, Clip> = {
+  ...PRIMATE,
+  // Both forepaws out to clamp the other, the front of the body up and the hind feet planted, as a cat does it: not stood up like an ape.
+  grapple: FELINE.grapple,
+  finish: levelHind(PRIMATE.finish),
+  threat: clip("threat", 1800, 620, "plant", 1400, [
+    { t: 0 },
+    { t: 320, root: { advance: 0.14, sy: 0.94, rot: -10 }, j: { ...legs([-10, 8], [22, -34, 16], [-10], [18, -28, 12]), neck: 8, head: 6 } },
+    { t: 620, ease: "out", root: { advance: 0.3, rot: -52 }, j: { ...legs([-62, -44, -16], [38, -18], [-70, -36, -14], [34, -16]), neck: -12, head: -14, jaw: 44 } },
+    { t: 1000, root: { advance: 0.3, rot: -50 }, j: { ...legs([-50, -54, -20], [38, -18], [-76, -30, -10], [34, -16]), neck: -6, head: -8, jaw: 24 } },
+    { t: 1400, root: { advance: 0.3, rot: -52 }, j: { ...legs([-68, -40, -14], [38, -18], [-58, -50, -18], [34, -16]), neck: -12, head: -14, jaw: 42 } },
+    { t: 1800, root: { advance: 0.3, rot: -10 }, j: { neck: -4, head: -4, jaw: 8 } },
+  ], [up("rear", FRONT, 320, 1700)]),
+};
+
+const FAMILY: Record<Family, Record<ActionName, Clip>> = { feline: FELINE, reptile: REPTILE, heavy: HEAVY, swimmer: SWIMMER, primate: PRIMATE, bear: BEAR };
 
 /**
  * The fast stretches of each action, in clip time, as measured on the bouts the stage plays: the joints that
@@ -616,6 +649,16 @@ const QUICK: Record<Family, Partial<Record<ActionName, Quick[]>>> = {
     // Rearing up swings the whole body round its hips; the chest-beat swings are blows of a sort.
     grapple: [quick("strike", 272, 440)],
     threat: [quick("leap", 272, 475)],
+    dodge: [quick("leap", 138, 272, HEAD)],
+    hit: [quick("impact", 1, 50, HEAD)],
+    knockdown: [quick("impact", 1, 760)],
+  },
+  bear: {
+    charge: [quick("strike", 222, 780)],
+    bite: [quick("strike", 322, 670)],
+    finish: [quick("strike", 76, 850)],
+    grapple: [quick("strike", 255, 440)],
+    threat: [quick("leap", 272, 560)],
     dodge: [quick("leap", 138, 272, HEAD)],
     hit: [quick("impact", 1, 50, HEAD)],
     knockdown: [quick("impact", 1, 760)],

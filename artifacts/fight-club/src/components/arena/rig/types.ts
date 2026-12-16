@@ -7,7 +7,7 @@ export type Species =
 export type Terrain = "sand" | "shallows" | "ocean";
 /** How a body clinches: what holds what, and from where. */
 export type Body = "long" | "quad" | "heavy" | "swimmer" | "upright";
-export type Family = "feline" | "reptile" | "heavy" | "swimmer" | "primate";
+export type Family = "feline" | "reptile" | "heavy" | "swimmer" | "primate" | "bear";
 export type Side = "red" | "blue";
 export type Vec = [number, number];
 
