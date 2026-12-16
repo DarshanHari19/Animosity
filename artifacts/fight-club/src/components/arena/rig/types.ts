@@ -1,6 +1,8 @@
 /** Rigged arcade figures: shared types. Presentation only; nothing here reads or changes a verdict. */
 
-export type Species = "Lion" | "Saltwater crocodile" | "African bush elephant" | "Orca" | "Gorilla" | "Great white shark";
+export type Species =
+  | "Lion" | "Saltwater crocodile" | "African bush elephant" | "Orca" | "Gorilla" | "Great white shark"
+  | "Tiger" | "Grizzly bear" | "Polar bear";
 /** The arena floor, as named by TERRAINS. */
 export type Terrain = "sand" | "shallows" | "ocean";
 /** How a body clinches: what holds what, and from where. */

@@ -5,8 +5,9 @@ import { LION } from "./lion";
 import { GORILLA } from "./gorilla";
 import { ORCA } from "./orca";
 import { SHARK } from "./shark";
+import { TIGER } from "./tiger";
 import { RIGS, SPECIES } from "./registry";
 
-Object.assign(RIGS, { Lion: LION, "Saltwater crocodile": CROCODILE, "African bush elephant": ELEPHANT, Orca: ORCA, Gorilla: GORILLA, "Great white shark": SHARK });
+Object.assign(RIGS, { Lion: LION, "Saltwater crocodile": CROCODILE, "African bush elephant": ELEPHANT, Orca: ORCA, Gorilla: GORILLA, "Great white shark": SHARK, Tiger: TIGER });
 
 export { RIGS, SPECIES };
