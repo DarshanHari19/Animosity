@@ -59,3 +59,12 @@ export function selectPairs<T extends Pair>(pairs: readonly T[], env: Env = proc
   if (RIG_SHARD !== undefined) return sharded(pairs, RIG_SHARD, order);
   return [...pairs];
 }
+
+/**
+ * The animals whose same-species match (`Lion|Lion`) is among the pairs `selectPairs` picks: the mirror cases of a heavy test, given
+ * out by the same rule as every other pair, so that each is looked at by exactly one shard. A shard may have none.
+ */
+export function selectMirrors(species: readonly string[], env: Env = process.env, order: readonly string[] = SPECIES): string[] {
+  const everyPair = species.flatMap((a) => species.map((b) => [a, b] as const));
+  return selectPairs(everyPair, env, order).filter(([a, b]) => a === b).map(([a]) => a);
+}

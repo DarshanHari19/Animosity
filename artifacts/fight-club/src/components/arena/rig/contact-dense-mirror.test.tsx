@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { PHASE_MS } from "./clock";
 import { LET_GO, mass, OFFSET, other, SIDES, SIZES, STEP, TERRAINS, worst } from "./contact-bouts";
+import { selectMirrors } from "./pair-select";
 import { RIGS, SPECIES } from "./rigs";
 import { anchorPoint, fighterPolygons, layoutScene, signedDistance } from "./scene";
 import { buildTimeline, frameAt } from "./timeline";
@@ -9,7 +10,7 @@ import { buildTimeline, frameAt } from "./timeline";
 describe("contact between frames", { timeout: 180_000 }, () => {
   it("keeps both in a mirror match's lock-up holding the other", () => {
     const faults = worst();
-    for (const size of SIZES) for (const species of SPECIES) for (const terrain of TERRAINS) {
+    for (const size of SIZES) for (const species of selectMirrors(SPECIES)) for (const terrain of TERRAINS) {
       const scene = layoutScene(size, { species, mass: mass(species) }, { species, mass: mass(species) }, terrain);
       const tl = buildTimeline(scene, [{ action: "grapple", actor: null }], 4);
       for (let wall = PHASE_MS + OFFSET; wall < LET_GO; wall += STEP) {

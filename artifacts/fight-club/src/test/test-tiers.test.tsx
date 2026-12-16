@@ -46,6 +46,13 @@ describe("the vitest projects", () => {
     expect(filesOf("sweep")).toHaveLength(6);
   });
 
+  it("have every heavy file take its share of the pairs: a file that reads them all would run in full on every shard", () => {
+    const selecting = /\b(selectPairs|selectMirrors|bouts|snapAudit|describeAcceptance)\(/;
+    const heavy = [...filesOf("sweep"), ...filesOf("dense"), ...filesOf("dense-dom")];
+    const unselected = heavy.filter((file) => !selecting.test(readFileSync(path.join(root, file), "utf8")));
+    expect(unselected).toEqual([]);
+  });
+
   it("run, in each mode, only projects that exist, and the sweep in both the sweep and the dense mode", () => {
     for (const [mode, list] of Object.entries(MODES)) for (const { project } of list) expect(PROJECTS[project], `${mode}: ${project}`).toBeDefined();
     expect(MODES.sweep.map((p) => p.project)).toEqual(["sweep"]);
