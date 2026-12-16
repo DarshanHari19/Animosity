@@ -78,8 +78,10 @@ export const cellFor = (holder: Body, held: Body, ratio = 1): Cell => {
  * the two. `depth` is only the paint order of the body types where they overlap, so faces stay clear: the higher
  * is painted over the lower, and two of one body type are painted blue over red. It says nothing about who leads.
  */
-export const LOCKS: Record<Body, { stance: Lean; depth: number; vs?: Partial<Record<Body, Lean>>; /** Where it likes the meeting held lower than the midpoint of its anchors, in rig units, against a body type. */ low?: Partial<Record<Body, number>> }> = {
-  quad: { stance: { rot: -45, j: { neck: -50, head: 0 }, lifted: ["nf", "ff"] }, depth: 3 },
+export const LOCKS: Record<Body, { stance: Lean; depth: number; vs?: Partial<Record<Body, Lean>>; /** The share of its full stretch it grips at against a body type, where not the usual. */ arm?: Partial<Record<Body, number>>; /** Where it likes the meeting held lower than the midpoint of its anchors, in rig units, against a body type. */ low?: Partial<Record<Body, number>> }> = {
+  quad: { stance: { rot: -45, j: { neck: -50, head: 0 }, lifted: ["nf", "ff"] }, depth: 3,
+    // Against its own kind it leans forward with its head thrown right back and its arms nearly straight: forepaws together at arm's length, two heads apart, the stage showing between the manes (lockup-heads.test.tsx).
+    vs: { quad: { rot: -32, j: { neck: -85, head: -10 }, lifted: ["nf", "ff"] } }, arm: { quad: 0.97 } },
   long: { stance: { j: { neck: -12, head: -14 } }, depth: 2 },
   heavy: { stance: {}, depth: 1 },
   swimmer: { stance: {}, depth: 0 },
@@ -90,6 +92,9 @@ export const LOCKS: Record<Body, { stance: Lean; depth: number; vs?: Partial<Rec
     low: { upright: 45 },
   },
 };
+
+/** The share of its full stretch a `body` grips at in a lock-up with a `partner`: 1 holds the other at arm's length. */
+export const lockArm = (body: Body, partner: Body): number | undefined => LOCKS[body].arm?.[partner];
 
 /** How far below the midpoint of the anchors a `body` likes the meeting with a `partner`, in rig units. */
 export const lockLow = (body: Body, partner: Body): number => LOCKS[body].low?.[partner] ?? 0;

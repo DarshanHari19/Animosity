@@ -9,7 +9,7 @@ import { getClip } from "./clips";
 import { headway, shapes } from "./ink";
 import { burstPoints, dashLines, dustPuffs, DUST_LIFE, rng, SHAKE_MAX, shakeAt, type Line, type Offset, type Puff } from "./effects";
 import { gripTargets, limbAngles, solveHold, type GripPoint, type Hold } from "./grip";
-import { cellFor, LOCKS, lockLow, lockStance } from "./holds";
+import { cellFor, LOCKS, lockArm, lockLow, lockStance } from "./holds";
 import { OUTLINE } from "./rig-art";
 import { apply, bounds, extremes, samplePose } from "./pose";
 import { RIGS } from "./rigs/registry";
@@ -90,6 +90,8 @@ type Track = {
     on: Track; points: GripPoint[]; fixed?: Vec[];
     /** How far the holder stands back from where its anchors meet the grip points, in px: faces keep clear. */
     off?: number;
+    /** The share of its full stretch a limb grips at, where not the usual: 1 is at arm's length. */
+    arm?: number;
     /** The grip as it is first and last held, kept once solved. */
     ends?: Map<number, { then: Fighter } & Solved>;
   };
@@ -151,11 +153,16 @@ const TAKE_HOLD_MS = 250;
 const BRACE_LEAD_MS = 0;
 const LEAD_STRETCH = 1;
 /** After the hold, the two are apart in this long, and the stance is let go of from this long in, over the rest of LET_GO_MS. */
-export const APART_MS = 440;
+export const APART_MS = 700;
 const UNWIND_AFTER_MS = 80;
 const LET_GO_MS = 740;
 
 const smooth = (u: number) => { const v = Math.min(1, Math.max(0, u)); return v * v * (3 - 2 * v); };
+/** A push: speed builds over the first quarter, holds, and eases off over the last quarter. Its fastest is 1.33 times its average (a smoothstep's is 1.5). */
+const push = (u: number) => {
+  const v = Math.min(1, Math.max(0, u)), r = 0.25, speed = 1 / (1 - r);
+  return v < r ? (0.5 * speed * v * v) / r : v > 1 - r ? 1 - (0.5 * speed * (1 - v) * (1 - v)) / r : speed * (v - r / 2);
+};
 
 /** How far along its way to the contact two neutral fighters both are, 0 to 1, `wall` ms into the beat: gathering, then at speed into the blow. */
 const together = (wall: number) => {
@@ -179,7 +186,7 @@ function gripWeights(wall: number, slow = 1): { pos: number; pose: number } {
     const lead = slow > 1 ? 0 : BRACE_LEAD_MS;
     return { pos: smooth((wall - from) / (TAKE_HOLD_MS * slow)), pose: smooth((wall - (from - lead)) / (TAKE_HOLD_MS * slow + lead * LEAD_STRETCH)) };
   }
-  return { pos: 1 - smooth((wall - SETTLE_MS) / APART_MS), pose: 1 - smooth((wall - SETTLE_MS - UNWIND_AFTER_MS) / (LET_GO_MS - UNWIND_AFTER_MS)) };
+  return { pos: 1 - push((wall - SETTLE_MS) / APART_MS), pose: 1 - push((wall - SETTLE_MS - UNWIND_AFTER_MS) / (LET_GO_MS - UNWIND_AFTER_MS)) };
 }
 const gripWeight = (wall: number, slow = 1) => gripWeights(wall, slow).pos;
 
@@ -234,7 +241,7 @@ function solveAt(scene: Scene, side: Side, own: Fighter, grip: NonNullable<Track
   const them = other(side);
   const anchors = RIGS[scene[side].species].contacts.grapple.strike;
   const targets = grip.fixed ?? gripTargets(scene, them, fighterAt(scene, them, grip.on, wall, false), grip.points);
-  const hold = solveHold(scene, side, own, anchors, targets);
+  const hold = solveHold(scene, side, own, anchors, targets, undefined, grip.arm);
   // A fighter's dx is its own travel, forward toward the other.
   const back = grip.off ?? 0;
   let { dy } = hold;
@@ -402,7 +409,7 @@ function lockUp(scene: Scene, tracks: Record<Side, Track>): Side | undefined {
   const close = (at: Vec) => {
     const one = (side: Side) => {
       const fixed = RIGS[scene[side].species].contacts.grapple.strike.map((_, i): Vec => [at[0], at[1] + i * PAWS_APART]);
-      const grip = { on: tracks[other(side)], points: [], fixed, off: LOCK_OFF };
+      const grip = { on: tracks[other(side)], points: [], fixed, off: LOCK_OFF, arm: lockArm(RIGS[scene[side].species].body, RIGS[scene[other(side)].species].body) };
       const solved = solveAt(scene, side, own[side], grip, CONTACT_MS, tracks[side]);
       const tip = anchorPoint(scene, side, { ...own[side], dx: solved.dx + (grip.off ?? 0), dy: solved.dy, bend: solved.hold.to }, RIGS[scene[side].species].contacts.grapple.strike[0]!);
       return { grip, travel: solved.dx - start[side], miss: Math.hypot(tip[0] - fixed[0]![0], tip[1] - fixed[0]![1]), y: tip[1] };

@@ -64,6 +64,8 @@ export function solveHold(
   scene: Scene, side: Side, fighter: Fighter, anchors: readonly string[], targets: readonly Vec[],
   /** Set when the figure may not move to its grip: only the limbs reach, from this travel. */
   fixed?: number,
+  /** The share of its full stretch a limb grips at, where not `COMFORT`: 1 is at arm's length. */
+  arm: number = COMFORT,
 ): Hold {
   const p = scene[side];
   const rig = RIGS[p.species];
@@ -75,16 +77,16 @@ export function solveHold(
 
   // A reaching limb can change what the figure stands on, which moves the limb's own root: the second
   // pass solves against where the first one left the body.
-  const first = reachFor(scene, side, fighter, anchors, targets, m, from, fixed);
+  const first = reachFor(scene, side, fighter, anchors, targets, m, from, fixed, arm);
   const stood = jointMatrices(rig, { ...square, j: { ...square.j, ...first.to } }, p.afloat);
   return Math.abs(stood.root![5] - m.root![5]) + Math.abs(stood[rig.joints[0]!.id]![5] - m[rig.joints[0]!.id]![5]) < 1e-6
-    ? first : reachFor(scene, side, fighter, anchors, targets, stood, from, fixed);
+    ? first : reachFor(scene, side, fighter, anchors, targets, stood, from, fixed, arm);
 }
 
 /** One pass of the grip: limb angles and travel, against the body as `m` has it. */
 function reachFor(
   scene: Scene, side: Side, fighter: Fighter, anchors: readonly string[], targets: readonly Vec[], m: Matrices,
-  from: Record<string, number>, fixed?: number,
+  from: Record<string, number>, fixed: number | undefined, arm: number,
 ): Hold {
   const p = scene[side];
   const rig = RIGS[p.species];
@@ -103,7 +105,7 @@ function reachFor(
     const elbow = chain.joints.length > 1 ? pivotOf(rig, last) : null;
     const upper = elbow ? length(sub(elbow, root)) : 0;
     const lower = length(sub(tip, elbow ?? root));
-    const comfortable = elbow ? COMFORT * (upper + lower) : lower;
+    const comfortable = elbow ? arm * (upper + lower) : lower;
     // Stand back far enough that the target is a comfortable reach in front of the limb.
     const w = sub(q, root);
     const cc = c[0] * c[0] + c[1] * c[1], wc = w[0] * c[0] + w[1] * c[1];
