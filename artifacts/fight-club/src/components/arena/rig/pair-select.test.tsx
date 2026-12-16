@@ -1,6 +1,6 @@
 // Which pairs the heavy rig tests (sweeps and dense checks) look at: all of them, a narrowed few while working, or one CI shard.
 import { describe, expect, it } from "vitest";
-import { selectPairs } from "./pair-select";
+import { selectMirrors, selectPairs } from "./pair-select";
 import { SPECIES } from "./rigs/registry";
 
 type Pair = readonly [string, string];
@@ -49,6 +49,15 @@ describe("RIG_PAIRS, to check a few pairs while working", () => {
     expect(() => selectPairs([["Lion", "Tiger"]], { RIG_PAIRS: "Orca" })).toThrow(/Orca/);
   });
 
+  it("rejects an entry with more than one |, or an empty side, rather than quietly dropping part of it", () => {
+    // "Lion|Tiger|Polar bear" once read as Lion|Tiger, and the polar bear was never looked at.
+    for (const bad of ["Lion|Tiger|Polar bear", "Lion|Tiger;Lion|Tiger|Polar bear", "Lion||Tiger", "Lion|", "|Tiger", "|", "Lion|*|Tiger"]) {
+      expect(() => selectPairs(ALL, { RIG_PAIRS: bad }), bad).toThrow(/RIG_PAIRS entry/);
+    }
+    // The error names the entry, and says what an entry looks like.
+    expect(() => selectPairs(ALL, { RIG_PAIRS: "Lion|Tiger|Polar bear" })).toThrow(/"Lion\|Tiger\|Polar bear".*one \|/);
+  });
+
   it("cannot be combined with a shard", () => {
     expect(() => selectPairs(ALL, { RIG_PAIRS: "Lion|Tiger", RIG_SHARD: "1/2" })).toThrow(/RIG_SHARD/);
   });
@@ -91,5 +100,35 @@ describe("RIG_SHARD, how CI splits the pairs", () => {
 
   it("fails loudly on an animal that is not in the roster", () => {
     expect(() => selectPairs([["Lion", "Dragon"]], { RIG_SHARD: "1/2" })).toThrow(/Dragon/);
+  });
+});
+
+describe("selectMirrors, the same-species matches among a shard's pairs", () => {
+  const rosters = { [`${SPECIES.length} animals`]: SPECIES, "12 animals": Array.from({ length: 12 }, (_, i) => `Animal ${i}`) };
+
+  it("is every animal with nothing set, and narrows to the mirror pairs RIG_PAIRS names", () => {
+    expect(selectMirrors(SPECIES, {})).toEqual(SPECIES);
+    expect(selectMirrors(SPECIES, { RIG_PAIRS: "Lion" })).toEqual(["Lion"]);
+    expect(selectMirrors(SPECIES, { RIG_PAIRS: "Lion|Lion;Orca|Lion" })).toEqual(["Lion"]);
+    expect(selectMirrors(SPECIES, { RIG_PAIRS: "Lion|Tiger" })).toEqual([]);
+  });
+
+  for (const [name, roster] of Object.entries(rosters)) {
+    it(`gives each of ${name} to exactly one shard, for every shard count to 16`, () => {
+      for (let n = 1; n <= 16; n++) {
+        const seen = new Map<string, number>();
+        for (let k = 1; k <= n; k++) for (const animal of selectMirrors(roster, { RIG_SHARD: `${k}/${n}` }, roster)) seen.set(animal, (seen.get(animal) ?? 0) + 1);
+        expect([...seen.keys()].sort(), `${n} shards`).toEqual([...roster].sort());
+        expect([...seen.values()].every((count) => count === 1), `${n} shards overlap`).toBe(true);
+      }
+    });
+  }
+
+  it("is the mirror pairs of selectPairs and nothing else: the same shard that looks at a pair looks at its mirror case", () => {
+    const all = pairsOf(SPECIES);
+    for (let k = 1; k <= 12; k++) {
+      const env = { RIG_SHARD: `${k}/12` };
+      expect(selectMirrors(SPECIES, env)).toEqual(selectPairs(all, env).filter(([a, b]) => a === b).map(([a]) => a));
+    }
   });
 });

@@ -44,11 +44,11 @@ export const MODES = {
 
 /**
  * The jobs on GitHub for the heavy tiers: each runs the whole tier, on shard k of `shards` of the pairs (RIG_SHARD=k/shards),
- * and the workflow's matrix has to be 1 to `shards`. `maxPairsPerShard` is how big a shard may get: when a new animal pushes
- * the pairs (the square of the roster) past shards x maxPairsPerShard, src/test/test-tiers.test.tsx fails until there are
- * more shards, which is better than a job running into its time limit.
+ * and the workflow's matrix has to be 1 to `shards`. `maxPairsPerShard` is how big the largest shard may get, as the selector really
+ * deals the pairs, for the roster now and for twelve animals: src/test/test-tiers.test.tsx fails until there are more shards when
+ * a roster would outgrow it, which is better than a job running into its time limit.
  */
 export const CI_TIERS = {
-  sweep: { script: "test:rig-sweep", jobName: "rig-sweep", shards: 4, maxPairsPerShard: 24 },
-  dense: { script: "test:rig-dense", jobName: "rig-dense", shards: 8, maxPairsPerShard: 12 },
+  sweep: { script: "test:rig-sweep", jobName: "rig-sweep", shards: 6, maxPairsPerShard: 24 },
+  dense: { script: "test:rig-dense", jobName: "rig-dense", shards: 12, maxPairsPerShard: 12 },
 } as const;

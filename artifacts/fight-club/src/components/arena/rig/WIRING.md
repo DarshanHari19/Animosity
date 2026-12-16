@@ -171,17 +171,22 @@ Production build (Vite 8, framer-motion 15), gzip JS, with a page importing `Laz
   9.4 ms), plus `contact`, `contact-dense-*` (holds, dodge clearance, anchor movement), `framing-*` and `footing`.
   It is not a superset of the sweep: the dodge check reads every millisecond within one look step of a close look, which
   is 33 ms in the sweep and 11 ms here. So both run.
-- **Where they run.** The sweep and the dense tier are heavy: on GitHub, in full, on every push (jobs `rig-sweep` and
+- **Where they run.** The sweep and the dense tier are heavy: on GitHub, in full, for every pull request and every push to its branch (jobs `rig-sweep` and
   `rig-dense` in `.github/workflows/test.yml`, each split over a matrix of shards with `RIG_SHARD=k/n`, which gives each
-  job a share of the pairs). Don't run them in full on the laptop. After changing a rig, a clip, a cell, the timeline or the
+  job a share of the pairs; open a draft pull request for work in progress). Don't run them in full on the laptop. After changing a rig, a clip, a cell, the timeline or the
   audit, check the affected pairs with a narrowed run, and wait for the two jobs to be green for the commit:
   `RIG_PAIRS="Grizzly bear|Polar bear;Lion" pnpm --filter @workspace/fight-club test:rig-sweep` (add
   `src/components/arena/rig/acceptance-phone-sand.test.tsx` for one floor and size; `test:rig-dense` takes the same).
   `RIG_PAIRS` entries are `A|B`, `A|*`, `*|A` or `A` (either side); it is refused on CI, and fails if an entry matches no
   pair. `pair-select.ts` is the one place that decides which pairs a heavy test reads.
 - **Growing the roster.** `src/test/test-tiers.test.tsx` checks that every test file is in exactly one project, that the
-  workflow's matrix is 1 to n for the shard count in `projects.ts`, and that no shard holds more pairs than that file
-  budgets, so a new animal fails it until the shards (and the workflow matrix) are raised together.
+  workflow's matrix is 1 to n for the shard count in `projects.ts`, and that the largest shard, as the selector really
+  deals the pairs (for the roster and for twelve animals), is no bigger than that file budgets, so a new animal fails it
+  until the shards (and the workflow matrix) are raised together. The sweeps are sized for twelve animals: 6 shards of 24
+  pairs, and 12 shards of 12 pairs for the dense tier. A heavy file must take its share of the pairs (`selectPairs`, or
+  `selectMirrors` for the mirror matches), or it would run in full on every shard; fixed checks go in the default tier
+  (`rig-contracts.test.tsx`, `dodge-instant.test.tsx`). The check named `test` is the last job of the workflow and fails
+  unless `unit`, `rig-sweep` and `rig-dense` all succeeded: it is the one check the ruleset for main requires.
 - The limits the audit holds to: a face covered for up to 250 ms in a row while a grapple starts or ends, in a roll
   or fall (either animal), or around a blow's contact (650 to 1000 ms), and not otherwise; the gripping limb at
   least 60% visible in the settled hold only (900 to 2100 ms); no anchor faster than 1% of the stage width per 5 ms,
