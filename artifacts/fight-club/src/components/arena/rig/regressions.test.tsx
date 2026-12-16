@@ -148,10 +148,14 @@ describe("elephant against elephant, as the lab narrates it", () => {
 describe("the narrated bouts the audit plays", () => {
   it("covers every bout the lab adapter narrates, mirrors included", () => {
     const all = (["sand", "shallows", "ocean"] as const).flatMap((terrain) => narrated(terrain));
-    // 7 species, 3 floors and 2 modes make 294 bouts; the unnarrated ones are the pairs with no verdict to act.
-    // (Was 6 species and 138 narrated bouts, 116 unmirrored; the Tiger added a row and a column of pairs.)
-    expect(all.length).toBe(204);
-    expect(all.filter((bout) => bout.red !== bout.blue).length).toBe(176);
+    // 9 species, 3 floors and 2 modes make 486 bouts; the unnarrated ones are the pairs with no verdict to act (122: the same 90 as with 7
+    // species, and 32 more with a bear in them, all of them "realistic" bouts of a bear and an animal that cannot meet it on that floor).
+    // So 486 - 122 = 364 narrated. Of those 40 are mirrors (the 28 there were, and a grizzly and a polar bear each against its own kind
+    // on every floor in both modes: 2 x 3 x 2 = 12), so 364 - 40 = 324 are not.
+    // (Was 7 species and 204 narrated bouts, 176 unmirrored; the two bears added two rows and two columns of pairs. Before that 6 species,
+    // 138 narrated and 116 unmirrored; the Tiger added a row and a column.)
+    expect(all.length).toBe(364);
+    expect(all.filter((bout) => bout.red !== bout.blue).length).toBe(324);
     expect(all.every((bout) => bout.specs.length === 6)).toBe(true);
   });
 });
