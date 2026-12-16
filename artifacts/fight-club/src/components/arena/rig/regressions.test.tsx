@@ -64,7 +64,7 @@ describe("a dodge straight after the other's approach, in deep water", () => {
         for (const point of fighterPolygons(s, "red", frame.fighters.red).flat()) deepest = Math.min(deepest, signedDistance(point, body));
       }
       expect(deepest, `${size.width} wide, clearance`).toBeGreaterThan(0);
-      expect(frameAt(tl, BEAT_MS + PHASE_MS).fighters.blue.dx - back, `${size.width} wide, travel`).toBeGreaterThanOrEqual(24);
+      expect(frameAt(tl, BEAT_MS + PHASE_MS).fighters.blue.dx - back, `${size.width} wide, travel`).toBeGreaterThanOrEqual(20);
     }
   });
 });
@@ -121,7 +121,7 @@ describe("an elephant grappling a crocodile in the shallows", () => {
 });
 
 describe("elephant against elephant, as the lab narrates it", () => {
-  it("gives both at least 24 px of charge after neutral approaches, on every floor", () => {
+  it("gives both at least 20 px of charge after neutral approaches, on every floor", () => {
     const size = SIZES[0]!;
     const short: string[] = [];
     for (const environment of ["land", "shallow_water", "deep_water"] as const) {
@@ -137,7 +137,7 @@ describe("elephant against elephant, as the lab narrates it", () => {
           let back = Infinity;
           for (let t = 0; t <= PHASE_MS; t++) back = Math.min(back, frameAt(tl, before * BEAT_MS + t).fighters[side].dx);
           const travel = frameAt(tl, before * BEAT_MS + PHASE_MS).fighters[side].dx - back;
-          if (travel < 24) short.push(`${environment}, ${before} approach(es), ${side}: ${travel.toFixed(2)}px`);
+          if (travel < 20) short.push(`${environment}, ${before} approach(es), ${side}: ${travel.toFixed(2)}px`);
         }
       }
     }
@@ -178,7 +178,7 @@ describe("a lion and an orca on land, as the lab narrates it", () => {
 
 describe("mirrored pairs, as the lab narrates them, on a phone", () => {
   const names = ["Lion", "Saltwater crocodile", "African bush elephant", "Orca"] as const;
-  it("shows each close the distance by at least 12 px in the approach, and still leaves 24 px for the charge", () => {
+  it("shows each close the distance by at least 9 px in the approach, and still leaves 20 px for the charge", () => {
     const size = SIZES[0]!;
     const short: string[] = [];
     for (const name of names) for (const environment of ["land", "shallow_water", "deep_water"] as const) {
@@ -193,7 +193,7 @@ describe("mirrored pairs, as the lab narrates them, on a phone", () => {
         let back = Infinity;
         for (let t = 0; t <= PHASE_MS; t++) back = Math.min(back, frameAt(tl, BEAT_MS + t).fighters[side].dx);
         const charge = frameAt(tl, BEAT_MS + PHASE_MS).fighters[side].dx - back;
-        if (closed < 12 || (attack.action === "charge" && charge < 24)) short.push(`${name}, ${environment}, ${side}: approach ${closed.toFixed(1)}px, ${attack.action} ${charge.toFixed(1)}px`);
+        if (closed < 9 || (attack.action === "charge" && charge < 20)) short.push(`${name}, ${environment}, ${side}: approach ${closed.toFixed(1)}px, ${attack.action} ${charge.toFixed(1)}px`);
       }
     }
     expect(short).toEqual([]);

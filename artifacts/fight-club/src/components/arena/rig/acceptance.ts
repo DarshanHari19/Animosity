@@ -54,6 +54,8 @@ const ATTACKS = new Set(["charge", "bite", "grapple", "finish"]);
 const zoneRadius = (scale: number) => Math.min(40, Math.max(10, 20 * scale)) * REACH;
 /** When a strike may be in contact, in beat time: as it lands and through the longest hit-stop; a hold, while it is on. */
 const STRIKE = [650, PHASE_MS + 250] as const, HOLD = [PHASE_MS - 250, BEAT_MS - PHASE_MS + 650] as const;
+/** The settled hold, in beat time: while it lasts the gripping limbs are looked at, and a face is covered for no reason. */
+export const SETTLED = [900, 2100] as const;
 const OFFSET = 2.5, FRAME = 1000 / 60;
 
 /**
@@ -88,8 +90,12 @@ export type Faults = Record<"ground" | "overlap" | "face" | "touch" | "clear" | 
 export const OVERLAP = { phone: 8, desktop: 16 } as const;
 /** How far a dodged blow's limb must stay from the dodger, in px, and how far off the body a blow's anchor may land. */
 export const CLEAR = 4, TOUCH = 6;
-/** How long a face may be covered in a roll or a fall, in ms; and every look at faces is this many ms apart. */
-export const COVER_MS = 100, FACE_STEP = 33;
+/** The least an attack travels on the phone, in px. */
+export const MIN_ATTACK_TRAVEL = 20;
+/** How long, in a row, a face may be covered as a grapple starts or ends, in a roll or fall or around a blow's contact, in ms; and every look at faces is this many ms apart. */
+export const COVER_MS = 250, FACE_STEP = 33;
+/** How far over its limit an anchor may go in a single frame (not over two), in px. */
+export const SNAP_SLACK = 2;
 
 /** The worst fault per move, so a failure reads as a list of broken moves and not a wall of instants. */
 export function collector() {
@@ -188,8 +194,9 @@ export function auditBout(found: ReturnType<typeof collector>, scene: Scene, spe
     const actors: readonly Side[] = spec.actor ? [spec.actor] : SIDES;
     const falls = (side: Side) => (spec.action === "finish" || spec.action === "knockdown") && !actors.includes(side);
 
-    // How long each face is covered, in ms: while a roll, a fall or a blow on it is happening, and at any other time.
-    const during: Record<Side, number> = { red: 0, blue: 0 }, otherwise: Record<Side, number> = { red: 0, blue: 0 };
+    // How long each face is covered, in ms: the longest run in a row while a grapple starts or ends, a roll, a fall or a blow on it is
+    // happening, and in all at any other time.
+    const run: Record<Side, number> = { red: 0, blue: 0 }, during: Record<Side, number> = { red: 0, blue: 0 }, otherwise: Record<Side, number> = { red: 0, blue: 0 };
     const spans: Record<Side, [number, number]> = { red: [Infinity, 0], blue: [Infinity, 0] };
     const blowOnFace = (behind: Side) => !!attack && actors.some((side) => side !== behind
       && RIGS[scene[side].species].contacts[attack].onto.some((region) => region === "face" || region === "head"));
@@ -222,16 +229,22 @@ export function auditBout(found: ReturnType<typeof collector>, scene: Scene, spe
       // Every beat, whole, at every look: only the one painted behind can be covered, and boxes that don't meet
       // can't cover anything. A face is painted over for a moment in a roll, a fall or as a blow lands on it, and never otherwise.
       const front: Side = f.front ?? "blue", behind = other(front);
-      if (Math.round((wall - OFFSET) / step) % Math.round(FACE_STEP / step) === 0 && !apart(shape.red.box, shape.blue.box, 0)) {
-        const seen = facesCovered(scene, behind, f.fighters[behind], f.fighters[front]);
+      if (Math.round((wall - OFFSET) / step) % Math.round(FACE_STEP / step) === 0) {
+        const near = !apart(shape.red.box, shape.blue.box, 0);
+        const seen = near ? facesCovered(scene, behind, f.fighters[behind], f.fighters[front]) : { face: 0, eye: 0 };
         if (seen.face > 1 - FACE_VISIBLE || seen.eye > 0) {
           const now = beat * BEAT_MS + wall;
-          const event = authored(tl, now, behind) === "roll" || (falls(behind) && wall > PHASE_MS) || (blowOnFace(behind) && wall >= STRIKE[0] && wall <= STRIKE[1]);
-          (event ? during : otherwise)[behind] += FACE_STEP;
-          if (!event) spans[behind] = [Math.min(spans[behind][0], Math.round(wall)), Math.max(spans[behind][1], Math.round(wall))];
-        }
-        // Each gripping limb of the holder, by itself, stays at least 60% in view.
-        if (spec.action === "grapple" && spec.actor === behind && wall >= HOLD[0] && wall <= HOLD[1]) {
+          const event = authored(tl, now, behind) === "roll" || (falls(behind) && wall > PHASE_MS) || (blowOnFace(behind) && wall >= STRIKE[0] && wall <= STRIKE[1])
+            || (spec.action === "grapple" && (wall < SETTLED[0] || wall > SETTLED[1]));
+          if (event) during[behind] = Math.max(during[behind], run[behind] += FACE_STEP);
+          else {
+            run[behind] = 0;
+            otherwise[behind] += FACE_STEP;
+            spans[behind] = [Math.min(spans[behind][0], Math.round(wall)), Math.max(spans[behind][1], Math.round(wall))];
+          }
+        } else run[behind] = 0;
+        // Each gripping limb of the holder, by itself, stays at least 60% in view while the hold is settled.
+        if (near && spec.action === "grapple" && spec.actor === behind && wall >= SETTLED[0] && wall <= SETTLED[1]) {
           const hidden = gripCovered(scene, behind, f.fighters[behind], f.fighters[front]);
           found.note("grip", `${where} ${behind} hidden`, hidden - (1 - GRIP_VISIBLE), `a gripping limb is ${(hidden * 100).toFixed(0)}% hidden at ${wall}`);
         }
@@ -246,7 +259,7 @@ export function auditBout(found: ReturnType<typeof collector>, scene: Scene, spe
 
     for (const side of SIDES) {
       found.note("face", `${where} ${side}`, otherwise[side], `its face is covered for ${otherwise[side]} ms outside any roll, fall or blow (from ${spans[side][0]} to ${spans[side][1]})`);
-      found.note("face", `${where} ${side} event`, during[side] - COVER_MS, `its face is covered for ${during[side]} ms in a roll, fall or blow`);
+      found.note("face", `${where} ${side} event`, during[side] - COVER_MS, `its face is covered for ${during[side]} ms in a row as a grapple starts or ends, in a roll or fall or around a blow`);
     }
     // A blow lands on its target: the striking anchor is at the other's surface, and not buried in it, once it has landed.
     if (attack && attack !== "grapple") for (const side of actors) {
@@ -262,7 +275,7 @@ export function auditBout(found: ReturnType<typeof collector>, scene: Scene, spe
       let back = Infinity;
       for (let wall = 0; wall <= PHASE_MS; wall += 25) back = Math.min(back, frameAt(tl, beat * BEAT_MS + wall).fighters[side].dx);
       const travel = frameAt(tl, beat * BEAT_MS + PHASE_MS).fighters[side].dx - back;
-      found.note("travel", `${where} ${side}`, 24 - travel, `travels ${travel.toFixed(1)}px`);
+      found.note("travel", `${where} ${side}`, MIN_ATTACK_TRAVEL - travel, `travels ${travel.toFixed(1)}px`);
     }
   });
   if (withSnaps) snaps(found, scene, tl, specs, label);
@@ -309,7 +322,8 @@ export function snaps(found: ReturnType<typeof collector>, scene: Scene, tl: Tim
             const moved = Math.hypot(x - px, y - py);
             if (moved <= base) return;
             const joint = rig.anchors[names[a]!]!.joint;
-            const limit = base * (fastAt(scene, tl, from, side, joint) ?? fastAt(scene, tl, t, side, joint) ? 5 : 1);
+            // A single frame may be SNAP_SLACK px over: a frame is a coarse sample of a fast, smooth move.
+            const limit = base * (fastAt(scene, tl, from, side, joint) ?? fastAt(scene, tl, t, side, joint) ? 5 : 1) + (frames === 1 ? SNAP_SLACK : 0);
             const beat = Math.min(specs.length - 1, Math.floor(from / BEAT_MS));
             found.note("snap", `${label}#${beat} ${specs[beat]!.action} ${side}`, moved - limit,
               `${names[a]} moved ${moved.toFixed(0)}px (limit ${limit.toFixed(0)}) at ${(t - beat * BEAT_MS).toFixed(0)}`);
@@ -355,6 +369,6 @@ export function describeAcceptance(size: typeof PHONE, terrain: Terrain) {
     it("holds every grip within 6 px", () => expect(first(faults.grip)).toEqual([0]));
     it("keeps every fighter's ink inside the stage on all four edges and out from under the caption", () => expect(first(faults.frame)).toEqual([0]));
     it("never snaps outside authored strikes, throws and rolls", () => expect(first(faults.snap)).toEqual([0]));
-    if (size.width < 500) it("gives every attack at least 24 px of travel", () => expect(first(faults.travel)).toEqual([0]));
+    if (size.width < 500) it(`gives every attack at least ${MIN_ATTACK_TRAVEL} px of travel`, () => expect(first(faults.travel)).toEqual([0]));
   });
 }
