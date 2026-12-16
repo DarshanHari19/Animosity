@@ -68,8 +68,9 @@ export const CELLS: Record<string, Cell> = {
  * size, keyed `holder>held/larger` or `holder>held/smaller`. Never for a single pair of animals.
  */
 export const VARIANTS: Record<string, Cell> = {
-  // A lion on an elephant three times its height: its paw on the face covers a fifth of it in deep water, so it takes the trunk.
-  "quad>heavy/larger": { holder: {}, held: {}, on: ["trunk", "leg"], front: "holder" },
+  // A lion on an elephant three times its height: its paw on the face covers a fifth of it in deep water, so it takes what a heavy body holds out
+  // to be taken (`grasp`: an elephant's trunk, the root of a rhinoceros' neck) and a leg. Every heavy rig has one; no species is named.
+  "quad>heavy/larger": { holder: {}, held: {}, on: ["grasp", "leg"], front: "holder" },
   // Against a swimmer that big it stands lower, so its chest and paws leave the face clear.
   "quad>swimmer/larger": { holder: { rot: 0, j: { neck: -30, head: 0 } }, held: {}, on: ["face", "face"], front: "holder" },
 };

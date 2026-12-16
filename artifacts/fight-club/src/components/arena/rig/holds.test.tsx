@@ -1,6 +1,6 @@
 // The authored holds: one cell for each pair of body types, never one for a single pair of animals.
 import { describe, expect, it } from "vitest";
-import { CELLS, LOCKS } from "./holds";
+import { CELLS, LOCKS, VARIANTS } from "./holds";
 import { RIGS, SPECIES } from "./rigs";
 import type { Body } from "./types";
 
@@ -22,6 +22,17 @@ describe("the authored holds", () => {
       const [holder, held] = key.split(">") as [Body, Body];
       for (const rig of rigsOf(holder)) expect(cell.on.length, `${key}: ${rig.species}`).toBe(rig.contacts.grapple.strike.length);
       for (const rig of rigsOf(held)) for (const name of cell.on) expect(rig.anchors[name], `${key}: ${rig.species} ${name}`).toBeDefined();
+    }
+  });
+
+  it("gives every size variant the same: as many anchors as the holder grips with, each an anchor of every rig of the held's body type", () => {
+    for (const [key, cell] of Object.entries(VARIANTS)) {
+      const [pair, size] = key.split("/") as [string, string];
+      expect(["larger", "smaller"], key).toContain(size);
+      const [holder, held] = pair.split(">") as [Body, Body];
+      expect(CELLS[pair], `${key} varies a cell that exists`).toBeDefined();
+      for (const rig of rigsOf(holder)) expect(cell.on.length, `${key}: ${rig.species}`).toBe(rig.contacts.grapple.strike.length);
+      for (const rig of rigsOf(held)) for (const name of cell.on) expect(rig.anchors[name], `${key}: ${rig.species} has no ${name}`).toBeDefined();
     }
   });
 
