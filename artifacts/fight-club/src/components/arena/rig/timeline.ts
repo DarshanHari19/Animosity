@@ -96,6 +96,13 @@ type Track = {
   };
   /** How long the beat's hit-stop lasts. */
   frozen: number;
+  /** The beat can shake the stage (a blow or a fall): its fighters are kept that much further inside their back wall. */
+  shaky?: boolean;
+  /**
+   * Neutral beat: forward travel to the contact follows `together`, one curve for both sides, instead of each clip's own
+   * advance, so that neither is seen to lead or to arrive first.
+   */
+  together?: boolean;
   /** How far, in px, it eases back from the one it struck once the hit-stop is over: until the settle, when it goes home. */
   back?: number;
   /**
@@ -150,6 +157,12 @@ const UNWIND_AFTER_MS = 80;
 const LET_GO_MS = 740;
 
 const smooth = (u: number) => { const v = Math.min(1, Math.max(0, u)); return v * v * (3 - 2 * v); };
+
+/** How far along its way to the contact two neutral fighters both are, 0 to 1, `wall` ms into the beat: gathering, then at speed into the blow. */
+const together = (wall: number) => {
+  const u = clamp(wall / CONTACT_MS, 0, 1);
+  return u * u * (2 - u);
+};
 
 /** After a blow, the two come apart in this long, and stay so until the settle takes them home. */
 const RECOIL_MS = 220;
@@ -207,7 +220,9 @@ function clipFighter(scene: Scene, side: Side, track: Track, wall: number): Figh
   const placement = scene[side];
   let pose = track.clip ? samplePose(track.clip, track.time(wall)) : samplePose(getClip(placement.species, "hit"), 0);
   if (track.lean.use && track.clip) pose = braced(pose, track.clip, track.lean.use, gripWeights(wall).pos, gripWeights(wall, track.lean.early ? 2 : 1).pose);
-  const dx = track.stance + pose.root.advance * track.reach + pose.root.shift * placement.scale - (track.back ?? 0) * recoiled(wall, track.frozen);
+  // A neutral beat goes to the contact on the shared curve, scaled to where its own clip stands at contact, so the two join up exactly.
+  const advance = track.together && track.clip && wall <= CONTACT_MS ? together(wall) * samplePose(track.clip, track.clip.contact.t).root.advance : pose.root.advance;
+  const dx = track.stance + advance * track.reach + pose.root.shift * placement.scale - (track.back ?? 0) * recoiled(wall, track.frozen);
   return { pose, dx, aim: track.aim * clamp(pose.root.advance, 0, 1), aimWith: track.aimWith };
 }
 
@@ -264,8 +279,11 @@ function holding(scene: Scene, side: Side, track: Track, fighter: Fighter, wall:
   return { ...fighter, dx: fighter.dx + (dx - then.dx) * w, dy: dy * w, bend };
 }
 
-/** How far inside its back wall a fighter's body is kept, in px: its outline and the most a shake moves the stage. */
-const WALL_GAP = 2 + OUTLINE / 2 + SHAKE_MAX.x;
+/**
+ * How far inside its back wall a fighter's body is kept, in px: its outline and a little over, and where the beat can shake
+ * the stage (a blow or a fall) the most a shake moves it, with a margin.
+ */
+const wallGap = (track: Track) => OUTLINE / 2 + (track.shaky ? 2 + SHAKE_MAX.x : 0.5);
 
 /** The fighter a track describes at a time within the beat, held clear of the other and inside its own back wall. */
 function fighterAt(scene: Scene, side: Side, track: Track, wall: number, swaying = true, fit = false): Fighter {
@@ -275,16 +293,23 @@ function fighterAt(scene: Scene, side: Side, track: Track, wall: number, swaying
   // Caught together, the two sway as one: the same way on screen, which is opposite ways in their own travel.
   const sway = swaying && track.lean.use
     ? placement.dir * scene.width * SWAY * gripWeight(wall)
-      * Math.sin(Math.min(wall - CONTACT_MS, Math.max(0, wall - CONTACT_MS - track.frozen)) / SWAY_MS) : 0;
+      * Math.sin(Math.max(0, Math.min(wall - CONTACT_MS, wall - CONTACT_MS - track.frozen)) / SWAY_MS) : 0;
   const fighter = sway ? { ...held, dx: held.dx + sway } : held;
-  const behind = behindWall(scene, side, fighter);
-  const walled = behind > -WALL_GAP ? { ...fighter, dx: fighter.dx + behind + WALL_GAP } : fighter;
-  // A figure turned about, running away, has its front where its back was: it may not go off the far edge either.
-  const past = beyondFront(scene, side, walled) + WALL_GAP;
-  const ahead = past > 0 ? { ...walled, dx: walled.dx - past } : walled;
+  const gap = wallGap(track);
+  const inside = (f: Fighter): Fighter => {
+    const back = behindWall(scene, side, f);
+    const walled = back > -gap ? { ...f, dx: f.dx + back + gap } : f;
+    // A figure turned about, running away, has its front where its back was: it may not go off the far edge either.
+    const past = beyondFront(scene, side, walled) + gap;
+    return past > 0 ? { ...walled, dx: walled.dx - past } : walled;
+  };
+  const ahead = inside(fighter);
   const level = scene[side].afloat ? floated(scene, side, ahead) : ahead;
   // Only the frames that are shown are fitted under the caption: the searches that place blows and grips look at the pose as authored.
-  return fit ? fitFrame(scene, side, level) : level;
+  // Easing a pose toward standing moves its ends a little, so a fitted frame is held inside its walls once more.
+  if (!fit) return level;
+  const fitted = fitFrame(scene, side, level);
+  return fitted === level ? level : inside(fitted);
 }
 
 /** A figure afloat that would hang below the bottom of the stage rides up the stage by as much as it hangs. */
@@ -426,6 +451,13 @@ function paintOrder(scene: Scene): Side | undefined {
   return red === blue ? undefined : red > blue ? "red" : "blue";
 }
 
+/**
+ * How much of the gap a neutral approach opens at least, in px (about 9.5 px each of two); what a blow after it needs of the gap
+ * that is left, in px (twice the 20 px the least attack travels, and a little); and how much of the gap an approach closes, as
+ * a share of what it opens, between the two (each covers 0.5 of it, and the walk is 0.45 of the way by the end of the beat).
+ */
+const APPROACH_OPEN = 42, BLOW_NEEDS = 48, APPROACH_CLOSES = 0.45;
+
 /** The least an attack travels to land, in px: enough to be seen to close. */
 const MIN_TRAVEL = 24;
 
@@ -456,7 +488,8 @@ function* buildSegment(scene: Scene, spec: SegmentSpec, stance: Record<Side, num
   const actor = spec.actor ?? "red", target = other(actor);
   const symmetric = spec.actor === null;
   const hitStop = hitStopOf(action, seed);
-  const still = (side: Side): Track => ({ clip: null, time: () => 0, stance: stance[side], reach: 0, aim: 0, frozen: hitStop, lean: { use: null } });
+  const shaky = HITS.has(action) || action === "knockdown";
+  const still = (side: Side): Track => ({ clip: null, time: () => 0, stance: stance[side], reach: 0, aim: 0, frozen: hitStop, shaky, lean: { use: null } });
   /** Its contact (or `anchor`) lands on the beat's contact moment. */
   const drive = (side: Side, clip: Clip, anchor = clip.contact.t): Track => {
     const track = still(side);
@@ -470,7 +503,14 @@ function* buildSegment(scene: Scene, spec: SegmentSpec, stance: Record<Side, num
   const clipFor = (side: Side, role: Role) => getClip(scene[side].species, action, role, afloat(side), spec.actor === null);
   // Travel for approach is a share of the space between the two, not of a solved contact, and leaves
   // enough between them for the next lunge to be seen.
-  const open = () => Math.max(0, gapBetween(scene, stance) - scene.width * KEEP_GAP - (action === "approach" ? reserve : 0));
+  const open = () => {
+    const gap = gapBetween(scene, stance);
+    const room = Math.max(0, gap - scene.width * KEEP_GAP - (action === "approach" ? reserve : 0));
+    if (action !== "approach" || !(symmetric || spec.both)) return room;
+    // Where the pair has no more room than that, as when they stand as large as the stage lets them, each is still seen to close in:
+    // at least APPROACH_OPEN px of the gap, so long as what is left is enough for the blow to be seen landing.
+    return Math.max(room, Math.min(APPROACH_OPEN, Math.max(0, (gap - BLOW_NEEDS) / APPROACH_CLOSES)));
+  };
   /**
    * The travel and pitch that land `side`'s strike on the other, posed by `against` or standing, and the one
    * the blow's cell paints in front. A grip is aimed at the first point its cell holds.
@@ -522,6 +562,7 @@ function* buildSegment(scene: Scene, spec: SegmentSpec, stance: Record<Side, num
   } else if (symmetric) {
     const clips = { red: clipFor("red", "actor"), blue: clipFor("blue", "actor") };
     const both = { red: drive("red", clips.red), blue: drive("blue", clips.blue) };
+    if (action === "approach" || isAttack(action)) for (const side of ["red", "blue"] as const) both[side].together = true;
     if (action === "approach") for (const side of ["red", "blue"] as const) both[side].reach = open() * 0.5;
     else if (action === "grapple") {
       for (const side of ["red", "blue"] as const) both[side] = { ...both[side], reach: solve(side, clips[side], clips[other(side)], action).travel / 2 };
@@ -540,7 +581,10 @@ function* buildSegment(scene: Scene, spec: SegmentSpec, stance: Record<Side, num
 
     if (action === "approach") {
       actorTrack.reach = open() * (spec.both ? 0.5 : 0.75);
-      if (spec.both) targetTrack = { ...drive(target, clipFor(target, "actor")), reach: actorTrack.reach };
+      if (spec.both) {
+        targetTrack = { ...drive(target, clipFor(target, "actor")), reach: actorTrack.reach, together: true };
+        actorTrack.together = true;
+      }
     } else if (action === "drive_off") {
       actorTrack.reach = open() * 0.5;
       targetTrack = react(target, clipFor(target, "target"));

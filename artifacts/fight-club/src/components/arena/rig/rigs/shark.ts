@@ -11,6 +11,12 @@ const pectoral = [
   facet("shade", "142,120 150,124 148,136 138,134"),
 ];
 
+/** Its tail is long: closing in, it beats it at 65% of the family's swing, so that it doesn't sweep back through the wall behind it. */
+const STEADY: Override = (base) => ({
+  ...base,
+  keys: base.keys.map((key) => (key.j ? { ...key, j: Object.fromEntries(Object.entries(key.j).map(([id, a]) => [id, id.startsWith("tail") ? a * 0.65 : a])) } : key)),
+});
+
 /** A jaw-thrust bite: it drops the lower jaw, throws the snout up, and drives forward and shut. */
 const THROW = tracks({ head: [0, -22, -8, 6, 4, -4, 0, 0], jaw: [0, 64, 58, 2, 2, 2, 2, 0], neck: [0, -8, -4, 4, 0, 0, 0, 0] });
 /**
@@ -144,7 +150,7 @@ export const SHARK: Rig = {
     { joint: "tail2", bend: 1 },
     { joint: "tail3", bend: 1 },
   ],
-  signature: { bite: THRUST, grapple: THRASH, dodge: BANK },
+  signature: { approach: STEADY, bite: THRUST, grapple: THRASH, dodge: BANK },
   chains: {
     jaw: { joints: ["neck"], bend: 1 },
   },

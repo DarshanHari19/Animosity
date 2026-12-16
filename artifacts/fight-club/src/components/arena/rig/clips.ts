@@ -666,7 +666,8 @@ function swim(base: Clip, family: Family): Clip {
     keys: base.keys.map((key, i) => {
       if (i === 0 || i === base.keys.length - 1) return key;
       const j = Object.fromEntries(Object.entries(key.j ?? {}).filter(([id]) => !/^(nf|nh|ff|fh)\d/.test(id)));
-      const beat = Math.sin(key.t / 130);
+      // A heavy animal wades and paddles with half the swing, legs and tail: they would otherwise swing back through its own wall.
+      const beat = Math.sin(key.t / 130) * (family === "heavy" ? 0.5 : 1);
       // A crocodile tucks its legs back and drives with its tail; the others paddle.
       const tuck = family === "reptile";
       Object.assign(j, legs(
@@ -674,7 +675,7 @@ function swim(base: Clip, family: Family): Clip {
         tuck ? [30, 10] : [-18 - 24 * beat, 26 + 14 * beat], tuck ? [40, -8] : [14 + 22 * beat, -16],
       ));
       j.tail1 = (j.tail1 ?? 0) + 12 * beat;
-      j.tail2 = (j.tail2 ?? 0) + 14 * Math.sin(key.t / 130 - 1);
+      j.tail2 = (j.tail2 ?? 0) + 14 * Math.sin(key.t / 130 - 1) * (family === "heavy" ? 0.5 : 1);
       const root = key.root?.lift ? { ...key.root, lift: key.root.lift / 2 } : key.root;
       return { ...key, j, root };
     }),

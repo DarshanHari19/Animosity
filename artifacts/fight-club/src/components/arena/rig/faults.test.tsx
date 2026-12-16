@@ -70,3 +70,10 @@ describe("no anchor snaps as a gorilla's hold lets go", () => {
   it("Gorilla v Gorilla, phone, deep water, bout c", () => expect(faultsOf("Gorilla", "Gorilla", "ocean", PHONE, "c", ["snap"], true)).toEqual([]));
   it("Gorilla v elephant, desktop, land, bout d", () => expect(faultsOf("Gorilla", ELEPHANT, "sand", DESKTOP, "d", ["snap"], true)).toEqual([]));
 });
+
+describe("a dodge keeps its ink inside the stage even where the pose is eased under the caption", () => {
+  it("Lion v Orca, desktop, land, bout c (blue dodges)", () => expect(faultsOf("Lion", "Orca", "sand", DESKTOP, "c", ["frame"])).toEqual([]));
+  it("Orca v Lion, desktop, land, bout a (red dodges)", () => expect(faultsOf("Orca", "Lion", "sand", DESKTOP, "a", ["frame"])).toEqual([]));
+  it("Orca v Gorilla, desktop, land, bout a (red dodges)", () => expect(faultsOf("Orca", "Gorilla", "sand", DESKTOP, "a", ["frame"])).toEqual([]));
+  it("Gorilla v Orca, desktop, land, bout c (blue dodges)", () => expect(faultsOf("Gorilla", "Orca", "sand", DESKTOP, "c", ["frame"])).toEqual([]));
+});
