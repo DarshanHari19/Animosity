@@ -1,15 +1,17 @@
 import path from "node:path";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
+import { MODES, PROJECTS } from "./src/test/projects.ts";
 
-// Tests with an ordinary time limit that solve hundreds of beats each.
-const BOUTS = ["src/components/arena/rig/{bout,timeline}.test.tsx"];
-// Every pair, floor and size through complete beats, a look every 33 ms. With RIG_DENSE=1 (pnpm test:rig-dense) the same files
-// read every 11 ms from two starts.
-const SWEEP = ["src/components/arena/rig/acceptance-*.test.tsx"];
-// The exhaustive geometry checks on the rigged animals: minutes of processor time, run by pnpm test:rig-dense only.
-const DENSE = ["src/components/arena/rig/{contact,contact-dense-*,framing-*,footing}.test.tsx"];
+// Three ways to run, each a list of projects (src/test/projects.ts, checked by src/test/test-tiers.test.tsx):
+// - pnpm test: the app and the rig's ordinary tests, none of the heavy ones.
+// - RIG_SWEEP=1 (pnpm test:rig-sweep): the acceptance sweeps, every pair, floor and size, a look every 33 ms.
+// - RIG_DENSE=1 (pnpm test:rig-dense): the same sweeps read every 11 ms from two starts, and the exhaustive geometry checks.
+// The last two are heavy: they run on GitHub, split into shards (RIG_SHARD), and locally only narrowed (RIG_PAIRS). See CLAUDE.md.
 const dense = process.env.RIG_DENSE === "1";
+const sweep = process.env.RIG_SWEEP === "1";
+if (dense && sweep) throw new Error("RIG_DENSE and RIG_SWEEP are two different runs: set one.");
+const mode = dense ? MODES.dense : sweep ? MODES.sweep : MODES.default;
 
 // Separate from the dev server config: no PORT or BASE_PATH.
 export default defineConfig({
@@ -23,19 +25,16 @@ export default defineConfig({
     setupFiles: ["./src/test/setup.ts"],
     clearMocks: true,
     restoreMocks: true,
-    // The owner's laptop has no fan; see "Running tests" in CLAUDE.md.
+    // The owner's laptop has no fan; see "Running tests" in CLAUDE.md. Every project inherits it.
     maxWorkers: 2,
     // Run in turn, so that neither the dense checks nor anything else starves a test with an ordinary time
     // limit of the processor.
-    projects: dense
-      ? [
-        { extends: true, test: { name: "sweep", include: SWEEP, sequence: { groupOrder: 0 } } },
-        { extends: true, test: { name: "dense", include: DENSE, sequence: { groupOrder: 1 } } },
-      ]
-      : [
-        { extends: true, test: { name: "app", include: ["src/**/*.test.tsx"], exclude: [...BOUTS, ...SWEEP, ...DENSE], sequence: { groupOrder: 0 } } },
-        { extends: true, test: { name: "bouts", include: BOUTS, maxWorkers: 2, sequence: { groupOrder: 1 } } },
-        { extends: true, test: { name: "sweep", include: SWEEP, sequence: { groupOrder: 2 } } },
-      ],
+    projects: mode.map(({ project, order }) => {
+      const def: { include: readonly string[]; exclude?: readonly string[]; environment: "jsdom" | "node" } = PROJECTS[project];
+      return {
+        extends: true,
+        test: { name: project, include: [...def.include], exclude: def.exclude && [...def.exclude], environment: def.environment, sequence: { groupOrder: order } },
+      };
+    }),
   },
 });
