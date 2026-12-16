@@ -6,6 +6,7 @@ import { soloBout } from "./bout";
 import { getClip } from "./clips";
 import { BEAT_MS, PHASE_MS } from "./clock";
 import { heightOf, overlapDepth, renderedAnchor, renderedPolygons, signedSeparation } from "./dom";
+import { selectPairs } from "./pair-select";
 import { createPlayhead } from "./playhead";
 import { RigStage } from "./rig-stage";
 import { RIGS, SPECIES } from "./rigs";
@@ -16,7 +17,7 @@ vi.mock("./rig.css", () => ({}));
 
 const mass = (name: Species) => (traits as unknown as { name: string; mass_kg: number }[]).find((a) => a.name === name)!.mass_kg;
 const SIZES = [{ width: 358, height: 340 }, { width: 920, height: 440 }];
-const PAIRS = SPECIES.flatMap((a) => SPECIES.map((b) => [a, b] as const));
+const PAIRS = selectPairs(SPECIES.flatMap((a) => SPECIES.map((b) => [a, b] as const)));
 const ATTACKS = ["charge", "bite", "grapple", "finish"] as const;
 
 afterEach(() => vi.restoreAllMocks());

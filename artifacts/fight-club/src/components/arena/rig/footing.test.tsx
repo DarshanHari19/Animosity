@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { BEAT_MS } from "./clock";
 import { shapePoints } from "./pose";
 import { mass } from "./contact-bouts";
+import { selectPairs } from "./pair-select";
 import { RIGS, SPECIES } from "./rigs";
 import { fighterMatrices, layoutScene, toStage } from "./scene";
 import { buildTimeline, FULL_BOUT, frameAt } from "./timeline";
@@ -12,7 +13,7 @@ const PHONE = { width: 358, height: 340 };
 const WIDE = { width: 920, height: 440 };
 const scene = (red: Species, blue: Species, size = PHONE) =>
   layoutScene(size, { species: red, mass: mass(red) }, { species: blue, mass: mass(blue) });
-const PAIRS: [Species, Species][] = SPECIES.flatMap((a) => SPECIES.map((b) => [a, b] as [Species, Species]));
+const PAIRS = selectPairs(SPECIES.flatMap((a) => SPECIES.map((b) => [a, b] as [Species, Species])));
 
 describe("footing", () => {
   it("keeps a foot on the sand whenever a standing fighter isn't leaping or thrown, even while it stoops to strike", () => {

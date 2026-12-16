@@ -13,6 +13,7 @@ import { OUTLINE } from "./rig-art";
 import { RIGS, SPECIES } from "./rigs";
 import { anchorPoint, fighterMatrices, fighterPolygons, fighterShapes, layoutScene, signedDistance, SOLE_INK, toStage, type Fighter, type Scene } from "./scene";
 import { buildBout } from "./bout";
+import { selectPairs } from "./pair-select";
 import { BEAT_MS, PHASE_MS } from "./clock";
 import { labFight } from "./lab-bout";
 import { buildTimeline, frameAt, type Timeline } from "./timeline";
@@ -373,7 +374,7 @@ export function snaps(found: ReturnType<typeof collector>, scene: Scene, tl: Tim
 
 /** The snap faults of `specs` on every pair and floor, for tests that play one long bout. */
 export function snapAudit(size: typeof PHONE, specs: readonly SegmentSpec[], terrains: readonly Terrain[] = ["sand", "shallows", "ocean"],
-  pairs: readonly (readonly [Species, Species])[] = PAIRS): string[] {
+  pairs: readonly (readonly [Species, Species])[] = selectPairs(PAIRS)): string[] {
   const found = collector();
   for (const terrain of terrains) for (const [a, b] of pairs) {
     const scene = layoutScene(size, { species: a, mass: mass(a) }, { species: b, mass: mass(b) }, terrain);
@@ -383,7 +384,7 @@ export function snapAudit(size: typeof PHONE, specs: readonly SegmentSpec[], ter
 }
 
 export function audit(size: typeof PHONE, terrain: Terrain, sequences: Record<string, SegmentSpec[]> = SEQUENCES,
-  pairs: readonly (readonly [Species, Species])[] = PAIRS, step = LOOK_STEP): Faults {
+  pairs: readonly (readonly [Species, Species])[] = selectPairs(PAIRS), step = LOOK_STEP): Faults {
   const found = collector();
   for (const [a, b] of pairs) {
     const scene = layoutScene(size, { species: a, mass: mass(a) }, { species: b, mass: mass(b) }, terrain);

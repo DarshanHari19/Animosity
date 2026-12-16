@@ -2,13 +2,14 @@
 import { describe, expect, it } from "vitest";
 import { BEAT_MS } from "./clock";
 import { mass } from "./contact-bouts";
+import { selectPairs } from "./pair-select";
 import { SPECIES } from "./rigs";
 import { fighterPolygons, layoutScene } from "./scene";
 import { buildTimeline, FULL_BOUT, frameAt } from "./timeline";
 import type { Species } from "./types";
 
 const PHONE = { width: 358, height: 340 };
-const PAIRS: [Species, Species][] = SPECIES.flatMap((a) => SPECIES.map((b) => [a, b] as [Species, Species]));
+const PAIRS = selectPairs(SPECIES.flatMap((a) => SPECIES.map((b) => [a, b] as [Species, Species])));
 
 describe("framing", () => {
   it("keeps every fighter, outline and star inside the stage through a whole bout, on every floor", () => {

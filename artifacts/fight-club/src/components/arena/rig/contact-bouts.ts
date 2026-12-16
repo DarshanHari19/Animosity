@@ -2,6 +2,7 @@
 // part of the solver does.
 import traits from "../../../../../api-server/server/traits.json";
 import { BEAT_MS, PHASE_MS } from "./clock";
+import { selectPairs } from "./pair-select";
 import { SPECIES } from "./rigs";
 import { layoutScene, signedDistance, type Scene } from "./scene";
 import { FULL_BOUT, soloSegments } from "./timeline";
@@ -22,7 +23,7 @@ export type Bout = { where: string; scene: Scene; specs: SegmentSpec[]; beat: nu
 
 /** One move on its own, and the same move in the middle of a whole bout, for every pairing and floor. */
 export function* bouts(action: "grapple" | "dodge", size: (typeof SIZES)[number]): Generator<Bout> {
-  for (const [a, b] of PAIRS) for (const terrain of TERRAINS) {
+  for (const [a, b] of selectPairs(PAIRS)) for (const terrain of TERRAINS) {
     const scene = layoutScene(size, { species: a, mass: mass(a) }, { species: b, mass: mass(b) }, terrain);
     for (const actor of SIDES) {
       const where = `${a} v ${b} ${terrain} ${size.width} ${actor} ${action}`;
