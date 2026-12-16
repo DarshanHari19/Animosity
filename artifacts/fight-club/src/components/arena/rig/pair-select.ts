@@ -17,7 +17,12 @@ function narrowed<T extends Pair>(pairs: readonly T[], text: string): T[] {
   const entries = text.split(";").map((entry) => entry.trim()).filter(Boolean);
   if (!entries.length) throw new Error("RIG_PAIRS is set but names no pair. Use e.g. RIG_PAIRS=\"Grizzly bear|Polar bear;Lion\".");
   const matchers = entries.map((entry) => {
-    const [a, b] = entry.includes("|") ? entry.split("|").map((part) => part.trim()) : [entry, undefined];
+    const parts = entry.split("|").map((part) => part.trim());
+    // More than one | would have been read as its first two parts and the rest dropped without a word.
+    if (parts.length > 2 || parts.some((part) => !part)) {
+      throw new Error(`RIG_PAIRS entry "${entry}" is malformed: it has one | at most, with a name or * on each side (e.g. "Grizzly bear|Polar bear", "Lion|*"); join entries with ;.`);
+    }
+    const [a, b] = parts.length === 2 ? parts : [parts[0]!, undefined];
     const test = ([x, y]: Pair) => (b === undefined ? x === a || y === a : (a === "*" || x === a) && (b === "*" || y === b));
     return { entry, test };
   });

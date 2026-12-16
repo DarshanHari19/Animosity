@@ -49,6 +49,15 @@ describe("RIG_PAIRS, to check a few pairs while working", () => {
     expect(() => selectPairs([["Lion", "Tiger"]], { RIG_PAIRS: "Orca" })).toThrow(/Orca/);
   });
 
+  it("rejects an entry with more than one |, or an empty side, rather than quietly dropping part of it", () => {
+    // "Lion|Tiger|Polar bear" once read as Lion|Tiger, and the polar bear was never looked at.
+    for (const bad of ["Lion|Tiger|Polar bear", "Lion|Tiger;Lion|Tiger|Polar bear", "Lion||Tiger", "Lion|", "|Tiger", "|", "Lion|*|Tiger"]) {
+      expect(() => selectPairs(ALL, { RIG_PAIRS: bad }), bad).toThrow(/RIG_PAIRS entry/);
+    }
+    // The error names the entry, and says what an entry looks like.
+    expect(() => selectPairs(ALL, { RIG_PAIRS: "Lion|Tiger|Polar bear" })).toThrow(/"Lion\|Tiger\|Polar bear".*one \|/);
+  });
+
   it("cannot be combined with a shard", () => {
     expect(() => selectPairs(ALL, { RIG_PAIRS: "Lion|Tiger", RIG_SHARD: "1/2" })).toThrow(/RIG_SHARD/);
   });
