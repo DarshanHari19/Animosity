@@ -2,7 +2,7 @@
 
 export type Species =
   | "Lion" | "Saltwater crocodile" | "African bush elephant" | "Orca" | "Gorilla" | "Great white shark"
-  | "Tiger" | "Grizzly bear" | "Polar bear" | "Rhinoceros";
+  | "Tiger" | "Grizzly bear" | "Polar bear" | "Rhinoceros" | "Hippopotamus";
 /** The arena floor, as named by TERRAINS. */
 export type Terrain = "sand" | "shallows" | "ocean";
 /** How a body clinches: what holds what, and from where. */
