@@ -6,6 +6,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import config from "../../vitest.config";
+import { selectPairs } from "../components/arena/rig/pair-select";
 import { SPECIES } from "../components/arena/rig/rigs/registry";
 import { CI_TIERS, MODES, PROJECTS, RIG, type Project, type ProjectName } from "./projects";
 
@@ -78,7 +79,10 @@ describe("the heavy jobs on GitHub", () => {
     return next < 0 ? rest : rest.slice(0, next + 1);
   };
   const pkg = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8")) as { scripts: Record<string, string> };
-  const pairs = SPECIES.length ** 2;
+  // The roster as it is, and one of twelve (the size the sweeps are sized for): the largest shard is measured on the selector's own
+  // split, which is uneven when the animals do not divide evenly, and not on the average.
+  const twelve = Array.from({ length: 12 }, (_, i) => `Animal ${i + 1}`);
+  const ROSTERS: string[][] = [[...SPECIES], twelve];
 
   it("are scripts of the frontend package: the default run has no sweep, the sweep and the dense tier have their own", () => {
     expect(pkg.scripts.test).toBe("vitest run --config vitest.config.ts");
@@ -98,8 +102,13 @@ describe("the heavy jobs on GitHub", () => {
         expect(text).not.toMatch(/RIG_PAIRS|--project|--shard|\.test\.tsx|-t\s+['"]/);
       });
 
-      it(`keep each shard to ${maxPairsPerShard} pairs or fewer, now (${pairs} pairs) and so grow the matrix before the roster outgrows it`, () => {
-        expect(Math.ceil(pairs / shards)).toBeLessThanOrEqual(maxPairsPerShard);
+      it(`keep the largest shard, as the selector really deals them, to ${maxPairsPerShard} pairs or fewer, for ${SPECIES.length} animals and for twelve`, () => {
+        for (const roster of ROSTERS) {
+          const all = roster.flatMap((a) => roster.map((b) => [a, b] as const));
+          const sizes = Array.from({ length: shards }, (_, k) => selectPairs(all, { RIG_SHARD: `${k + 1}/${shards}` }, roster).length);
+          expect(sizes.reduce((sum, n) => sum + n, 0), `${roster.length} animals: every pair on some shard`).toBe(all.length);
+          expect(Math.max(...sizes), `${roster.length} animals, shard sizes ${sizes}`).toBeLessThanOrEqual(maxPairsPerShard);
+        }
       });
 
       it("have a time limit, need no database and no secret, and read-only access with no credentials kept", () => {
