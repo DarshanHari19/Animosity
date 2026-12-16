@@ -5,7 +5,8 @@ import { DESKTOP, PAIRS, PHONE } from "./acceptance";
 import { BEAT_MS, PHASE_MS } from "./clock";
 import { mass } from "./contact-bouts";
 import { layoutScene } from "./scene";
-import { buildTimeline, frameAt } from "./timeline";
+import { frameOnce } from "./frame-once";
+import { buildTimeline } from "./timeline";
 import type { Move, SegmentSpec, Side, Terrain } from "./types";
 
 const TERRAINS: Terrain[] = ["sand", "shallows", "ocean"];
@@ -24,7 +25,7 @@ describe("neutral beats close on one shared progress curve", () => {
         const specs = [neutral("approach"), neutral("charge"), neutral("bite"), neutral("grapple")];
         const tl = buildTimeline(scene, specs, 4);
         specs.forEach((spec, beat) => {
-          const dx = (side: Side, t: number) => frameAt(tl, beat * BEAT_MS + t).fighters[side].dx;
+          const dx = (side: Side, t: number) => frameOnce(tl, beat * BEAT_MS + t).fighters[side].dx;
           const sides = (["red", "blue"] as const).map((side) => {
             const base = dx(side, 0), travel = dx(side, PHASE_MS) - base;
             let t90 = Infinity;
@@ -53,10 +54,10 @@ describe("every pair is given room to close in before the blow, on a phone", () 
       const specs = [...Array(before).fill(neutral("approach")), neutral(move)] as SegmentSpec[];
       const tl = buildTimeline(scene, specs, 4);
       for (const side of ["red", "blue"] as const) {
-        const closed = frameAt(tl, BEAT_MS - 1).fighters[side].dx - frameAt(tl, 0).fighters[side].dx;
+        const closed = frameOnce(tl, BEAT_MS - 1).fighters[side].dx - frameOnce(tl, 0).fighters[side].dx;
         let back = Infinity;
-        for (let t = 0; t <= PHASE_MS; t += 25) back = Math.min(back, frameAt(tl, before * BEAT_MS + t).fighters[side].dx);
-        const lunge = frameAt(tl, before * BEAT_MS + PHASE_MS).fighters[side].dx - back;
+        for (let t = 0; t <= PHASE_MS; t += 25) back = Math.min(back, frameOnce(tl, before * BEAT_MS + t).fighters[side].dx);
+        const lunge = frameOnce(tl, before * BEAT_MS + PHASE_MS).fighters[side].dx - back;
         if (closed < 9) faults.push(`${where} ${side} ${before} approach(es) then ${move}: closes ${closed.toFixed(1)} px`);
         if (lunge < 20) faults.push(`${where} ${side} ${before} approach(es) then ${move}: lunges ${lunge.toFixed(1)} px`);
       }

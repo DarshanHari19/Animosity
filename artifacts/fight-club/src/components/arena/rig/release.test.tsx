@@ -6,7 +6,8 @@ import { SIZES, TERRAINS } from "./look-audit";
 import { RIGS } from "./rigs";
 import { anchorPoint, layoutScene } from "./scene";
 import { BEAT_MS, PHASE_MS } from "./clock";
-import { buildTimeline, frameAt } from "./timeline";
+import { frameOnce } from "./frame-once";
+import { buildTimeline } from "./timeline";
 
 const SETTLE_MS = BEAT_MS - PHASE_MS;
 
@@ -25,7 +26,7 @@ describe("the end of a grapple", { timeout: 300_000 }, () => {
       for (const actor of [null, "red", "blue"] as const) {
         const tl = buildTimeline(scene, [{ action: "grapple", actor }], 4);
         const apart = (t: number) => {
-          const f = frameAt(tl, t);
+          const f = frameOnce(tl, t);
           return Math.abs(anchorPoint(scene, "blue", f.fighters.blue, "swim")[0] - anchorPoint(scene, "red", f.fighters.red, "swim")[0]);
         };
         let worst = 0, at = 0;

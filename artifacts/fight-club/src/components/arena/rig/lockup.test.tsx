@@ -7,6 +7,7 @@ import { SIZES, TERRAINS } from "./look-audit";
 import { LOCKS } from "./holds";
 import { RIGS } from "./rigs";
 import { anchorPoint, layoutScene } from "./scene";
+import { frameOnce } from "./frame-once";
 import { buildTimeline, CONTACT_MS, frameAt } from "./timeline";
 
 const HELD = 1500;
@@ -20,7 +21,7 @@ function* lockups() {
 
 /** How far a side's body has travelled by `wall`, toward the other. */
 const travel = (tl: ReturnType<typeof buildTimeline>, side: "red" | "blue", wall: number) =>
-  frameAt(tl, wall).fighters[side].dx - frameAt(tl, 0).fighters[side].dx;
+  frameOnce(tl, wall).fighters[side].dx - frameOnce(tl, 0).fighters[side].dx;
 
 describe("a lock-up", { timeout: 300_000 }, () => {
   it("gives neither side the lead: no burst, no marks, and a side painted in front only where the body types' authored depth says so", () => {
