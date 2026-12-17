@@ -18,9 +18,11 @@ Copy the decisions into that PR.
 - Keep `onVerdict` with the live owner: latest callback, skip, manual verdict, replay cancellation and
   unmount cleanup.
 - Measure frame times on an Android phone. They have not been measured.
-- When Motion is replaced by an elapsed-time `requestAnimationFrame` driver (see "Left for the rollout"), keep the `Playhead` API as
-  it is (`read`, `subscribe`, `play`, `pause`, `seek`, `step`, `restart`, `setSpeed`), the pause remainder (a resumed bout keeps its
-  remaining time), cancellation (a replay or an unmount stops the driver) and the single delivery of the verdict (once per bout).
+- The clock is already an elapsed-time `requestAnimationFrame` clock (`playhead.ts`). Keep its contract when the live owner
+  takes over: the `Playhead` API (`read`, `subscribe`, `play`, `pause`, `seek`, `step`, `restart`, `setSpeed`), the pause remainder
+  (a resumed bout keeps its remaining time), cancellation (a pause, seek, restart, speed change, replay or unmount cancels the pending
+  frame, and a tick already queued is ignored) and the single delivery of the verdict (`onDone`, once per bout, with `ms === total`).
+  A frame advances the bout by at most 250 ms (`MAX_FRAME_MS`), so a hidden tab resumes where it left off.
 - Load the rigs a picker figure needs (`loadRigs([...])`) before rendering the `RigFigure`s of the picker.
 - Populate the rig registry before rendering a poster, and size it with `rigFigureExtent`.
 
@@ -65,8 +67,6 @@ None of these affects how a rig is authored, and each has to be measured in the 
 - **Resize in the middle of a bout:** one 352 ms task. `onReady` now fires once for each bout, not again after a
   resize or a rotation (`announced` in `rig-stage.tsx`; `stage-loading.test.tsx`). The long task itself is not
   fixed.
-- **Replacing Motion with a `requestAnimationFrame` clock** would save the 16.3 kB `animateValue` chunk. It
-  waits for the owner's OK; nothing has been changed.
 
 ## Judge by eye
 
@@ -101,7 +101,7 @@ Neither side may be favoured when neither wins the beat, whatever the pair.
 - Pages import `LazyRigStage` and `loadBout` from `lazy-stage.tsx`, and nothing else from the animation:
   never `rig-stage.tsx`, never `playhead.ts` (a type-only import is fine).
 - `createPlayhead` comes from `loadBout`, so whatever owns the playhead sits behind the async boundary and a
-  picker visitor never downloads Motion.
+  picker visitor never downloads the clock.
 - `pages/home.tsx` imports `BoutStage` eagerly, so whatever `BoutStage` imports statically lands in the
   entry chunk. `bout.ts` is small.
 - Call `loadBout([red, blue])` as the VS screen goes up, so the chunks are there before the bout is.
@@ -127,14 +127,17 @@ Neither side may be favoured when neither wins the beat, whatever the pair.
 
 ## Sizes
 
-Production build (Vite 8, framer-motion 15), gzip JS, with a page importing `LazyRigStage`, `loadBout` and
-`buildBout`:
+Production build (Vite 8), gzip JS (`gzip -c`, kB = 1000 bytes), with a temporary page importing `LazyRigStage`, `loadBout` and
+`buildBout`; the live app imports none of them yet and `/lab` is dev-only. Measured on the commit that replaced Motion, against the
+commit before it:
 
-- The entry chunk grows 1.7 kB (150.9 to 152.7 kB). Motion is not in it.
-- Lion against elephant then fetches 48.1 kB: stage 26.2, clock and Motion's `animateValue` 16.3, the two
-  animals 5.1, shared pieces the rest.
-- Motion 15 doubled what `animateValue` costs (7.8 kB under 12, 16.4 kB under 15, same bundler), which is
-  one more reason to call `loadBout` as early as the VS screen.
+- The entry chunk is 153.5 kB either way. The clock is behind the async boundary.
+- The clock chunk (`playhead`) went from 16.1 kB, of which Motion's `animateValue` was almost all, to 0.6 kB.
+- Lion against elephant then fetches 35.7 kB instead of 51.2: stage 29.0, clock 0.6 (was 16.1), the two animals 5.2, shared pieces 0.8.
+  The stage is larger than the 26.2 kB of an earlier measure because the rig has grown since, not because of the clock.
+- Motion 15 had doubled what `animateValue` costs (7.8 kB under 12, 16.4 kB under 15, same bundler); that is gone, and
+  `framer-motion` is no longer a dependency of the app (the mockup sandbox still has it).
+- It is still worth calling `loadBout` as early as the VS screen, for the stage and the animals.
 
 ## Contact rules a new rig has to meet
 
