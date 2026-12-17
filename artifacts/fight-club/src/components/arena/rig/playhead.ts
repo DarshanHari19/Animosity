@@ -1,8 +1,10 @@
 /**
  * The clock owner: the only thing that advances time. The stage and the lab only read it, so wiring the
  * live bout later means handing them a different owner.
+ *
+ * Time is elapsed time: each frame adds the gap between its timestamp and the last one, scaled by the speed.
+ * No frame is counted and nothing is scheduled ahead, so a pause keeps the remainder and a speed change keeps the position.
  */
-import { animateValue } from "framer-motion";
 import { readClock, stepMs, totalMs, type Reading } from "./clock";
 
 export type Snapshot = Reading & { playing: boolean };
@@ -20,9 +22,36 @@ export type Playhead = {
   setSpeed(speed: number): void;
 };
 
-type Driver = NonNullable<Parameters<typeof animateValue<number>>[0]["driver"]>;
+/**
+ * A source of frames. `driver(tick)` hands back a running handle: `start` asks for frames, each calling `tick` with a
+ * timestamp in ms; `stop` cancels the pending one; `now` reads the same timeline, so the first frame has a baseline.
+ */
+export type Driver = (tick: (timestamp: number) => void) => { start(): void; stop(): void; now(): number };
 
-export function createPlayhead(beats: number, { onDone, driver }: { onDone?: () => void; driver?: Driver } = {}): Playhead {
+/** The longest a single frame may advance the bout. A hidden tab gets no frames, so it comes back to where it left off. */
+export const MAX_FRAME_MS = 250;
+
+/**
+ * The browser's frames: one `requestAnimationFrame` pending at a time, cancelled on stop. A frame is stamped with
+ * `performance.now()` when it runs rather than with the argument `requestAnimationFrame` passes, so the baseline and
+ * every tick come from one clock (jsdom's frame timestamps start from a different origin).
+ */
+export const browserDriver: Driver = (tick) => {
+  let handle = 0;
+  let running = false;
+  const frame = () => {
+    if (!running) return;
+    handle = requestAnimationFrame(frame);
+    tick(performance.now());
+  };
+  return {
+    start() { running = true; handle = requestAnimationFrame(frame); },
+    stop() { running = false; cancelAnimationFrame(handle); },
+    now: () => performance.now(),
+  };
+};
+
+export function createPlayhead(beats: number, { onDone, driver = browserDriver }: { onDone?: () => void; driver?: Driver } = {}): Playhead {
   const total = totalMs(beats);
   const listeners = new Set<(s: Snapshot) => void>();
   let ms = 0;
@@ -37,28 +66,22 @@ export function createPlayhead(beats: number, { onDone, driver }: { onDone?: () 
   };
 
   function start() {
-    // Cleanup retires the callbacks before stopping: a late tick must not overwrite a seek or a pause.
+    // Cleanup retires the callback before stopping: a late tick must not overwrite a seek or a pause.
     let live = true;
-    const controls = animateValue({
-      keyframes: [ms, total],
-      // Speed is folded into the duration: Motion's own `speed` setter reads the wall clock, not the driver.
-      duration: (total - ms) / speed,
-      ease: "linear",
-      driver,
-      onUpdate: (value) => {
-        if (!live) return;
-        ms = value;
-        emit();
-      },
-      onComplete: () => {
-        if (!live) return;
-        halt();
-        ms = total;
-        emit();
-        onDone?.();
-      },
+    let last = 0;
+    const frames = driver((timestamp) => {
+      if (!live) return;
+      // A timestamp older than the last one (a frame stamped before the baseline) adds nothing.
+      ms = Math.min(ms + Math.min(Math.max(timestamp - last, 0), MAX_FRAME_MS) * speed, total);
+      last = Math.max(last, timestamp);
+      if (ms < total) return emit();
+      halt();
+      emit();
+      onDone?.();
     });
-    stop = () => { live = false; controls.stop(); };
+    last = frames.now();
+    stop = () => { live = false; frames.stop(); };
+    frames.start();
   }
 
   function halt() {
@@ -111,6 +134,7 @@ export function createPlayhead(beats: number, { onDone, driver }: { onDone?: () 
       play();
     },
     setSpeed(next) {
+      if (!(next > 0) || !Number.isFinite(next)) return;
       speed = next;
       if (!playing) return;
       halt();

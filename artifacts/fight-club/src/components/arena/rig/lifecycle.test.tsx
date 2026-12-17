@@ -1,6 +1,6 @@
-// Real framer-motion on purpose: mocked tests missed both lifecycle crashes.
+// The real requestAnimationFrame clock on purpose (no injected driver): mocked tests missed both lifecycle crashes.
 import { act, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { soloBout } from "./bout";
 import { totalMs } from "./clock";
 import { createPlayhead } from "./playhead";
@@ -63,5 +63,56 @@ describe("playback cleanup", () => {
     expect(head.read().ms).toBeLessThan(totalMs(1));
     expect(errors).not.toHaveBeenCalled();
     head.pause();
+  });
+});
+
+describe("the browser's frames", () => {
+  const pending = new Set<number>();
+  const natural = { raf: window.requestAnimationFrame, caf: window.cancelAnimationFrame };
+
+  beforeEach(() => {
+    window.requestAnimationFrame = (cb) => {
+      const id = natural.raf.call(window, (t) => { pending.delete(id); cb(t); });
+      pending.add(id);
+      return id;
+    };
+    window.cancelAnimationFrame = (id) => { pending.delete(id); natural.caf.call(window, id); };
+  });
+  afterEach(() => {
+    window.requestAnimationFrame = natural.raf;
+    window.cancelAnimationFrame = natural.caf;
+    pending.clear();
+  });
+
+  it("advances on real frames and leaves no frame pending after a pause, a seek or a restart", async () => {
+    const head = createPlayhead(1);
+    head.play();
+    await sleep(120);
+    expect(head.read().ms).toBeGreaterThan(20);
+    expect(head.read().ms).toBeLessThan(totalMs(1));
+    expect(pending.size).toBe(1);
+    head.pause();
+    expect(pending.size).toBe(0);
+    const at = head.read().ms;
+    await sleep(60);
+    expect(head.read().ms).toBe(at);
+    head.play();
+    head.seek(400);
+    head.setSpeed(2);
+    head.restart();
+    expect(pending.size).toBe(1);
+    head.pause();
+    expect(pending.size).toBe(0);
+  });
+
+  it("completes on real frames, once, and asks for no more", async () => {
+    const onDone = vi.fn();
+    const head = createPlayhead(1, { onDone });
+    head.seek(totalMs(1) - 80);
+    head.play();
+    await sleep(400);
+    expect(onDone).toHaveBeenCalledTimes(1);
+    expect(head.read()).toMatchObject({ ms: totalMs(1), done: true, playing: false });
+    expect(pending.size).toBe(0);
   });
 });

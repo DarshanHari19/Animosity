@@ -170,3 +170,106 @@ describe("playhead", () => {
     expect(fn.mock.calls.length).toBe(calls);
   });
 });
+
+describe("playhead time", () => {
+  it("takes time from the timestamps, not from how many frames came", () => {
+    for (const frame of [3, 16, 50, 125]) {
+      const { head, clock } = make();
+      head.play();
+      clock.advance(1000, frame);
+      expect(head.read().ms, `frame ${frame}`).toBeCloseTo(1000, 6);
+    }
+  });
+
+  it("scales elapsed time by the speed and keeps the position when it changes", () => {
+    const { head, clock } = make();
+    head.setSpeed(2);
+    head.play();
+    clock.advance(500);
+    expect(head.read().ms).toBeCloseTo(1000, 6);
+    head.setSpeed(0.5);
+    expect(head.read().ms).toBeCloseTo(1000, 6);
+    clock.advance(400);
+    expect(head.read().ms).toBeCloseTo(1200, 6);
+  });
+
+  it("ignores a speed that is not a positive number", () => {
+    const { head, clock } = make();
+    head.play();
+    clock.advance(200);
+    for (const bad of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) head.setSpeed(bad);
+    clock.advance(200);
+    expect(head.read().ms).toBeCloseTo(400, 6);
+  });
+
+  it("keeps the remainder across a pause, whatever the pause lasted", () => {
+    const { head, clock } = make();
+    head.play();
+    clock.advance(1000);
+    head.pause();
+    expect(head.read().ms).toBeCloseTo(1000, 6);
+    clock.advance(60_000);
+    head.play();
+    clock.advance(500);
+    expect(head.read().ms).toBeCloseTo(1500, 6);
+  });
+
+  it("does not jump ahead after a long gap, such as a background tab", () => {
+    const { head, clock, onDone } = make(1);
+    head.play();
+    clock.advance(100);
+    clock.advance(600_000, 600_000);
+    expect(onDone).not.toHaveBeenCalled();
+    expect(head.read().playing).toBe(true);
+    expect(head.read().ms).toBeGreaterThan(100);
+    expect(head.read().ms).toBeLessThan(1000);
+  });
+
+  it("never runs backwards when a timestamp is older than the last one", () => {
+    const { head, clock } = make();
+    head.play();
+    clock.advance(300);
+    const at = head.read().ms;
+    clock.tick(clock.now - 100);
+    expect(head.read().ms).toBe(at);
+    clock.advance(100);
+    expect(head.read().ms).toBeCloseTo(at + 100, 6);
+  });
+
+  it("completes exactly once and emits the end time, even when one frame overshoots", () => {
+    const { head, clock, onDone, seen } = make(1);
+    head.play();
+    clock.advance(totalMs(1) - 30);
+    clock.advance(200, 200);
+    clock.advance(400, 200);
+    expect(onDone).toHaveBeenCalledTimes(1);
+    expect(head.read()).toMatchObject({ ms: totalMs(1), done: true, playing: false });
+    expect(seen.filter((s) => s.ms === totalMs(1) && !s.playing && s.done).length).toBe(1);
+    expect(clock.running).toBe(0);
+  });
+
+  it("lets a tick that was already queued fall through after a pause, seek, restart or replay", () => {
+    const { head, clock } = make();
+    head.play();
+    clock.advance(200);
+    clock.queue();
+    head.pause();
+    clock.flush();
+    expect(head.read().ms).toBeCloseTo(200, 6);
+    head.seek(5000);
+    clock.flush();
+    expect(head.read().ms).toBe(5000);
+    head.play();
+    clock.advance(100);
+    clock.queue();
+    head.seek(700);
+    clock.flush();
+    expect(head.read()).toMatchObject({ ms: 700, playing: true });
+    head.restart();
+    clock.queue();
+    head.restart();
+    clock.flush();
+    expect(clock.running).toBe(1);
+    expect(head.read().ms).toBeLessThan(40);
+  });
+});
