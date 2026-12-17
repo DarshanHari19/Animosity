@@ -16,10 +16,13 @@ const SIZES = [{ width: 358, height: 340 }, { width: 920, height: 440 }];
 describe("authored blows", () => {
   it("name, for every body type against every other and every move, an anchor that every rig of that body has", () => {
     for (const attacker of BODIES) for (const victim of BODIES) for (const move of BLOW_MOVES) {
-      const blow = blowFor(attacker, victim, move);
-      expect(["striker", "struck"], `${attacker}>${victim} ${move}`).toContain(blow.front);
-      for (const species of SPECIES.filter((s) => RIGS[s].body === victim)) {
-        expect(RIGS[species].anchors[blow.at], `${attacker}>${victim} ${move} aims at ${blow.at} of ${species}`).toBeDefined();
+      // Also as it falls for a victim much smaller and much larger than the striker.
+      for (const ratio of [1, 0.3, 3]) {
+        const blow = blowFor(attacker, victim, move, ratio);
+        expect(["striker", "struck"], `${attacker}>${victim} ${move}`).toContain(blow.front);
+        for (const species of SPECIES.filter((s) => RIGS[s].body === victim)) {
+          expect(RIGS[species].anchors[blow.at], `${attacker}>${victim} ${move} (x${ratio}) aims at ${blow.at} of ${species}`).toBeDefined();
+        }
       }
     }
   });
@@ -35,7 +38,7 @@ describe("placing a blow", () => {
         const attacker = { pose: samplePose(clip, clip.contact.t), dx: 0, aim: 0 };
         const victim = { pose: samplePose(getClip(b, "hit"), 0), dx: 0, aim: 0 };
         const pair = RIGS[a].contacts[move];
-        const blow = blowFor(RIGS[a].body, RIGS[b].body, move);
+        const blow = blowFor(RIGS[a].body, RIGS[b].body, move, (scene.blue.extent[1] * scene.blue.scale) / (scene.red.extent[1] * scene.red.scale));
         const seat = placeStrike(scene, "red", attacker, victim, pair, blow);
         const placed = { ...attacker, dx: seat.dx, aim: seat.aim, aimWith: pair.aim };
         const gap = signedDistance(anchorPoint(scene, "red", placed, pair.strike[0]!), fighterPolygons(scene, "blue", victim));

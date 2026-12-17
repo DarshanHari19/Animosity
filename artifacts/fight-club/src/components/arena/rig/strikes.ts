@@ -10,7 +10,6 @@
  * If a blow looks wrong, change the cell of the body types, never a single pair of animals.
  */
 import { SHAKE_MAX } from "./effects";
-import { SIZE_SPLIT } from "./holds";
 import { outOfFrame } from "./look";
 import { apply, bounds } from "./pose";
 import { RIGS } from "./rigs/registry";
@@ -22,6 +21,8 @@ export type Blow = {
   at: string;
   /** Who is painted over the other while the blow lands. */
   front: "striker" | "struck";
+  /** How far the striker may pitch down, in degrees: a tall animal stoops further than the usual 90 to a very much smaller one. */
+  down?: number;
 };
 
 /** The moves that are a blow to something: a grip has its own cells (holds.ts). */
@@ -30,22 +31,26 @@ export type BlowMove = (typeof BLOW_MOVES)[number];
 
 const BODIES: readonly Body[] = ["quad", "long", "heavy", "swimmer", "upright", "bear", "lowhead"];
 
-/** A body type, or a body type that is much `smaller` or `larger` than the striker (SIZE_SPLIT, as for holds): the keys of a row's `vs`. */
+/** A body type, or a body type that is much `smaller` or `larger` than the striker (BLOW_SPLIT): the keys of a row's `vs`. */
 export type Victim = Body | `${Body}/${"smaller" | "larger"}`;
+/** A blow's reach is more sensitive to size than a hold's grip (holds.ts SIZE_SPLIT is 2): a victim 1.5 times as tall or as short as the striker is "larger" or "smaller". */
+export const BLOW_SPLIT = 1.5;
 type Row = { at: string; front?: Blow["front"]; vs?: Partial<Record<Victim, Partial<Blow>>> };
 
 /** Every move of every attacking body type: where it strikes by default, and where it strikes a body type that asks otherwise. */
 export const BLOWS: Record<Body, Record<BlowMove, Row>> = {
   quad: { charge: { at: "face" }, bite: { at: "neck" }, finish: { at: "head" } },
-  long: { charge: { at: "face", vs: { swimmer: { at: "flank" } } }, bite: { at: "neck" }, finish: { at: "head", vs: { swimmer: { at: "head", front: "struck" } } } },
+  // A crocodile can't lift its snout to a smaller long animal's raised head: it takes the neck, which it reaches.
+  long: { charge: { at: "face", vs: { swimmer: { at: "flank" } } }, bite: { at: "neck", vs: { "long/smaller": { at: "back" } } }, finish: { at: "head", vs: { swimmer: { at: "head", front: "struck" }, "long/smaller": { at: "neck" } } } },
   // Smaller animals are painted over a big one's trunk, so that its face stays clear of what it strikes.
   heavy: { charge: { at: "face", front: "struck" }, bite: { at: "neck", front: "struck", vs: { heavy: { at: "face" }, lowhead: { at: "face" } } }, finish: { at: "head", front: "struck" } },
   swimmer: { charge: { at: "face", vs: { long: { at: "flank" } } }, bite: { at: "neck" }, finish: { at: "head" } },
-  upright: { charge: { at: "face" }, bite: { at: "neck" }, finish: { at: "head", vs: { heavy: { at: "face" }, lowhead: { at: "face" } } } },
+  upright: { charge: { at: "face" }, bite: { at: "neck", vs: { "long/smaller": { at: "back" } } }, finish: { at: "head", vs: { heavy: { at: "face" }, lowhead: { at: "face" } } } },
   // A bear swipes with a forepaw as a lion does, and bites and finishes as one: seeded from the quad's row.
-  bear: { charge: { at: "face" }, bite: { at: "neck" }, finish: { at: "head" } },
+  // A bear stoops to a long animal far below its paw: pitched down past the usual 90 degrees, as it would to the ground.
+  bear: { charge: { at: "face", vs: { "long/smaller": { at: "head", down: 120 } } }, bite: { at: "neck" }, finish: { at: "head" } },
   // A rhinoceros or a hippopotamus strikes low and forward, as a heavy body does: seeded from the heavy row.
-  lowhead: { charge: { at: "face", front: "struck" }, bite: { at: "neck", front: "struck", vs: { heavy: { at: "face" }, lowhead: { at: "face" } } }, finish: { at: "head", front: "struck" } },
+  lowhead: { charge: { at: "face", front: "struck" }, bite: { at: "neck", front: "struck", vs: { heavy: { at: "face" }, lowhead: { at: "face" } } }, finish: { at: "head", front: "struck", vs: { "long/smaller": { at: "leg" } } } },
 };
 
 /**
@@ -56,7 +61,7 @@ export const BLOWS: Record<Body, Record<BlowMove, Row>> = {
 export function blowFor(attacker: Body, victim: Body, move: BlowMove, ratio = 1): Blow {
   if (!BODIES.includes(attacker) || !BODIES.includes(victim)) throw new Error(`no blow for ${attacker} on ${victim}`);
   const row = BLOWS[attacker][move];
-  const size = ratio >= SIZE_SPLIT ? "larger" : ratio <= 1 / SIZE_SPLIT ? "smaller" : null;
+  const size = ratio >= BLOW_SPLIT ? "larger" : ratio <= 1 / BLOW_SPLIT ? "smaller" : null;
   return { at: row.at, front: row.front ?? "striker", ...row.vs?.[victim], ...(size ? row.vs?.[`${victim}/${size}`] : undefined) };
 }
 
@@ -76,7 +81,7 @@ const PITCH: readonly [number, number] = [-30, 90];
  * the joint that carries most of the aim, so it is a circle meeting a horizontal line; how fast it turns for
  * each degree is read off one probe, so that mirroring and any other joints that share the aim are included.
  */
-export function pitchFor(scene: Scene, side: Side, f: Fighter, pair: Contact, y: number): number {
+export function pitchFor(scene: Scene, side: Side, f: Fighter, pair: Contact, y: number, down = PITCH[1]): number {
   const rig = RIGS[scene[side].species];
   const lead = Object.entries(pair.aim).reduce((best, e) => (e[1] > best[1] ? e : best))[0];
   const turned: Fighter = { ...f, aim: 0, aimWith: pair.aim };
@@ -93,7 +98,7 @@ export function pitchFor(scene: Scene, side: Side, f: Fighter, pair: Contact, y:
   const along = Math.asin(clamp((y - py) / radius, -1, 1));
   // Either side of the circle meets the line; the nearer one is the pitch.
   const turns = [along, Math.PI - along].map((angle) => wrap(angle - start) / rate);
-  const [lo, hi] = PITCH;
+  const lo = PITCH[0], hi = Math.max(PITCH[1], down);
   const inside = turns.filter((t) => t >= lo && t <= hi).sort((a, b) => Math.abs(a) - Math.abs(b));
   return inFrame(scene, side, f, pair, clamp(inside[0] ?? turns.sort((a, b) => Math.abs(a) - Math.abs(b))[0]!, lo, hi));
 }
@@ -122,11 +127,11 @@ function surfaceAt(polys: Vec[][], y: number, dir: 1 | -1): number | null {
  * Where a strike of `side`, in its contact pose `f`, is placed on `victim`: the pitch that brings its anchor to
  * the height of the blow's target, and the travel that puts the anchor on the surface at that height.
  */
-export function placeStrike(scene: Scene, side: Side, f: Fighter, victim: Fighter, pair: Contact, blow: Pick<Blow, "at">): Seat {
+export function placeStrike(scene: Scene, side: Side, f: Fighter, victim: Fighter, pair: Contact, blow: Pick<Blow, "at" | "down">): Seat {
   const other: Side = side === "red" ? "blue" : "red";
   const { dir } = scene[side];
   const target = anchorPoint(scene, other, victim, blow.at);
-  const aim = pitchFor(scene, side, f, pair, target[1]);
+  const aim = pitchFor(scene, side, f, pair, target[1], blow.down);
   const tip = strikePoint(scene, side, f, pair, aim);
   const polys = fighterPolygons(scene, other, victim);
   const range = bounds(polys.flat());

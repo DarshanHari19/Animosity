@@ -47,7 +47,7 @@ const foreUpper = moved(foreUpperArt, BACK), foreLower = moved(foreLowerArt, BAC
  * huge gape. One angle per key of the family clip.
  */
 const BITE: Override = tracks({ jaw: [0, 48, 20, 8, 0], upper: [0, -30, -10, -4, 0], neck: [0, -14, -6, -6, 0], head: [0, -12, -6, -8, 0] });
-const GRAPPLE: Override = tracks({ jaw: [0, 20, 34, 36, 28, 0], upper: [0, -12, -24, -26, -20, 0] });
+const GRAPPLE: Override = tracks({ jaw: [0, 20, 34, 36, 28, 0], upper: [0, -6, -12, -13, -10, 0] });
 const CHARGE: Override = tracks({ jaw: [0, 18, 38, 20, 16, 6, 0], upper: [0, -8, -22, -10, -8, -3, 0] });
 const FINISH: Override = tracks({ jaw: [0, 36, 46, 20, 10, 6, 0], upper: [0, -24, -30, -12, -6, -3, 0], ear: [0, 8, 14, 4, 0, 0, 6], neck: [0, -14, -16, -6, 4, 0, -14], head: [0, -12, -14, -6, 2, 0, -16] });
 

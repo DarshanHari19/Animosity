@@ -404,7 +404,7 @@ function holdOn(scene: Scene, side: Side, mine: Track, theirs: Track): { track: 
  */
 function lockUp(scene: Scene, tracks: Record<Side, Track>): Side | undefined {
   const sides = ["red", "blue"] as const;
-  for (const side of sides) tracks[side].lean.use = lockStance(RIGS[scene[side].species].body, RIGS[scene[other(side)].species].body);
+  for (const side of sides) tracks[side].lean.use = lockStance(RIGS[scene[side].species].body, RIGS[scene[other(side)].species].body, heightRatio(scene, side, other(side)));
   const own = Object.fromEntries(sides.map((side) => [side, clipFighter(scene, side, tracks[side], CONTACT_MS)])) as Record<Side, Fighter>;
   const tips = sides.map((side) => anchorPoint(scene, side, own[side], RIGS[scene[side].species].contacts.grapple.strike[0]!));
   const middle: Vec = [(tips[0]![0] + tips[1]![0]) / 2, (tips[0]![1] + tips[1]![1]) / 2];
@@ -413,7 +413,7 @@ function lockUp(scene: Scene, tracks: Record<Side, Track>): Side | undefined {
   const close = (at: Vec) => {
     const one = (side: Side) => {
       const fixed = RIGS[scene[side].species].contacts.grapple.strike.map((_, i): Vec => [at[0], at[1] + i * PAWS_APART]);
-      const grip = { on: tracks[other(side)], points: [], fixed, off: LOCK_OFF, arm: lockArm(RIGS[scene[side].species].body, RIGS[scene[other(side)].species].body) };
+      const grip = { on: tracks[other(side)], points: [], fixed, off: LOCK_OFF, arm: lockArm(RIGS[scene[side].species].body, RIGS[scene[other(side)].species].body, heightRatio(scene, side, other(side))) };
       const solved = solveAt(scene, side, own[side], grip, CONTACT_MS, tracks[side]);
       const tip = anchorPoint(scene, side, { ...own[side], dx: solved.dx + (grip.off ?? 0), dy: solved.dy, bend: solved.hold.to }, RIGS[scene[side].species].contacts.grapple.strike[0]!);
       return { grip, travel: solved.dx - start[side], miss: Math.hypot(tip[0] - fixed[0]![0], tip[1] - fixed[0]![1]), y: tip[1] };
@@ -426,7 +426,7 @@ function lockUp(scene: Scene, tracks: Record<Side, Track>): Side | undefined {
   const lean = (first.red.travel - first.blue.travel) / 2;
   // A limb that can't reach as high or low as the other sets the height they meet at.
   const stiff = first.red.miss > first.blue.miss ? first.red : first.blue;
-  const low = Math.max(...sides.map((side) => lockLow(RIGS[scene[side].species].body, RIGS[scene[other(side)].species].body) * scene[side].scale));
+  const low = Math.max(...sides.map((side) => lockLow(RIGS[scene[side].species].body, RIGS[scene[other(side)].species].body, heightRatio(scene, side, other(side))) * scene[side].scale));
   const meet: Vec = [middle[0] - lean * scene.red.dir, (stiff.miss > 1 ? stiff.y : middle[1]) + low];
   let closed = close(meet);
   // Where a limb fell short of the meeting height, the meeting point was moved in height as well, and the two bodies don't
