@@ -22,7 +22,10 @@ Copy the decisions into that PR.
   takes over: the `Playhead` API (`read`, `subscribe`, `play`, `pause`, `seek`, `step`, `restart`, `setSpeed`), the pause remainder
   (a resumed bout keeps its remaining time), cancellation (a pause, seek, restart, speed change, replay or unmount cancels the pending
   frame, and a tick already queued is ignored) and the single delivery of the verdict (`onDone`, once per bout, with `ms === total`).
-  A frame advances the bout by at most 250 ms (`MAX_FRAME_MS`), so a hidden tab resumes where it left off.
+  A command issued by a listener during a delivery (a restart from the completion emit, say) ends that delivery: later
+  listeners never get an older snapshot after a newer one, and the old run's `onDone` is not called.
+  Time in the foreground is counted in full (a slow frame advances the bout by as long as it took); time spent in a hidden tab is
+  not counted, so the bout resumes where it left off. A seek or timestamp that is not a finite number is ignored.
 - Load the rigs a picker figure needs (`loadRigs([...])`) before rendering the `RigFigure`s of the picker.
 - Populate the rig registry before rendering a poster, and size it with `rigFigureExtent`.
 
