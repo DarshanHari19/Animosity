@@ -23,6 +23,8 @@ export type Blow = {
   front: "striker" | "struck";
   /** How far the striker may pitch down, in degrees: a tall animal stoops further than the usual 90 to a very much smaller one. */
   down?: number;
+  /** How much further than usual the striker backs off once the blow has landed, in px: where more than its tip stays over what it struck (a gorilla leaning over a Komodo dragon). */
+  back?: number;
 };
 
 /** The moves that are a blow to something: a grip has its own cells (holds.ts). */
@@ -45,7 +47,7 @@ export const BLOWS: Record<Body, Record<BlowMove, Row>> = {
   // Smaller animals are painted over a big one's trunk, so that its face stays clear of what it strikes.
   heavy: { charge: { at: "face", front: "struck" }, bite: { at: "neck", front: "struck", vs: { heavy: { at: "face" }, lowhead: { at: "face" } } }, finish: { at: "head", front: "struck", vs: { lowhead: { at: "face" } } } },
   swimmer: { charge: { at: "face", vs: { long: { at: "flank" } } }, bite: { at: "neck", vs: { lowhead: { at: "face" } } }, finish: { at: "head", vs: { lowhead: { at: "face" } } } },
-  upright: { charge: { at: "face", vs: { lowhead: { at: "head" } } }, bite: { at: "neck", vs: { "long/smaller": { at: "back" } } }, finish: { at: "head", vs: { heavy: { at: "face" }, lowhead: { at: "head" } } } },
+  upright: { charge: { at: "face", vs: { lowhead: { at: "head" }, "long/smaller": { back: 16 } } }, bite: { at: "neck", vs: { "long/smaller": { at: "back" } } }, finish: { at: "head", vs: { heavy: { at: "face" }, lowhead: { at: "head" } } } },
   // A bear swipes with a forepaw as a lion does, and bites and finishes as one: seeded from the quad's row.
   // A bear stoops to a long animal far below its paw: pitched down past the usual 90 degrees, as it would to the ground.
   bear: { charge: { at: "face", vs: { "long/smaller": { at: "head", down: 120 } } }, bite: { at: "neck", vs: { "long/smaller": { front: "struck" } } }, finish: { at: "head", vs: { "long/smaller": { at: "head", down: 120, front: "struck" } } } },

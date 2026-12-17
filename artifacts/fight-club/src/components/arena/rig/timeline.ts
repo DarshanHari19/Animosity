@@ -260,7 +260,8 @@ function solveAt(scene: Scene, side: Side, own: Fighter, grip: NonNullable<Track
  * as it is first or last held, so a limb never chases a target that is itself on the way.
  */
 function holding(scene: Scene, side: Side, track: Track, fighter: Fighter, wall: number): Fighter {
-  const { pos: w, pose: turned } = gripWeights(wall);
+  const { pos: w } = gripWeights(wall);
+  const { pose: turned } = gripWeights(wall, track.lean.early ? 2 : 1);
   if (w <= 0 && turned <= 0) return fighter;
   const grip = track.grip!;
   if (w >= 1 && turned >= 1) {
@@ -386,6 +387,7 @@ function holdOn(scene: Scene, side: Side, mine: Track, theirs: Track): { track: 
   const holder = RIGS[scene[side].species], held = RIGS[scene[other(side)].species];
   const cell = cellFor(holder.body, held.body, heightRatio(scene, side, other(side)));
   mine.lean.use = cell.holder;
+  mine.lean.early = cell.slow;
   theirs.lean.use = cell.held;
   theirs.lean.early = true;
   const grip = { on: theirs, points: cell.on.map((name) => pointOn(held, name)), off: cell.off ?? HOLD_OFF };
@@ -709,7 +711,8 @@ function backOff(scene: Scene, side: Side, move: Attack, tracks: Record<Side, Tr
   const box = bounds(fighterPolygons(scene, struck, fighterAt(scene, struck, tracks[struck], hold)).flat());
   const dir = scene[side].dir;
   const reaching = dir === 1 ? tip[0] - box.minX : box.maxX - tip[0];
-  return Math.max(0, reaching) + BACK_GAP;
+  const blow = blowFor(RIGS[scene[side].species].body, RIGS[scene[struck].species].body, move, heightRatio(scene, side, struck));
+  return Math.max(0, reaching) + BACK_GAP + (blow.back ?? 0);
 }
 
 /** Clear space between the two fighters' facing edges, standing at their current stances. */

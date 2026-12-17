@@ -19,6 +19,8 @@ export type Cell = {
   front: "holder" | "held";
   /** How far the holder is backed off its grip, in px, where the default leaves a face covered or a limb past its grip. */
   off?: number;
+  /** The holder takes its stance over twice the time, and starts earlier (as the held does): where it throws its head a long way to reach a much smaller or larger partner, and an anchor on it would snap. */
+  slow?: boolean;
 };
 
 /** Every cell, authored, keyed `holder>held` by body type. Down is positive for neck and head. */
@@ -97,12 +99,12 @@ export const VARIANTS: Record<string, Variant> = {
   // and takes it by the head.
   // A Komodo dragon on an elephant or an orca over four times its height (a crocodile, at three, is not): by the leg, with its head thrown right back, so it faces them.
   "long>heavy/larger": { holder: {}, held: {}, on: ["leg"], front: "holder", within: 4.5 },
-  "long>swimmer/larger": { holder: { j: { neck: -45, head: -70 } }, held: { rot: -10 }, on: ["leg"], front: "holder", within: 4.5 },
+  "long>swimmer/larger": { holder: { j: { neck: -45, head: -70 } }, held: { rot: -10 }, on: ["leg"], front: "holder", within: 4.5, slow: true },
   "bear>long/smaller": { holder: { rot: -44, j: { neck: -14, head: -6 }, lifted: ["nf", "ff"] }, held: {}, on: ["face", "face"], front: "held", off: 0 },
   "quad>long/smaller": { holder: { rot: -30, j: { neck: -16 }, lifted: ["nf", "ff"] }, held: {}, on: ["face", "face"], front: "held", within: 0.6 },
   "upright>long/smaller": { holder: { j: { neck: -8, head: 4 }, lifted: ["nf", "ff"] }, held: {}, on: ["face", "face"], front: "held", within: 0.6 },
   "heavy>long/smaller": { holder: {}, held: { j: { neck: 30, head: 26 } }, on: ["head"], front: "held", within: 0.25 },
-  "lowhead>long/smaller": { holder: { rot: -6, j: { head: 64 } }, held: { j: { neck: 30, head: 26 } }, on: ["head"], front: "held", off: 4 },
+  "lowhead>long/smaller": { holder: { rot: -6, j: { head: 64 } }, held: { j: { neck: 30, head: 26 } }, on: ["head"], front: "held", off: 4, slow: true },
 };
 /** Larger or smaller than the holder, by painted height, at least this many times over. */
 export const SIZE_SPLIT = 2;
