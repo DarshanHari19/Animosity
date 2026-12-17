@@ -102,7 +102,7 @@ export const VARIANTS: Record<string, Variant> = {
   "quad>long/smaller": { holder: { rot: -30, j: { neck: -10 }, lifted: ["nf", "ff"] }, held: {}, on: ["face", "face"], front: "held", within: 0.6 },
   "upright>long/smaller": { holder: { j: { neck: -8, head: 4 }, lifted: ["nf", "ff"] }, held: {}, on: ["face", "face"], front: "held", within: 0.6 },
   "heavy>long/smaller": { holder: {}, held: { j: { neck: 30, head: 26 } }, on: ["head"], front: "held", within: 0.25 },
-  "lowhead>long/smaller": { holder: { j: { head: 26 } }, held: { j: { neck: 30, head: 26 } }, on: ["head"], front: "held", off: 4 },
+  "lowhead>long/smaller": { holder: { rot: -6, j: { head: 64 } }, held: { j: { neck: 30, head: 26 } }, on: ["head"], front: "held", off: 4 },
 };
 /** Larger or smaller than the holder, by painted height, at least this many times over. */
 export const SIZE_SPLIT = 2;
@@ -116,11 +116,12 @@ export const cellFor = (holder: Body, held: Body, ratio = 1): Cell => {
   return CELLS[key]!;
 };
 
-/** A partner's body type, or a body type that is much smaller than the one it clinches with (`LOCK_SPLIT`): the keys of a lock-up's `vs`, `arm` and `low`. */
-export type Partner = Body | `${Body}/smaller`;
-/** A partner at most this many times as tall as the one standing (by painted height) is `smaller`: a cat or a gorilla clinching a Komodo dragon covers its face. */
-export const LOCK_SPLIT = 0.6;
-const partnerKeys = (partner: Body, ratio: number): Partner[] => (ratio <= LOCK_SPLIT ? [`${partner}/smaller`, partner] : [partner]);
+/** A partner's body type, or a body type that is much smaller or larger than the one it clinches with (`LOCK_SPLIT`): the keys of a lock-up's `vs`, `arm` and `low`. */
+export type Partner = Body | `${Body}/${"smaller" | "larger"}`;
+/** A partner at most this many times as tall as the one standing (by painted height) is `smaller` (a cat or a gorilla clinching a Komodo dragon covers its face), and at least `LOCK_LARGE` times, `larger`. */
+export const LOCK_SPLIT = 0.6, LOCK_LARGE = 1.5;
+const partnerKeys = (partner: Body, ratio: number): Partner[] =>
+  ratio <= LOCK_SPLIT ? [`${partner}/smaller`, partner] : ratio >= LOCK_LARGE ? [`${partner}/larger`, partner] : [partner];
 
 /**
  * Authored lock-ups, for a clinch with no named actor: one stance for each body type, and where another body type
@@ -135,7 +136,8 @@ export const LOCKS: Record<Body, { stance: Lean; depth: number; vs?: Partial<Rec
     vs: { quad: { rot: -32, j: { neck: -85, head: -10 }, lifted: ["nf", "ff"] } }, arm: { quad: 0.97 },
     // Against a long animal much smaller than it (a Komodo dragon, over half its height) it holds the meeting lower, so its face stays clear.
     low: { "long/smaller": 20 } },
-  long: { stance: { j: { neck: -12, head: -14 } }, depth: 2 },
+  // A Komodo dragon clinching a crocodile half as tall again holds the meeting lower, or the crocodile covers its face.
+  long: { stance: { j: { neck: -12, head: -14 } }, depth: 2, low: { "long/larger": 15 } },
   heavy: { stance: {}, depth: 1 },
   swimmer: { stance: {}, depth: 0 },
   upright: {
@@ -161,7 +163,7 @@ export const LOCKS: Record<Body, { stance: Lean; depth: number; vs?: Partial<Rec
       upright: { rot: -38, j: { neck: -38, head: 6 }, lifted: ["nf", "ff"] },
     },
     arm: { quad: 0.97, long: 0.97, heavy: 1, upright: 0.97, bear: 0.9 },
-    low: { quad: 3, heavy: 8, upright: 5 } },
+    low: { quad: 3, heavy: 8, upright: 5, "long/smaller": 20 } },
 };
 
 /** The share of its full stretch a `body` grips at in a lock-up with a `partner`: 1 holds the other at arm's length. */

@@ -39,7 +39,7 @@ describe("the authored holds", () => {
   it("authors a lock-up stance for every body type, and only against body types", () => {
     expect(Object.keys(LOCKS).sort()).toEqual([...BODIES].sort());
     for (const [body, lock] of Object.entries(LOCKS)) {
-      for (const key of [...Object.keys(lock.vs ?? {}), ...Object.keys(lock.low ?? {}), ...Object.keys(lock.arm ?? {})]) expect(BODIES, `${body} against ${key}`).toContain(key.replace("/smaller", ""));
+      for (const key of [...Object.keys(lock.vs ?? {}), ...Object.keys(lock.low ?? {}), ...Object.keys(lock.arm ?? {})]) expect(BODIES, `${body} against ${key}`).toContain(key.replace(/[/](smaller|larger)$/, ""));
     }
   });
 
