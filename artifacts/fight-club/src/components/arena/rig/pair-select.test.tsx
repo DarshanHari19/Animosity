@@ -65,7 +65,11 @@ describe("RIG_PAIRS, to check a few pairs while working", () => {
 
 describe("RIG_SHARD, how CI splits the pairs", () => {
   // Today's roster, and twelve animals (the next size).
-  const rosters = { [`${SPECIES.length} animals`]: SPECIES, "12 animals": Array.from({ length: 12 }, (_, i) => `Animal ${i}`) };
+  const rosters = { [`the real roster (${SPECIES.length} animals)`]: SPECIES, "a synthetic roster (12 animals)": Array.from({ length: 12 }, (_, i) => `Animal ${i}`) };
+
+  it("tests both rosters, under labels that cannot collide", () => {
+    expect(Object.keys(rosters)).toHaveLength(2);
+  });
 
   for (const [name, roster] of Object.entries(rosters)) {
     const all = pairsOf(roster);
@@ -104,7 +108,7 @@ describe("RIG_SHARD, how CI splits the pairs", () => {
 });
 
 describe("selectMirrors, the same-species matches among a shard's pairs", () => {
-  const rosters = { [`${SPECIES.length} animals`]: SPECIES, "12 animals": Array.from({ length: 12 }, (_, i) => `Animal ${i}`) };
+  const rosters = { [`the real roster (${SPECIES.length} animals)`]: SPECIES, "a synthetic roster (12 animals)": Array.from({ length: 12 }, (_, i) => `Animal ${i}`) };
 
   it("is every animal with nothing set, and narrows to the mirror pairs RIG_PAIRS names", () => {
     expect(selectMirrors(SPECIES, {})).toEqual(SPECIES);
