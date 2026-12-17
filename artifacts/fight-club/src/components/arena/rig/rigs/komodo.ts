@@ -1,5 +1,6 @@
 import { edged, facet, farCopy, poly } from "../shapes";
-import type { Rig } from "../types";
+import { tracks } from "../clip-tools";
+import type { ActionName, Override, Rig } from "../types";
 
 // A lizard on bent legs: the belly rides a hand's breadth above the sand, the elbows out, three long claws on each foot.
 const foreUpper = [
@@ -27,9 +28,29 @@ const hindFoot = [
   facet("cream", "79,134 84,136 77,136"),
 ];
 
+/**
+ * The dragon's bite and finish carry the head up and away from what it has bitten once the jaws have shut, as a lizard shakes its prey
+ * clear, where the family clip drops the head onto it: the face of an equal dragon, or of a bear it is finishing, stays in view.
+ */
+const BITE_LEAN = tracks({ head: [0, -16, -9, 4, -12, -8, -5, 0] });
+/** It lets go and draws back at once: its head is not long over what it has bitten. */
+const BITE: Override = (base) => {
+  const leaned = BITE_LEAN(base);
+  const draw: Record<number, number> = { 4: 0.85, 5: 0.6, 6: 0.35 };
+  return { ...leaned, keys: leaned.keys.map((k, i) => (draw[i] === undefined ? k : { ...k, root: { ...k.root, advance: draw[i] } })) };
+};
+const FINISH_LEAN = tracks({ head: [0, -6, -4, 4, -20, -14], neck: [0, 0, -2, 4, -8, -6] });
+/** The lunge comes late: the dragon holds back at the wind-up's end and closes on its snap, so its head is not long in front of what it finishes. */
+const FINISH: Override = (base) => {
+  const leaned = FINISH_LEAN(base);
+  return { ...leaned, keys: leaned.keys.map((k, i) => (i === 2 ? { ...k, root: { ...k.root, advance: 0.45 } } : k)) };
+};
+const SIGNATURE: Partial<Record<ActionName, Override>> = { bite: BITE, finish: FINISH };
+
 export const KOMODO: Rig = {
   species: "Komodo dragon",
   family: "reptile",
+  signature: SIGNATURE,
   palette: {
     base: "#7C7458", shade: "#4C4533", light: "#A59C79", far: "#4A4331", farShade: "#2F2B1F",
     accent: "#D2A94C", accentDark: "#7E6024", cream: "#F2E9CC", ink: "#17130B", mouth: "#B0455A", eye: "#FF9F2E",
