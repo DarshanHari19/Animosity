@@ -378,9 +378,13 @@ const pointOn = (rig: Rig, name: string): GripPoint => ({ joint: rig.anchors[nam
  * point each gripping anchor takes and who is painted in front, and the holder is placed in closed form, so
  * that the last of the lunge closes on the grip. Nothing is searched.
  */
+/** How tall `victim` is painted, as a multiple of how tall `attacker` is: what tells a size variant of a hold or a blow (holds.ts, strikes.ts). */
+const heightRatio = (scene: Scene, attacker: Side, victim: Side): number =>
+  (scene[victim].extent[1] * scene[victim].scale) / (scene[attacker].extent[1] * scene[attacker].scale);
+
 function holdOn(scene: Scene, side: Side, mine: Track, theirs: Track): { track: Track; front: Side } {
   const holder = RIGS[scene[side].species], held = RIGS[scene[other(side)].species];
-  const cell = cellFor(holder.body, held.body, (scene[other(side)].extent[1] * scene[other(side)].scale) / (scene[side].extent[1] * scene[side].scale));
+  const cell = cellFor(holder.body, held.body, heightRatio(scene, side, other(side)));
   mine.lean.use = cell.holder;
   theirs.lean.use = cell.held;
   theirs.lean.early = true;
@@ -542,7 +546,7 @@ function* buildSegment(scene: Scene, spec: SegmentSpec, stance: Record<Side, num
     const theirs = against ? samplePose(against, against.contact.t) : samplePose(getClip(scene[victim].species, "hit"), 0);
     const pair = RIGS[scene[side].species].contacts[move];
     const bodies = [RIGS[scene[side].species].body, RIGS[scene[victim].species].body] as const;
-    const blow = move === "grapple" ? { at: "face", front: "striker" as const } : blowFor(...bodies, move);
+    const blow = move === "grapple" ? { at: "face", front: "striker" as const } : blowFor(...bodies, move, heightRatio(scene, side, victim));
     const found = placeStrike(scene, side, { pose, dx: stance[side], aim: 0 }, { pose: theirs, dx: stance[victim], aim: 0 }, pair, blow);
     return { travel: found.dx - pose.root.shift * scene[side].scale, aim: found.aim, aimWith: pair.aim, front: blow.front === "striker" ? side : victim };
   };
@@ -556,7 +560,7 @@ function* buildSegment(scene: Scene, spec: SegmentSpec, stance: Record<Side, num
     const pair = Object.fromEntries(sides.map((side) => [side, RIGS[scene[side].species].contacts[move]])) as Record<Side, Contact>;
     // The height each would aim at, halfway between the two; where one can't pitch that high or low, the nearest both can.
     const wanted = sides.reduce((sum, side) => {
-      const victim = other(side), blow = blowFor(RIGS[scene[side].species].body, RIGS[scene[victim].species].body, move);
+      const victim = other(side), blow = blowFor(RIGS[scene[side].species].body, RIGS[scene[victim].species].body, move, heightRatio(scene, side, victim));
       return sum + anchorPoint(scene, victim, { pose: samplePose(clips[victim], 0), dx: stance[victim], aim: 0 }, blow.at)[1];
     }, 0) / 2;
     const span = sides.map((side) => {
@@ -618,11 +622,11 @@ function* buildSegment(scene: Scene, spec: SegmentSpec, stance: Record<Side, num
       const pair = RIGS[scene[target].species].contacts.charge;
       const pose = samplePose(attack, attack.contact.t);
       const aimed = placeStrike(scene, target, { pose, dx: stance[target], aim: 0 }, { pose: samplePose(clip, 0), dx: stance[actor], aim: 0 }, pair,
-        blowFor(RIGS[scene[target].species].body, RIGS[scene[actor].species].body, "charge"));
+        blowFor(RIGS[scene[target].species].body, RIGS[scene[actor].species].body, "charge", heightRatio(scene, target, actor)));
       targetTrack = { ...targetTrack, reach: aimed.dx - pose.root.shift * scene[target].scale, aim: aimed.aim, aimWith: pair.aim };
       targetTrack.reach = Math.min(targetTrack.reach, stopShort(scene, target, targetTrack, actor, actorTrack));
       // The dodger is painted in front, so its face stays clear; a heavy dodger's trunk hangs over the other, so it goes behind.
-      front = RIGS[scene[actor].species].body === "heavy" ? target : actor;
+      front = ["heavy", "lowhead"].includes(RIGS[scene[actor].species].body) ? target : actor;
     } else if (action === "grapple") {
       const reaction = clipFor(target, "target");
       const { travel } = solve(actor, clip, reaction, action);

@@ -6,6 +6,8 @@ import type { ActionName, Override, Rig, Shape } from "../types";
 const moved = (shapes: Shape[], dx: number): Shape[] => shapes.map((s) => ({ ...s, pts: s.pts.map(([x, y]) => [x + dx, y] as [number, number]) }));
 /** How far back under the shoulder the forelegs stand: well behind the head, so what grips a leg is not under the muzzle. */
 const BACK = -24;
+/** The far legs stand a little forward of the near ones, so each shows a leg of its own that reaches the ground, as the elephant's do. */
+const FAR_FORE = 24, FAR_HIND = 20;
 
 // Legs like pillars with three blunt toes, set under a barrel: shorter and squarer than the elephant's.
 const foreUpperArt = [
@@ -78,16 +80,16 @@ export const RHINO: Rig = {
     { id: "nf2", parent: "nf1", pivot: [152 + BACK, 106] },
     { id: "nh1", parent: "body", pivot: [56, 74] },
     { id: "nh2", parent: "nh1", pivot: [58, 104] },
-    { id: "ff1", parent: "body", pivot: [126 + BACK, 76] },
-    { id: "ff2", parent: "ff1", pivot: [128 + BACK, 104] },
-    { id: "fh1", parent: "body", pivot: [84, 72] },
-    { id: "fh2", parent: "fh1", pivot: [86, 102] },
+    { id: "ff1", parent: "body", pivot: [150 + BACK + FAR_FORE, 76] },
+    { id: "ff2", parent: "ff1", pivot: [152 + BACK + FAR_FORE, 104] },
+    { id: "fh1", parent: "body", pivot: [56 + FAR_HIND, 72] },
+    { id: "fh2", parent: "fh1", pivot: [58 + FAR_HIND, 102] },
   ],
   parts: [
-    { joint: "ff1", layer: "far", shapes: farCopy(foreUpper, -26, -2) },
-    { joint: "ff2", layer: "far", shapes: farCopy(foreLower, -26, -2) },
-    { joint: "fh1", layer: "far", shapes: farCopy(hindThigh, 28, -2) },
-    { joint: "fh2", layer: "far", shapes: farCopy(hindLower, 28, -2) },
+    { joint: "ff1", layer: "far", shapes: farCopy(foreUpper, FAR_FORE, -2) },
+    { joint: "ff2", layer: "far", shapes: farCopy(foreLower, FAR_FORE, -2) },
+    { joint: "fh1", layer: "far", shapes: farCopy(hindThigh, FAR_HIND, -2) },
+    { joint: "fh2", layer: "far", shapes: farCopy(hindLower, FAR_HIND, -2) },
 
     { joint: "tail1", layer: "back", shapes: [poly("base", "30,52 32,62 20,82 12,76")] },
     { joint: "tail2", layer: "back", shapes: [
@@ -112,25 +114,28 @@ export const RHINO: Rig = {
       facet("accentDark", "150,44 154,44 164,78 160,80"),
     ] },
 
-    { joint: "jaw", layer: "main", shapes: [edged("shade", "190,96 224,98 228,104 212,106 194,102", { detail: false })] },
+    { joint: "jaw", layer: "main", shapes: [edged("shade", "190,96 224,98 228,101 212,102 194,100", { detail: false })] },
 
     { joint: "head", layer: "main", shapes: [
       // The long, low head, with a squared lip.
-      edged("base", "156,50 176,40 196,46 216,64 234,84 240,96 232,106 206,104 184,96 164,86 154,68", { detail: false }),
+      edged("base", "156,50 176,40 196,46 216,64 234,84 240,94 234,100 206,100 184,94 164,86 154,68", { detail: false }),
       facet("light", "178,44 196,48 214,64 198,62 182,54"),
-      facet("shade", "166,86 184,96 206,102 206,96 184,90"),
-      facet("shade", "216,90 238,94 238,98 230,102 212,100"),
-      facet("ink", "202,96 228,98 228,100 202,98"),
-      facet("ink", "230,92 234,92 234,97 230,97"),
+      facet("shade", "166,86 184,94 206,98 206,94 184,88"),
+      facet("shade", "216,88 238,92 238,96 232,99 212,97"),
+      facet("ink", "202,94 228,95 228,97 202,96"),
+      facet("ink", "230,90 234,90 234,95 230,95"),
       facet("ink", "184,66 198,68 197,76 185,74", { eyes: "open" }),
       facet("eye", "187,68 196,70 195,75 188,73", { eyes: "open" }),
       facet("ink", "191,70 194,70 194,74 191,73", { eyes: "open" }),
       facet("ink", "186,64 190,64 198,78 194,78", { eyes: "dazed" }),
       facet("ink", "196,64 200,66 190,78 186,76", { eyes: "dazed" }),
-      // Two horns, one over the other: the front one long and forward, the weapon; the second a stub.
-      edged("cream", "190,58 196,42 206,46 206,66 196,68", { detail: false, limb: "horn" }),
-      edged("cream", "208,96 214,80 232,72 258,76 250,86 238,94 226,100 212,100", { detail: false, limb: "horn" }),
-      facet("accent", "212,92 218,82 232,76 244,78 234,88 222,96"),
+      // Two horns on the nose, one behind the other: the front one the weapon, a curved spike that rises from the top of the nose and points
+      // up and forward, with the squared lip clear below it; the second a short one just behind it, between the eyes.
+      edged("cream", "196,54 202,44 211,35 216,46 217,60 212,66 202,64", { detail: false, limb: "horn" }),
+      facet("accent", "202,52 208,42 211,50 208,60"),
+      edged("cream", "208,62 224,56 244,46 264,38 260,52 252,68 240,82 232,88 218,74", { detail: false, limb: "horn" }),
+      facet("accent", "222,62 244,52 260,42 256,56 246,70 236,78 228,72"),
+      facet("accentDark", "254,48 264,40 260,54 252,72 248,68"),
     ] },
 
     { joint: "ear", layer: "main", shapes: [
@@ -155,14 +160,12 @@ export const RHINO: Rig = {
     muzzle: { joints: ["neck"], bend: 1 },
   },
   anchors: {
-    horn: { joint: "head", at: [256, 78] },
+    horn: { joint: "head", at: [262, 40] },
     // The front of the squared lip: what it shoves with in a clinch, low enough to reach what lies on the ground.
-    muzzle: { joint: "head", at: [238, 94] },
-    face: { joint: "head", at: [232, 100] },
+    muzzle: { joint: "head", at: [238, 92] },
+    face: { joint: "head", at: [232, 96] },
     head: { joint: "head", at: [198, 62] },
     neck: { joint: "neck", at: [160, 62] },
-    // What a much smaller holder takes hold of (holds.ts): the front of the lower foreleg, low and out in front, where an elephant's trunk tip hangs.
-    grasp: { joint: "nf2", at: [170 + BACK, 124] },
     shoulder: { joint: "body", at: [108, 48] },
     flank: { joint: "body", at: [90, 70] },
     back: { joint: "body", at: [80, 34] },
@@ -186,11 +189,11 @@ export const RHINO: Rig = {
     back: ["body"], flank: ["body"], leg: ["nf1", "nf2", "ff1", "ff2"],
   },
   /** How it holds and is held: one authored hold per pair of body types (holds.ts). */
-  body: "heavy",
+  body: "lowhead",
   marks: { scratch: ["mark_shoulder", "mark_flank", "mark_haunch"], scuff: ["mark_chest", "mark_belly", "mark_thigh"] },
   feet: {
-    front: [{ joint: "nf2", at: [152 + BACK, 136] }, { joint: "ff2", at: [128 + BACK, 134] }],
-    hind: [{ joint: "nh2", at: [56, 136] }, { joint: "fh2", at: [86, 134] }],
+    front: [{ joint: "nf2", at: [152 + BACK, 136] }, { joint: "ff2", at: [152 + BACK + FAR_FORE, 134] }],
+    hind: [{ joint: "nh2", at: [56, 136] }, { joint: "fh2", at: [58 + FAR_HIND, 134] }],
   },
   float: { draft: 6, swimmer: false },
 };

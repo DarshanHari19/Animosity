@@ -61,6 +61,21 @@ export const CELLS: Record<string, Cell> = {
   "heavy>bear": { holder: {}, held: { rot: 0, j: { neck: 0, head: 0 } }, on: ["leg"], front: "held" },
   "swimmer>bear": { holder: {}, held: { rot: -10, j: { neck: -24, head: -20 }, lifted: ["nf", "ff"] }, on: ["leg"], front: "holder" },
   "upright>bear": { holder: { rot: -35, j: { neck: -8, head: 4 }, lifted: ["nf", "ff"] }, held: { rot: 0, j: { neck: 0, head: 0 } }, on: ["face", "face"], front: "holder" },
+  // A rhinoceros or a hippopotamus: a barrel with its head low and far forward, which an elephant's cells (a high face, a trunk) do not fit. Seeded from
+  // the heavy cells, then authored for the low head: what holds it takes its shoulder, neck or leg, never the face down in front.
+  "lowhead>quad": { holder: {}, held: {}, on: ["neck"], front: "held" },
+  "lowhead>long": { holder: {}, held: { j: { neck: 30, head: 26 } }, on: ["face"], front: "held" },
+  "lowhead>heavy": { holder: {}, held: {}, on: ["face"], front: "holder" },
+  "lowhead>swimmer": { holder: { j: { head: 12 } }, held: { rot: -6 }, on: ["face"], front: "held" },
+  "lowhead>upright": { holder: {}, held: {}, on: ["neck"], front: "held" },
+  "lowhead>bear": { holder: {}, held: { rot: 0, j: { neck: 0, head: 0 } }, on: ["head"], front: "held" },
+  "lowhead>lowhead": { holder: {}, held: {}, on: ["face"], front: "holder" },
+  "quad>lowhead": { holder: { rot: -40, j: { neck: -40, head: -6 }, lifted: ["nf", "ff"] }, held: { rot: 6, j: { neck: -20, head: -15 } }, on: ["face", "face"], front: "holder" },
+  "long>lowhead": { holder: {}, held: { rot: -10, j: { neck: -24, head: -20 }, lifted: ["nf", "ff"] }, on: ["leg"], front: "holder" },
+  "heavy>lowhead": { holder: { rot: -10, j: { neck: 0 } }, held: {}, on: ["face"], front: "held" },
+  "swimmer>lowhead": { holder: {}, held: {}, on: ["face"], front: "holder" },
+  "upright>lowhead": { holder: { rot: 0, j: { neck: -8, head: 4 }, lifted: ["nf", "ff"] }, held: {}, on: ["leg", "leg"], front: "holder" },
+  "bear>lowhead": { holder: { rot: -44, j: { neck: -30, head: -6 }, lifted: ["nf", "ff"] }, held: {}, on: ["face", "face"], front: "holder" },
 };
 
 /**
@@ -68,9 +83,8 @@ export const CELLS: Record<string, Cell> = {
  * size, keyed `holder>held/larger` or `holder>held/smaller`. Never for a single pair of animals.
  */
 export const VARIANTS: Record<string, Cell> = {
-  // A lion on an elephant three times its height: its paw on the face covers a fifth of it in deep water, so it takes what a heavy body holds out
-  // to be taken (`grasp`: an elephant's trunk, the root of a rhinoceros' neck) and a leg. Every heavy rig has one; no species is named.
-  "quad>heavy/larger": { holder: {}, held: {}, on: ["grasp", "leg"], front: "holder" },
+  // A lion on an elephant three times its height: its paw on the face covers a fifth of it in deep water, so it takes the trunk.
+  "quad>heavy/larger": { holder: {}, held: {}, on: ["trunk", "leg"], front: "holder" },
   // Against a swimmer that big it stands lower, so its chest and paws leave the face clear.
   "quad>swimmer/larger": { holder: { rot: 0, j: { neck: -30, head: 0 } }, held: {}, on: ["face", "face"], front: "holder" },
 };
@@ -110,6 +124,8 @@ export const LOCKS: Record<Body, { stance: Lean; depth: number; vs?: Partial<Rec
   // rears right back. The same stance against each body type but a swimmer, which it faces lower, a heavy one, which it faces a little taller, a cat,
   // which it faces a little less tall, and a gorilla, whose face it holds higher. The meeting is held a little lower than the midpoint of the paws (`low`, a little for a lion,
   // a gorilla or an elephant, not at all for the rest), where the two faces stay clear; the lower it is, the less the two travel alike, so no more.
+  // A rhinoceros or a hippopotamus stands as a heavy body does, its head low: seeded from `heavy`.
+  lowhead: { stance: {}, depth: 1 },
   bear: { stance: { rot: -38, j: { neck: -38, head: -6 }, lifted: ["nf", "ff"] }, depth: 4,
     vs: {
       quad: { rot: -34, j: { neck: -38, head: -6 }, lifted: ["nf", "ff"] },

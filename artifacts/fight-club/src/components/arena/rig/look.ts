@@ -9,7 +9,7 @@ import { OUTLINE } from "./rig-art";
 import { RIGS } from "./rigs/registry";
 import { anchorPoint, captionBottom, CAPTION_SHARE, fighterMatrices, fighterPolygons, signedDistance, toStage, type Fighter, type Scene } from "./scene";
 export { captionBottom };
-import type { Side, Vec } from "./types";
+import type { Body, Side, Vec } from "./types";
 
 const other = (s: Side): Side => (s === "red" ? "blue" : "red");
 
@@ -184,6 +184,8 @@ function offLevel(scene: Scene, side: Side, f: Fighter, a: string, b: string): n
  * animal that stands keeps its muzzle `MUZZLE_CLEAR` px off the floor (`floor`). Two heavy ones meet head-on, their faces
  * level to within `HEADS_LEVEL` of the height of one (`stacked`), not with one head over the other.
  */
+/** The body types of the big, heavy animals: the elephant's, and the rhinoceros' and hippopotamus' (low-headed). */
+const massive = (body: Body) => body === "heavy" || body === "lowhead";
 export const LEVEL = 35, MUZZLE_CLEAR = 6, HEADS_LEVEL = 0.12;
 export function placed(scene: Scene, holder: Side, f: Fighter, fh: Fighter): Placed {
   const them = other(holder), dir = scene[holder].dir;
@@ -196,7 +198,7 @@ export function placed(scene: Scene, holder: Side, f: Fighter, fh: Fighter): Pla
   // A long one lies on the floor, and a swimmer has none.
   const heldBody = RIGS[scene[them].species].body;
   if (heldBody !== "long" && heldBody !== "swimmer") result.floor = anchorPoint(scene, them, fh, "face")[1] - (scene.groundY - MUZZLE_CLEAR);
-  if (heldBody === "heavy" && RIGS[scene[holder].species].body === "heavy") {
+  if (massive(heldBody) && massive(RIGS[scene[holder].species].body)) {
     const tall = heightOf(fighterPolygons(scene, holder, f));
     result.stacked = Math.abs(face[1] - anchorPoint(scene, them, fh, "face")[1]) - tall * HEADS_LEVEL;
   }

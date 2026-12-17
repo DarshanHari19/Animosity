@@ -10,7 +10,7 @@ import { blowFor, BLOW_MOVES, placeStrike } from "./strikes";
 import { samplePose } from "./pose";
 import type { Body } from "./types";
 
-const BODIES: Body[] = ["quad", "long", "heavy", "swimmer", "upright", "bear"];
+const BODIES: Body[] = ["quad", "long", "heavy", "swimmer", "upright", "bear", "lowhead"];
 const SIZES = [{ width: 358, height: 340 }, { width: 920, height: 440 }];
 
 describe("authored blows", () => {

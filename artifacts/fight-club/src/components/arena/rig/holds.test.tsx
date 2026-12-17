@@ -4,7 +4,7 @@ import { CELLS, LOCKS, VARIANTS } from "./holds";
 import { RIGS, SPECIES } from "./rigs";
 import type { Body } from "./types";
 
-const BODIES: Body[] = ["quad", "long", "heavy", "swimmer", "upright", "bear"];
+const BODIES: Body[] = ["quad", "long", "heavy", "swimmer", "upright", "bear", "lowhead"];
 const rigsOf = (body: Body) => SPECIES.map((name) => RIGS[name]).filter((rig) => rig.body === body);
 
 describe("the authored holds", () => {

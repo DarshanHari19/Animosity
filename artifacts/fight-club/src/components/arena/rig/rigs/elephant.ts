@@ -175,8 +175,6 @@ export const ELEPHANT: Rig = {
   anchors: {
     tusk: { joint: "head", at: [246, 68] },
     trunk: { joint: "trunk3", at: [234, 128] },
-    // What a much smaller holder takes hold of (holds.ts): the tip of the trunk.
-    grasp: { joint: "trunk3", at: [234, 128] },
     face: { joint: "trunk1", at: [216, 94] },
     head: { joint: "head", at: [190, 34] },
     neck: { joint: "neck", at: [160, 52] },

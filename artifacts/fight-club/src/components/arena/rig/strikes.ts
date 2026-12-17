@@ -10,6 +10,7 @@
  * If a blow looks wrong, change the cell of the body types, never a single pair of animals.
  */
 import { SHAKE_MAX } from "./effects";
+import { SIZE_SPLIT } from "./holds";
 import { outOfFrame } from "./look";
 import { apply, bounds } from "./pose";
 import { RIGS } from "./rigs/registry";
@@ -27,27 +28,36 @@ export type Blow = {
 export const BLOW_MOVES = ["charge", "bite", "finish"] as const;
 export type BlowMove = (typeof BLOW_MOVES)[number];
 
-const BODIES: readonly Body[] = ["quad", "long", "heavy", "swimmer", "upright", "bear"];
+const BODIES: readonly Body[] = ["quad", "long", "heavy", "swimmer", "upright", "bear", "lowhead"];
 
-type Row = { at: string; front?: Blow["front"]; vs?: Partial<Record<Body, Partial<Blow>>> };
+/** A body type, or a body type that is much `smaller` or `larger` than the striker (SIZE_SPLIT, as for holds): the keys of a row's `vs`. */
+export type Victim = Body | `${Body}/${"smaller" | "larger"}`;
+type Row = { at: string; front?: Blow["front"]; vs?: Partial<Record<Victim, Partial<Blow>>> };
 
 /** Every move of every attacking body type: where it strikes by default, and where it strikes a body type that asks otherwise. */
 export const BLOWS: Record<Body, Record<BlowMove, Row>> = {
   quad: { charge: { at: "face" }, bite: { at: "neck" }, finish: { at: "head" } },
   long: { charge: { at: "face", vs: { swimmer: { at: "flank" } } }, bite: { at: "neck" }, finish: { at: "head", vs: { swimmer: { at: "head", front: "struck" } } } },
   // Smaller animals are painted over a big one's trunk, so that its face stays clear of what it strikes.
-  heavy: { charge: { at: "face", front: "struck" }, bite: { at: "neck", front: "struck", vs: { heavy: { at: "face" } } }, finish: { at: "head", front: "struck" } },
+  heavy: { charge: { at: "face", front: "struck" }, bite: { at: "neck", front: "struck", vs: { heavy: { at: "face" }, lowhead: { at: "face" } } }, finish: { at: "head", front: "struck" } },
   swimmer: { charge: { at: "face", vs: { long: { at: "flank" } } }, bite: { at: "neck" }, finish: { at: "head" } },
-  upright: { charge: { at: "face" }, bite: { at: "neck" }, finish: { at: "head", vs: { heavy: { at: "face" } } } },
+  upright: { charge: { at: "face" }, bite: { at: "neck" }, finish: { at: "head", vs: { heavy: { at: "face" }, lowhead: { at: "face" } } } },
   // A bear swipes with a forepaw as a lion does, and bites and finishes as one: seeded from the quad's row.
   bear: { charge: { at: "face" }, bite: { at: "neck" }, finish: { at: "head" } },
+  // A rhinoceros or a hippopotamus strikes low and forward, as a heavy body does: seeded from the heavy row.
+  lowhead: { charge: { at: "face", front: "struck" }, bite: { at: "neck", front: "struck", vs: { heavy: { at: "face" }, lowhead: { at: "face" } } }, finish: { at: "head", front: "struck" } },
 };
 
-/** The blow of an `attacker` body type on a `victim` one. */
-export function blowFor(attacker: Body, victim: Body, move: BlowMove): Blow {
+/**
+ * The blow of an `attacker` body type on a `victim` one, the victim's painted height being `ratio` times the attacker's. A victim that is
+ * much smaller or larger may be struck somewhere else than a body type of its own size is (`vs` keys `victim/smaller`, `victim/larger`,
+ * which override the plain `victim` entry): where a striker can't reach the point the body type asks for, or must stoop to. Never for a single pair of animals.
+ */
+export function blowFor(attacker: Body, victim: Body, move: BlowMove, ratio = 1): Blow {
   if (!BODIES.includes(attacker) || !BODIES.includes(victim)) throw new Error(`no blow for ${attacker} on ${victim}`);
   const row = BLOWS[attacker][move];
-  return { at: row.at, front: row.front ?? "striker", ...row.vs?.[victim] };
+  const size = ratio >= SIZE_SPLIT ? "larger" : ratio <= 1 / SIZE_SPLIT ? "smaller" : null;
+  return { at: row.at, front: row.front ?? "striker", ...row.vs?.[victim], ...(size ? row.vs?.[`${victim}/${size}`] : undefined) };
 }
 
 /** How far short of the surface the striking anchor stops, in px: touching, with the outlines just meeting, and no more. */
