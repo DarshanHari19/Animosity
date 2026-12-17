@@ -93,17 +93,24 @@ export function createPlayhead(beats: number, { onDone, driver = browserDriver }
     }
   };
 
+  /** Counts the time up to now at the current speed, without telling anyone. A no-op when nothing is running. */
+  let settle = () => {};
+
   function start() {
     generation++;
     // Cleanup retires the callback before stopping: a late tick must not overwrite a seek or a pause.
     let live = true;
     let last = 0;
-    const frames = driver((timestamp) => {
+    const advance = (timestamp: number) => {
       if (!live || !Number.isFinite(timestamp)) return;
       // A timestamp older than the last one (a frame stamped before the baseline) adds nothing.
       const gap = Number.isFinite(last) ? Math.max(timestamp - last, 0) : 0;
       ms = Math.min(ms + gap * speed, total);
       last = Math.max(Number.isFinite(last) ? last : timestamp, timestamp);
+    };
+    const frames = driver((timestamp) => {
+      if (!live) return;
+      advance(timestamp);
       if (ms < total) return emit();
       halt();
       const run = generation;
@@ -112,6 +119,7 @@ export function createPlayhead(beats: number, { onDone, driver = browserDriver }
       if (run === generation) onDone?.();
     });
     last = frames.now();
+    settle = () => advance(frames.now());
     stop = () => { live = false; frames.stop(); };
     frames.start();
   }
@@ -120,15 +128,19 @@ export function createPlayhead(beats: number, { onDone, driver = browserDriver }
     generation++;
     stop();
     stop = () => {};
+    settle = () => {};
     playing = false;
   }
 
   /** Jumps to a time and carries on playing if it was. */
   function seek(to: number) {
     if (!Number.isFinite(to)) return;
+    const target = readClock(to, beats).ms;
+    // Stopped where it already is: nothing changes, so nothing is cancelled (a verdict in delivery stays the news) or announced.
+    if (!playing && target === ms) return;
     const was = playing;
     halt();
-    ms = readClock(to, beats).ms;
+    ms = target;
     playing = was && ms < total;
     if (playing) start();
     emit();
@@ -168,13 +180,11 @@ export function createPlayhead(beats: number, { onDone, driver = browserDriver }
       play();
     },
     setSpeed(next) {
-      if (!(next > 0) || !Number.isFinite(next)) return;
+      if (!(next > 0) || !Number.isFinite(next) || next === speed) return;
+      // The speed is not part of a snapshot, so this neither notifies nor ends a delivery. The time so far counts at the
+      // old speed and the pending frame carries on at the new one, so the position stays exact.
+      settle();
       speed = next;
-      if (!playing) return;
-      halt();
-      playing = true;
-      start();
-      emit();
     },
   };
 }
