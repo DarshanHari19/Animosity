@@ -75,7 +75,7 @@ export const CELLS: Record<string, Cell> = {
   "heavy>lowhead": { holder: { rot: -10, j: { neck: 0 } }, held: {}, on: ["face"], front: "held" },
   "swimmer>lowhead": { holder: {}, held: {}, on: ["face"], front: "holder" },
   "upright>lowhead": { holder: { rot: 0, j: { neck: -8, head: 4 }, lifted: ["nf", "ff"] }, held: {}, on: ["face", "face"], front: "holder" },
-  "bear>lowhead": { holder: { rot: -44, j: { neck: -30, head: -6 }, lifted: ["nf", "ff"] }, held: { rot: 14 }, on: ["face", "face"], front: "holder" },
+  "bear>lowhead": { holder: { rot: -44, j: { neck: -30, head: -6 }, lifted: ["nf", "ff"] }, held: { rot: 0, j: { neck: -10 } }, on: ["face", "face"], front: "holder" },
 };
 
 /**
@@ -154,7 +154,7 @@ export const LOCKS: Record<Body, { stance: Lean; depth: number; vs?: Partial<Rec
   // a gorilla or an elephant, not at all for the rest), where the two faces stay clear; the lower it is, the less the two travel alike, so no more.
   // A rhinoceros or a hippopotamus stands as a heavy body does, its head low: seeded from `heavy`.
   // Against an elephant, which holds its head higher, it tips its head up a little so the two heads are level.
-  lowhead: { stance: {}, depth: 1, vs: { heavy: { rot: 20, j: { neck: 10 } }, lowhead: { rot: -8, j: { neck: -20 } } } },
+  lowhead: { stance: {}, depth: 1, vs: { heavy: { rot: 8, j: { neck: 40 } }, lowhead: { rot: -8, j: { neck: -20 } } } },
   bear: { stance: { rot: -38, j: { neck: -38, head: -6 }, lifted: ["nf", "ff"] }, depth: 4,
     vs: {
       quad: { rot: -34, j: { neck: -38, head: -6 }, lifted: ["nf", "ff"] },
