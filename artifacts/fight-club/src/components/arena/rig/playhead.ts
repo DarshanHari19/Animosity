@@ -28,26 +28,47 @@ export type Playhead = {
  */
 export type Driver = (tick: (timestamp: number) => void) => { start(): void; stop(): void; now(): number };
 
-/** The longest a single frame may advance the bout. A hidden tab gets no frames, so it comes back to where it left off. */
-export const MAX_FRAME_MS = 250;
-
 /**
  * The browser's frames: one `requestAnimationFrame` pending at a time, cancelled on stop. A frame is stamped with
  * `performance.now()` when it runs rather than with the argument `requestAnimationFrame` passes, so the baseline and
  * every tick come from one clock (jsdom's frame timestamps start from a different origin).
+ *
+ * Time in the foreground is counted in full: a long frame (a slow task, a resize) advances the bout by as long as it took.
+ * Time spent in the background is not. While the tab is hidden the clock stands still, so the bout comes back where it
+ * left off instead of jumping ahead; the listener for that lives only while the driver runs.
  */
 export const browserDriver: Driver = (tick) => {
   let handle = 0;
   let running = false;
+  let skipped = 0;
+  let hiddenAt: number | null = null;
+  const clock = () => performance.now() - skipped;
+  const hidden = () => document.visibilityState === "hidden";
+  const visibility = () => {
+    if (hidden()) hiddenAt ??= performance.now();
+    else if (hiddenAt !== null) {
+      skipped += performance.now() - hiddenAt;
+      hiddenAt = null;
+    }
+  };
   const frame = () => {
     if (!running) return;
     handle = requestAnimationFrame(frame);
-    tick(performance.now());
+    if (!hidden()) tick(clock());
   };
   return {
-    start() { running = true; handle = requestAnimationFrame(frame); },
-    stop() { running = false; cancelAnimationFrame(handle); },
-    now: () => performance.now(),
+    start() {
+      running = true;
+      visibility();
+      document.addEventListener("visibilitychange", visibility);
+      handle = requestAnimationFrame(frame);
+    },
+    stop() {
+      running = false;
+      document.removeEventListener("visibilitychange", visibility);
+      cancelAnimationFrame(handle);
+    },
+    now: clock,
   };
 };
 
@@ -58,26 +79,37 @@ export function createPlayhead(beats: number, { onDone, driver = browserDriver }
   let speed = 1;
   let playing = false;
   let stop = () => {};
+  // Counts the commands that change the run (a halt or a start). A delivery that finds the count moved on is stale:
+  // a listener issued a command, whose own delivery is newer, so the old one stops and its verdict is not given.
+  let generation = 0;
 
   const read = (): Snapshot => ({ ...readClock(ms, beats), playing });
   const emit = () => {
     const snapshot = read();
-    for (const listener of listeners) listener(snapshot);
+    const mine = generation;
+    for (const listener of listeners) {
+      if (mine !== generation) return;
+      listener(snapshot);
+    }
   };
 
   function start() {
+    generation++;
     // Cleanup retires the callback before stopping: a late tick must not overwrite a seek or a pause.
     let live = true;
     let last = 0;
     const frames = driver((timestamp) => {
-      if (!live) return;
+      if (!live || !Number.isFinite(timestamp)) return;
       // A timestamp older than the last one (a frame stamped before the baseline) adds nothing.
-      ms = Math.min(ms + Math.min(Math.max(timestamp - last, 0), MAX_FRAME_MS) * speed, total);
-      last = Math.max(last, timestamp);
+      const gap = Number.isFinite(last) ? Math.max(timestamp - last, 0) : 0;
+      ms = Math.min(ms + gap * speed, total);
+      last = Math.max(Number.isFinite(last) ? last : timestamp, timestamp);
       if (ms < total) return emit();
       halt();
+      const run = generation;
       emit();
-      onDone?.();
+      // A command from a listener has started something newer; this run's verdict is no longer the news.
+      if (run === generation) onDone?.();
     });
     last = frames.now();
     stop = () => { live = false; frames.stop(); };
@@ -85,6 +117,7 @@ export function createPlayhead(beats: number, { onDone, driver = browserDriver }
   }
 
   function halt() {
+    generation++;
     stop();
     stop = () => {};
     playing = false;
@@ -92,6 +125,7 @@ export function createPlayhead(beats: number, { onDone, driver = browserDriver }
 
   /** Jumps to a time and carries on playing if it was. */
   function seek(to: number) {
+    if (!Number.isFinite(to)) return;
     const was = playing;
     halt();
     ms = readClock(to, beats).ms;
@@ -140,6 +174,7 @@ export function createPlayhead(beats: number, { onDone, driver = browserDriver }
       halt();
       playing = true;
       start();
+      emit();
     },
   };
 }
