@@ -95,6 +95,10 @@ export const VARIANTS: Record<string, Variant> = {
   // cover its face with its own paws and arms, so the small one is painted in front of them; an elephant, which is a fifth of its height, takes it by the head
   // (a trunk can't lift its face), `within` 0.25 so that a crocodile, at 0.29 of an elephant, keeps its own cell; a rhinoceros or a hippopotamus, a third, stoops
   // and takes it by the head.
+  // A Komodo dragon on an elephant or an orca over four times its height (a crocodile, at three, is not): by the leg, with its head thrown right back, so it faces them.
+  "long>heavy/larger": { holder: {}, held: {}, on: ["leg"], front: "holder", within: 4.5 },
+  "long>swimmer/larger": { holder: { j: { neck: -45, head: -70 } }, held: { rot: -10 }, on: ["leg"], front: "holder", within: 4.5 },
+  "bear>long/smaller": { holder: { rot: -44, j: { neck: -14, head: -6 }, lifted: ["nf", "ff"] }, held: {}, on: ["face", "face"], front: "held", off: 0 },
   "quad>long/smaller": { holder: { rot: -30, j: { neck: -10 }, lifted: ["nf", "ff"] }, held: {}, on: ["face", "face"], front: "held", within: 0.6 },
   "upright>long/smaller": { holder: { j: { neck: -8, head: 4 }, lifted: ["nf", "ff"] }, held: {}, on: ["face", "face"], front: "held", within: 0.6 },
   "heavy>long/smaller": { holder: {}, held: { j: { neck: 30, head: 26 } }, on: ["head"], front: "held", within: 0.25 },
