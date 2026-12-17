@@ -20,10 +20,13 @@ Copy the decisions into that PR.
 - Measure frame times on an Android phone. They have not been measured.
 - The clock is already an elapsed-time `requestAnimationFrame` clock (`playhead.ts`). Keep its contract when the live owner
   takes over: the `Playhead` API (`read`, `subscribe`, `play`, `pause`, `seek`, `step`, `restart`, `setSpeed`), the pause remainder
-  (a resumed bout keeps its remaining time), cancellation (a pause, seek, restart, speed change, replay or unmount cancels the pending
-  frame, and a tick already queued is ignored) and the single delivery of the verdict (`onDone`, once per bout, with `ms === total`).
-  A command issued by a listener during a delivery (a restart from the completion emit, say) ends that delivery: later
-  listeners never get an older snapshot after a newer one, and the old run's `onDone` is not called.
+  (a resumed bout keeps its remaining time), cancellation (a pause, seek, restart, replay or unmount cancels the pending
+  frame, and a tick already queued is ignored; a speed change leaves it pending) and the single delivery of the verdict (`onDone`, once per bout, with `ms === total`).
+  A command issued by a listener during a delivery that changes the run (a restart, a seek that moves, a play, a pause of a
+  running bout) ends that delivery: later listeners never get an older snapshot after a newer one, and the old run's `onDone`
+  is not called. A command that changes nothing a snapshot shows does not: `setSpeed` (speed is not in a snapshot; it never
+  notifies, and the time so far counts at the old speed) and a seek of a stopped bout to the position it already holds.
+  So a completion listener that seeks to the end still gets its verdict.
   Time in the foreground is counted in full (a slow frame advances the bout by as long as it took); time spent in a hidden tab is
   not counted, so the bout resumes where it left off. A seek or timestamp that is not a finite number is ignored.
 - Load the rigs a picker figure needs (`loadRigs([...])`) before rendering the `RigFigure`s of the picker.
