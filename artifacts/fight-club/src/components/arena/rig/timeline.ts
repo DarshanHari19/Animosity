@@ -705,7 +705,7 @@ function* buildSegment(scene: Scene, spec: SegmentSpec, stance: Record<Side, num
  * How far `side` backs off after its blow, in px: how far the front of the one it struck reaches past its striking
  * anchor toward it, as the two are held through the recoil, and a clearance.
  */
-function backOff(scene: Scene, side: Side, move: Attack, tracks: Record<Side, Track>): number {
+function backOff(scene: Scene, side: Side, move: Exclude<Attack, "grapple">, tracks: Record<Side, Track>): number {
   const struck = other(side), hold = SETTLE_MS - 1;
   const tip = anchorPoint(scene, side, fighterAt(scene, side, tracks[side], hold), RIGS[scene[side].species].contacts[move].strike[0]!);
   const box = bounds(fighterPolygons(scene, struck, fighterAt(scene, struck, tracks[struck], hold)).flat());
