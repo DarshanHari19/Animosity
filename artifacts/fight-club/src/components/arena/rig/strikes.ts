@@ -43,14 +43,14 @@ export const BLOWS: Record<Body, Record<BlowMove, Row>> = {
   // A crocodile can't lift its snout to a smaller long animal's raised head: it takes the neck, which it reaches.
   long: { charge: { at: "face", vs: { swimmer: { at: "flank" } } }, bite: { at: "neck", vs: { "long/smaller": { at: "back" } } }, finish: { at: "head", vs: { swimmer: { at: "head", front: "struck" }, "long/smaller": { at: "neck" } } } },
   // Smaller animals are painted over a big one's trunk, so that its face stays clear of what it strikes.
-  heavy: { charge: { at: "face", front: "struck" }, bite: { at: "neck", front: "struck", vs: { heavy: { at: "face" }, lowhead: { at: "face" } } }, finish: { at: "head", front: "struck" } },
-  swimmer: { charge: { at: "face", vs: { long: { at: "flank" } } }, bite: { at: "neck" }, finish: { at: "head" } },
+  heavy: { charge: { at: "face", front: "struck" }, bite: { at: "neck", front: "struck", vs: { heavy: { at: "face" }, lowhead: { at: "face" } } }, finish: { at: "head", front: "struck", vs: { lowhead: { at: "face" } } } },
+  swimmer: { charge: { at: "face", vs: { long: { at: "flank" } } }, bite: { at: "neck", vs: { lowhead: { at: "face" } } }, finish: { at: "head", vs: { lowhead: { at: "face" } } } },
   upright: { charge: { at: "face" }, bite: { at: "neck", vs: { "long/smaller": { at: "back" } } }, finish: { at: "head", vs: { heavy: { at: "face" }, lowhead: { at: "face" } } } },
   // A bear swipes with a forepaw as a lion does, and bites and finishes as one: seeded from the quad's row.
   // A bear stoops to a long animal far below its paw: pitched down past the usual 90 degrees, as it would to the ground.
   bear: { charge: { at: "face", vs: { "long/smaller": { at: "head", down: 120 } } }, bite: { at: "neck" }, finish: { at: "head" } },
   // A rhinoceros or a hippopotamus strikes low and forward, as a heavy body does: seeded from the heavy row.
-  lowhead: { charge: { at: "face", front: "struck" }, bite: { at: "neck", front: "struck", vs: { heavy: { at: "face" }, lowhead: { at: "face" } } }, finish: { at: "head", front: "struck", vs: { "long/smaller": { at: "leg" } } } },
+  lowhead: { charge: { at: "face", front: "struck" }, bite: { at: "neck", front: "struck", vs: { heavy: { at: "face" }, lowhead: { at: "face" } } }, finish: { at: "head", front: "struck", vs: { lowhead: { at: "face" }, "long/smaller": { at: "leg" } } } },
 };
 
 /**
