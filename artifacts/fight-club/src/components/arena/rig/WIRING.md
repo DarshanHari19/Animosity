@@ -18,6 +18,11 @@ Copy the decisions into that PR.
 - Keep `onVerdict` with the live owner: latest callback, skip, manual verdict, replay cancellation and
   unmount cleanup.
 - Measure frame times on an Android phone. They have not been measured.
+- When Motion is replaced by an elapsed-time `requestAnimationFrame` driver (see "Left for the rollout"), keep the `Playhead` API as
+  it is (`read`, `subscribe`, `play`, `pause`, `seek`, `step`, `restart`, `setSpeed`), the pause remainder (a resumed bout keeps its
+  remaining time), cancellation (a replay or an unmount stops the driver) and the single delivery of the verdict (once per bout).
+- Load the rigs a picker figure needs (`loadRigs([...])`) before rendering the `RigFigure`s of the picker.
+- Populate the rig registry before rendering a poster, and size it with `rigFigureExtent`.
 
 ## Left for the rollout (fifth review)
 
@@ -265,8 +270,8 @@ loudly, and a rig that declares too much hides a fault. Declare the least that i
   swings back as it opens shortens the reach by the opening, 16 px or more.
 - A big animal cannot reach a small one's head if it is drawn at the floor: the Komodo dragon carries its head raised
   on a rising neck, which is also how the animal stands, so the gorilla, the lion and the tiger grip it where they
-  can see it. The price is at the other end: a crocodile's finish and a polar bear's charge, pitched as low or as high as
-  they go (-30 and 90 degrees), still stop 7.7 and 8.5 px short of it at 358 wide (17.2 and 15.7 at 920).
+  can see it. A crocodile's finish and a polar bear's charge on it now touch within 6 px, on both sizes (the blows by size in
+  `strikes.ts`, below; `contact.test.tsx`).
 - The hippopotamus' upper jaw is its own joint (`upper`), so the gape lifts the upper jaw as well as dropping the lower one; its `jaw`
   and `face` anchors sit on `upper`. In the grapple the lift is halved (`[0,-6,-12,-13,-10,0]`): at the full lift a lock-up grip on a
   low partner was 13 px off. The rhinoceros and the hippopotamus draw the far legs as two separate legs to the floor, as the elephant
@@ -294,6 +299,8 @@ loudly, and a rig that declares too much hides a fault. Declare the least that i
   rhinoceros or a hippopotamus land on the head, and theirs on an elephant or a gorilla are painted in front of the lowhead one.
   Bites and finishes on a `lowhead` body (an orca's, an elephant's, a rhinoceros') take the face: a long, low head leaves the neck
   and the head 17 to 21 px from where the strike lands (`contact.test.tsx`, which only the dense tier runs).
+  A crocodile on a Komodo dragon is at a painted-height ratio of 0.655, close to the 0.667 (`1 / BLOW_SPLIT`) where the "smaller" rows
+  take over: it is on the smaller side today, and a small change to either body's painted height could move it across. Not retuned.
 - A `long` rig with the head raised and a snout longer than its jaw anchor: the anchor is the point that touches, so it has to be
   the tip (`snout`, at the end of the mouth). The Komodo dragon's bite once struck with `jaw`, 9 units inside the tip, and two dragons
   biting went that far through each other's faces.
