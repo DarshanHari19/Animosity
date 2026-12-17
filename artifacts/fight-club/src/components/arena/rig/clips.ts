@@ -563,7 +563,8 @@ const PRIMATE: Record<ActionName, Clip> = {
     { t: 0 },
     { t: 140, root: { shift: -4, sy: 0.94 }, j: { neck: 12, head: 10 } },
     { t: 300, ease: "linear", root: { shift: -8, sx: 0.08 }, j: { neck: 12, head: 10 } },
-    { t: 460, ease: "linear", root: { shift: -14, sx: -1 }, j: { neck: 16, head: 12 } },
+    // Turning about takes 220 ms: against its back wall in deep water the head end swings into the wall as it turns, and the stage pushes the body forward as fast.
+    { t: 520, ease: "linear", root: { shift: -14, sx: -1 }, j: { neck: 16, head: 12 } },
     { t: 620, root: { shift: -28, sx: -1, lift: 3 }, j: { ...legs([-24, 12], [14, -10], [14], [-14, 10]), neck: 16, head: 12 } },
     { t: 900, root: { shift: -38, sx: -1 }, j: { ...legs([14], [-14, 10], [-24, 12], [14, -10]), neck: 18, head: 14 } },
     { t: 1180, root: { shift: -52, sx: -1, lift: 3 }, j: { ...legs([-24, 12], [14, -10], [14], [-14, 10]), neck: 16, head: 12 } },
