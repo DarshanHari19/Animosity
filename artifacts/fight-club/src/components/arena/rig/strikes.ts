@@ -41,7 +41,7 @@ type Row = { at: string; front?: Blow["front"]; vs?: Partial<Record<Victim, Part
 export const BLOWS: Record<Body, Record<BlowMove, Row>> = {
   quad: { charge: { at: "face" }, bite: { at: "neck" }, finish: { at: "head" } },
   // A crocodile can't lift its snout to a smaller long animal's raised head: it takes the neck, which it reaches.
-  long: { charge: { at: "face", vs: { swimmer: { at: "flank" } } }, bite: { at: "neck", vs: { "long/smaller": { at: "back" } } }, finish: { at: "head", vs: { swimmer: { at: "head", front: "struck" }, "long/smaller": { at: "back" }, "bear/larger": { front: "struck" } } } },
+  long: { charge: { at: "face", vs: { swimmer: { at: "flank" } } }, bite: { at: "neck", vs: { "long/smaller": { at: "back" } } }, finish: { at: "head", vs: { swimmer: { at: "head", front: "struck" }, "long/smaller": { at: "back" } } } },
   // Smaller animals are painted over a big one's trunk, so that its face stays clear of what it strikes.
   heavy: { charge: { at: "face", front: "struck" }, bite: { at: "neck", front: "struck", vs: { heavy: { at: "face" }, lowhead: { at: "face" } } }, finish: { at: "head", front: "struck", vs: { lowhead: { at: "face" } } } },
   swimmer: { charge: { at: "face", vs: { long: { at: "flank" } } }, bite: { at: "neck", vs: { lowhead: { at: "face" } } }, finish: { at: "head", vs: { lowhead: { at: "face" } } } },

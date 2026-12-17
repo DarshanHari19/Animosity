@@ -149,6 +149,7 @@ export const KOMODO: Rig = {
   },
   anchors: {
     jaw: { joint: "head", at: [253, 76] },
+    snout: { joint: "head", at: [262, 76] },
     face: { joint: "head", at: [244, 74] },
     head: { joint: "head", at: [213, 66] },
     neck: { joint: "neck", at: [176, 92] },
@@ -166,7 +167,7 @@ export const KOMODO: Rig = {
   },
   contacts: {
     charge: { strike: ["jaw"], limb: ["head", "jaw"], onto: ["face", "neck", "shoulder", "head", "leg", "flank"], aim: { neck: 1 } },
-    bite: { strike: ["jaw"], limb: ["head", "jaw"], onto: ["face", "neck", "shoulder", "head", "leg", "flank"], aim: { neck: 1 } },
+    bite: { strike: ["snout"], limb: ["head", "jaw"], onto: ["face", "neck", "shoulder", "head", "leg", "flank"], aim: { neck: 1 } },
     grapple: { strike: ["jaw"], limb: ["head", "jaw", "neck"], onto: ["face", "neck", "shoulder", "head", "leg", "flank"], aim: { neck: 1 } },
     finish: { strike: ["jaw"], limb: ["head", "jaw"], onto: ["face", "neck", "shoulder", "head", "leg", "flank"], aim: { neck: 1 } },
   },
