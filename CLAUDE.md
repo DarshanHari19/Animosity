@@ -5,7 +5,7 @@ Animosity is a fact-based animal matchup simulator. A deterministic engine decid
 ## Rules
 
 1. Do not change engine scoring, traits.json values, source tiers, verdict text, or narration validation rules unless the task explicitly says so and METHODOLOGY.md is updated in the same change with a changelog row.
-2. Run the backend tests, frontend tests, and type checks after every change. If anything fails, stop and report. Never edit, skip, or delete a test to make it pass.
+2. While working, run the tests related to your change. Before you report done, run the backend tests, frontend tests, and type checks once, in full (see "Running tests"). If anything fails, stop and report. Never edit, skip, or delete a test to make it pass.
 3. Never commit secrets. Keys live in `.env` locally (gitignored) and in the host's secret settings in production. Keep `.env.example` current with every variable, values blank.
 4. Stop and ask before creating accounts, spending money, changing DNS, running paid evals, merging to main, or deleting anything on Replit.
 5. Stay inside the repo. Stop and ask before installing system software (Homebrew, global npm packages, runtimes), changing files outside the repo (except the vault note in Project memory), or deleting anything outside the repo, including caches. Project dependencies through `pnpm install` are fine.
@@ -23,11 +23,20 @@ Animosity is a fact-based animal matchup simulator. A deterministic engine decid
 
 - The main session is the Architect: it plans, assigns, checks results, reports, and updates the vault note when a task finishes. It doesn't edit repo files.
 - Match the process to the risk:
-  - Small (copy, docs, a one-file style tweak): Fast Worker, no worktree. Run the tests; no review.
+  - Small (copy, docs, a one-file style tweak): Fast Worker, no worktree. Run the related tests; no review.
   - Normal (frontend features and fixes, API outside the engine, tooling): Builder in a worktree, then Reviewer. After a small follow-up fix, the Architect checks the diff and reruns the tests; send it back to Reviewer only if the follow-up is substantial.
   - High stakes (engine, `traits.json`, source tiers, verdict text, narration checks, secrets, deploy config): Builder, Reviewer, and a Second Reviewer who doesn't see the first review.
 - UI changes: run `pnpm screenshots` and look at the phone and desktop shots before reporting done.
 - One task per session. Start a new session for each phase or task; this file, the vault note, and `docs/MIGRATION_PLAN.md` are the handoff. Don't paste old transcripts.
+
+## Running tests
+
+The owner's laptop has no fan, so full test runs overheat it.
+
+- While working, run only the test files related to your change (for example `pnpm --filter @workspace/fight-club exec vitest run src/path/file.test.tsx`). Run the full suite once, at the end.
+- Never run two full suites at the same time. This counts across all agents and worktrees on the machine. Before starting any vitest run, check for one already running with `pgrep -fl vitest` and wait for it to finish. Never kill a run you didn't start.
+- Keep `maxWorkers: 2` in `artifacts/fight-club/vitest.config.ts`. Don't raise it in the config or on the command line.
+- Don't skip, delete or weaken tests, and don't reduce coverage or iteration counts, without asking the owner.
 
 ## Layout
 
