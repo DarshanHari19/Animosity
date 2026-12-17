@@ -139,16 +139,17 @@ Production build (Vite 8, framer-motion 15), gzip JS, with a page importing `Laz
 - Every other attack lists exactly one `strike` anchor.
 - `limp` parts either bend (`bend`) or, if they swing under the floor from both sides like a trunk,
   foreshorten (`squash`).
-- `body` names the rig's body type (`long`, `quad`, `heavy`, `swimmer`, `upright`, `bear`: six; the twelve animals use them: the
-  rhinoceros and the hippopotamus are `heavy`, the Komodo dragon `long`, none needed a seventh). Holds are authored once for
-  each ordered pair of body types in `holds.ts` (`CELLS`): both stances, which anchor of the held each gripping
-  limb takes, and who is painted in front. A size variant (`holder>held/smaller`, `/larger`) is added only where
-  one pose can't serve both sizes. If a hold looks wrong, change its cell, never a single pair of animals. A new
-  rig with an existing body type needs no new hold; a new body type needs a row and a column of cells.
+- `body` names the rig's body type (`long`, `quad`, `heavy`, `swimmer`, `upright`, `bear`, `lowhead`: seven; the twelve animals use
+  them: the rhinoceros and the hippopotamus are `lowhead` (family `heavy`: they keep the heavy clips), the Komodo dragon is `long`).
+  Holds are authored once for each ordered pair of body types in `holds.ts` (`CELLS`): both stances, which anchor of the held
+  each gripping limb takes, and who is painted in front. A size variant (`holder>held/smaller`, `/larger`) is added only where
+  one pose can't serve both sizes: it takes over when the held's painted height over the holder's is at most `1 / SIZE_SPLIT`
+  or at least `SIZE_SPLIT` (2), or at the variant's own `within` where it names one. If a hold looks wrong, change its cell, never a
+  single pair of animals. A new rig with an existing body type needs no new hold; a new body type needs a row and a column of cells.
+  `lowhead` was seeded from `heavy` (cells, `LOCKS`, `BLOWS`) and then tuned against its own faults; there is no hidden fallback.
 - A cell may only name anchors that **every rig of the held's body type has** (`holds.test.tsx` checks every cell and every
-  size variant). `quad>heavy/larger` once named `trunk`, which only the elephant has, and a lion grappling a rhinoceros
-  crashed. A `heavy` rig therefore declares `grasp`: the part of itself it holds out to be taken by a much smaller
-  holder (the elephant's trunk tip, the rhinoceros' and the hippopotamus' lower foreleg).
+  size variant). `quad>heavy/larger` names `trunk` and `leg`: a lion grappling an elephant is the one it was authored for, and the
+  elephant's variant is the original again, since a rhinoceros and a hippopotamus are no longer `heavy`.
 - `hold-look.test.tsx` reads a hold as painted, for every ordered pair, floor and size, at three moments (900,
   1500 and 2100 ms): each eye fully visible and at least 80% of each face uncovered, each gripping limb at least 60%
   visible and within 6 px of what it holds, both animals inside the stage and clear of the caption.
@@ -266,6 +267,10 @@ loudly, and a rig that declares too much hides a fault. Declare the least that i
   on a rising neck, which is also how the animal stands, so the gorilla, the lion and the tiger grip it where they
   can see it. The price is at the other end: a crocodile's finish and a polar bear's charge, pitched as low or as high as
   they go (-30 and 90 degrees), still stop 7.7 and 8.5 px short of it at 358 wide (17.2 and 15.7 at 920).
+- The hippopotamus' upper jaw is its own joint (`upper`), so the gape lifts the upper jaw as well as dropping the lower one; its `jaw`
+  and `face` anchors sit on `upper`. In the grapple the lift is halved (`[0,-6,-12,-13,-10,0]`): at the full lift a lock-up grip on a
+  low partner was 13 px off. The rhinoceros and the hippopotamus draw the far legs as two separate legs to the floor, as the elephant
+  does (`FAR_FORE`, `FAR_HIND`); the rhinoceros' second, smaller horn is a limb of its own behind the first (`horn`).
 - A tongue or any other `detail` shape that sticks out past the outline is painted but not counted in the figure's
   bounds (`rig-figure.test.tsx` then fails the frame): keep it within 2 px of the head's tip.
 - A small animal against a big one cannot reach the middle of the two strike anchors in height (the Komodo's jaw is 147
@@ -280,6 +285,26 @@ loudly, and a rig that declares too much hides a fault. Declare the least that i
 - A rig that must keep its forelegs out from under its head (so that what grips a leg is not under its muzzle) draws
   them shifted back along the body; the rhinoceros' and the hippopotamus' forelegs stand 24 units behind where the
   art would put them.
+
+- **Blows by size** (`strikes.ts`). A row of `BLOWS` may carry `vs` keys `victim`, `victim/smaller`, `victim/larger`: the second and third
+  take over when the victim's painted height over the attacker's is at most `1 / BLOW_SPLIT` or at least `BLOW_SPLIT` (1.5), where a
+  striker can't reach the point the body type asks for, or must stoop to. `down` lets one blow pitch past the usual 90 degrees
+  (a bear stooping to a Komodo dragon at its feet: `down: 120`), `front` says who is painted in front. Never a key for one pair of animals.
+  A bear's bite and finish on a much smaller long animal paint the small one in front of its paw; a gorilla's charge and finish on a
+  rhinoceros or a hippopotamus land on the head, and theirs on an elephant or a gorilla are painted in front of the lowhead one.
+  Bites and finishes on a `lowhead` body (an orca's, an elephant's, a rhinoceros') take the face: a long, low head leaves the neck
+  and the head 17 to 21 px from where the strike lands (`contact.test.tsx`, which only the dense tier runs).
+- A `long` rig with the head raised and a snout longer than its jaw anchor: the anchor is the point that touches, so it has to be
+  the tip (`snout`, at the end of the mouth). The Komodo dragon's bite once struck with `jaw`, 9 units inside the tip, and two dragons
+  biting went that far through each other's faces.
+- **Lock-ups by size.** `LOCKS.<body>` takes the same `/smaller` and `/larger` keys on the partner (`LOCK_SPLIT` 0.6, `LOCK_LARGE`
+  1.5): a lock-up against a partner a fifth or a third of its height is not the one against an equal.
+- **The second `lockUp` correction** (timeline.ts: `if (Math.abs(left) > 1)`, from commit 4f36238, before this work) moves the lock-ups of seven
+  pairs of the nine animals by up to 5.5 px against `5634386`: Elephant with Grizzly, Lion and Polar bear, Gorilla with Polar bear, Grizzly and Polar
+  bear with Lion, Polar bear with Tiger (`grapple-none` and the `c` sequence; 96 of 15552 compared frames). Nothing else of the nine moved.
+  With the pass off the digest is identical; it could not be limited by a threshold, because the Komodo dragon's pairs need passes of the same size.
+- **Test tooling lesson.** The static hold tests (`hold-look`, `lockup`, `bear-look`) don't see a hind foot sunk below the floor: only the
+  acceptance audit does. Tune a cell against both. And one candidate per fresh process: a grid of candidates in one vitest process leaks state.
 
 **Fast moments**
 
