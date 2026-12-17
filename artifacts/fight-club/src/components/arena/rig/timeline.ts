@@ -656,6 +656,8 @@ function* buildSegment(scene: Scene, spec: SegmentSpec, stance: Record<Side, num
   // held through the recoil, and otherwise the two stay pressed together with a face painted over for a second or more.
   if (action === "charge" || action === "bite" || action === "finish") {
     for (const side of symmetric ? (["red", "blue"] as const) : [actor]) tracks[side].back = backOff(scene, side, action, tracks);
+    // A clash with no named actor favours neither side: the clearance the two need between them is shared equally.
+    if (symmetric) tracks.red.back = tracks.blue.back = (tracks.red.back! + tracks.blue.back!) / 2;
   }
   const segment: Segment = { ...spec, start: 0, hitStop, tracks, seed, dust: [], impact: null, front };
 
@@ -679,16 +681,22 @@ function* buildSegment(scene: Scene, spec: SegmentSpec, stance: Record<Side, num
     dust(when(actor), actor, "all");
     dust(when(target, 620), target, "all");
   } else if (action === "charge" || action === "finish") {
-    dust(when(actor, actorTrack.clip!.keys[1]!.t), actor, "hind");
-    dust(CONTACT_MS + hitStop, actor, "all");
+    // With no named actor both take off and land alike.
+    for (const side of symmetric ? (["red", "blue"] as const) : [actor]) {
+      dust(when(side, tracks[side].clip!.keys[1]!.t), side, "hind");
+      dust(CONTACT_MS + hitStop, side, "all");
+    }
   } else if (action === "bite" || action === "grapple") {
     for (const side of symmetric ? (["red", "blue"] as const) : [actor]) dust(CONTACT_MS, side, "front");
   } else if (action === "dodge") {
-    dust(when(actor, actorTrack.clip!.keys[1]!.t), actor, "hind");
-    dust(when(actor), actor, "all");
+    for (const side of symmetric ? (["red", "blue"] as const) : [actor]) {
+      dust(when(side, tracks[side].clip!.keys[1]!.t), side, "hind");
+      dust(when(side), side, "all");
+    }
     if (!symmetric) dust(CONTACT_MS, target, "front");
   }
-  if (action === "finish" || action === "knockdown") dust(when(target) + hitStop, target, "all");
+  // A clash of two finishes has landed both already.
+  if ((action === "finish" && !symmetric) || action === "knockdown") dust(when(target) + hitStop, target, "all");
 
   // A lock-up is no blow: nothing bursts where the two meet.
   if (isAttack(action) && !(symmetric && action === "grapple")) {

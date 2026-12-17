@@ -42,7 +42,7 @@ describe("neutral beats close on one shared progress curve", () => {
           if (worst > 0.1) faults.push(`${where} ${spec.action}: shares ${(worst * 100).toFixed(0)} points apart at ${at} ms`);
         });
       }
-      expect([faults.length, ...faults.slice(0, 10)]).toEqual([0]);
+      expect([faults.length, ...faults.slice(0, 300)]).toEqual([0]);
     }, 60_000);
   }
 });
@@ -61,6 +61,46 @@ describe("every pair is given room to close in before the blow, on a phone", () 
         if (closed < 9) faults.push(`${where} ${side} ${before} approach(es) then ${move}: closes ${closed.toFixed(1)} px`);
         if (lunge < 20) faults.push(`${where} ${side} ${before} approach(es) then ${move}: lunges ${lunge.toFixed(1)} px`);
       }
+    }
+    expect([faults.length, ...faults.slice(0, 300)]).toEqual([0]);
+  }, 60_000);
+});
+
+describe("a neutral blow is recoiled from by both sides alike", () => {
+  for (const size of [PHONE, DESKTOP]) {
+    it(`${size.width} wide: the room the two need to come clear of each other is shared equally, whichever blow it is`, () => {
+      const faults: string[] = [];
+      for (const { where, scene } of scenes(size)) {
+        const specs = [neutral("charge"), neutral("bite"), neutral("finish")];
+        const tl = buildTimeline(scene, specs, 4);
+        tl.segments.forEach((segment, beat) => {
+          const { red, blue } = segment.tracks;
+          if (Math.abs((red.back ?? 0) - (blue.back ?? 0)) > 0.01) faults.push(`${where} ${specs[beat]!.action}: red backs off ${red.back?.toFixed(1)} px, blue ${blue.back?.toFixed(1)} px`);
+        });
+      }
+      expect([faults.length, ...faults.slice(0, 10)]).toEqual([0]);
+    }, 60_000);
+  }
+
+  it("a gorilla and a Komodo dragon that charge together come back from the clash the same distance, through the whole recoil (phone, sand)", () => {
+    // The gorilla's blow on a smaller long animal asks for 16 px more clearance; that fell to the gorilla alone: it was 18.95 px back at 1500 ms, the dragon 2.95.
+    const scene = layoutScene(PHONE, { species: "Gorilla", mass: mass("Gorilla") }, { species: "Komodo dragon", mass: mass("Komodo dragon") }, "sand");
+    const tl = buildTimeline(scene, [neutral("charge")], 4);
+    const back = (side: Side, t: number) => frameOnce(tl, PHASE_MS).fighters[side].dx - frameOnce(tl, t).fighters[side].dx;
+    for (let t = 1000; t <= 2250; t += 125) expect(Math.abs(back("red", t) - back("blue", t))).toBeLessThan(1);
+  });
+});
+
+describe("a neutral charge, dodge or finish kicks up dust under both sides alike", () => {
+  it("each side takes off and lands in the same number of puffs, every pair and floor, on a phone", () => {
+    const faults: string[] = [];
+    for (const { where, scene } of scenes(PHONE)) {
+      const specs = [neutral("charge"), neutral("dodge"), neutral("finish")];
+      const tl = buildTimeline(scene, specs, 4);
+      tl.segments.forEach((segment, beat) => {
+        const count = (side: Side) => segment.dust.filter((d) => d.side === side).length;
+        if (count("red") !== count("blue")) faults.push(`${where} ${specs[beat]!.action}: ${count("red")} puffs under red, ${count("blue")} under blue`);
+      });
     }
     expect([faults.length, ...faults.slice(0, 10)]).toEqual([0]);
   }, 60_000);
