@@ -157,8 +157,10 @@ pnpm --filter @workspace/api-server test
 pnpm --filter @workspace/fight-club test
 ```
 
-GitHub Actions runs these checks on every push and pull request using Node 24
-and pnpm 10.26.1. CI creates an isolated PostgreSQL service and applies the
+GitHub Actions runs these checks on every pull request, on every push to
+`main`, and on demand, using Node 24 and pnpm 10.26.1. The heavy rig tests run
+in their own jobs, and the final `test` job (the required check) passes only if
+all of them did. CI creates an isolated PostgreSQL service and applies the
 schema so the persistence test runs too. Its fixed test-only database
 credentials are not secrets and never connect to the app's database. No
 model credentials are required, and all model requests are mocked.

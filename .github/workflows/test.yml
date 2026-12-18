@@ -1,19 +1,24 @@
 name: Tests
 
 on:
-  push:
   pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  test:
+  # The database, the backend, the default frontend run and the type checks. The check that a merge to main requires is the last job,
+  # `test`, which waits for this one and for the heavy jobs below.
+  unit:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     services:
       postgres:
-        image: postgres:16
+        # The official image from Amazon's public mirror, not Docker Hub: the runners failed to pull from Docker Hub (token fetch errors).
+        image: public.ecr.aws/docker/library/postgres:16
         env:
           POSTGRES_USER: animosity_ci
           # Disposable CI-only credentials, not a real deployment secret.
@@ -58,3 +63,74 @@ jobs:
         run: pnpm --filter @workspace/fight-club test
       - name: Type checks
         run: pnpm typecheck
+
+  # The heavy rig tests, in full, on every pull request and every push to main (open a draft pull request for work in progress). They
+  # need no database and no secret. Each job runs a whole tier on shard k of n of the animal pairs (RIG_SHARD=k/n), so that each job
+  # is short and a new animal means a longer matrix, not a longer job. The shard counts live in
+  # artifacts/fight-club/src/test/projects.ts, and src/test/test-tiers.test.tsx fails if this file disagrees with them or the pairs
+  # outgrow them.
+  rig-sweep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
+    env:
+      NODE_ENV: test
+      RIG_SHARD: ${{ matrix.shard }}/6
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Rig acceptance sweeps (every pair, floor and size, a look every 33 ms)
+        run: pnpm --filter @workspace/fight-club test:rig-sweep
+
+  rig-dense:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+    env:
+      NODE_ENV: test
+      RIG_SHARD: ${{ matrix.shard }}/12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Rig dense checks (the sweeps every 11 ms, and the exhaustive geometry checks)
+        run: pnpm --filter @workspace/fight-club test:rig-dense
+
+  # The one check the ruleset for main requires. It runs whatever became of the jobs it needs, and fails unless every one of them
+  # succeeded: a skipped or cancelled job (the default for a job that needs a failed one) is not a pass.
+  test:
+    needs: [unit, rig-sweep, rig-dense]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      RESULTS: ${{ join(needs.*.result, ' ') }}
+    steps:
+      - name: Every job must have succeeded
+        run: |
+          echo "Results: $RESULTS"
+          [ -n "$RESULTS" ] || exit 1
+          for result in $RESULTS; do
+            [ "$result" = success ] || exit 1
+          done
