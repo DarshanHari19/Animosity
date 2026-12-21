@@ -40,7 +40,8 @@ describe("the lazy bout boundary", () => {
     for (const heavy of [...ART, "./clips.ts", "./scene.ts", "./timeline.ts", "./grip.ts", "./rig-stage.tsx", "./playhead.ts", "./ink.ts"]) {
       expect(eager).not.toContain(heavy);
     }
-    // The clock is Motion's, which a page that only picks animals should not download.
+    // Motion is gone (the clock is a requestAnimationFrame loop in playhead.ts, which is on the list above); the guard stays so
+    // that it can't come back through the picker's chunks.
     for (const file of eager) expect(sources[file], file).not.toContain('from "framer-motion"');
   });
 
