@@ -143,6 +143,55 @@ describe("a mirror match", () => {
   }, 30_000);
 });
 
+describe("a mirror match's impacts", () => {
+  const hippo = { ...red, name: "Hippopotamus", mass_kg: 1500 };
+  const twins = { ...response, beats: [beat("approach", "Hippopotamus"), beat("charge", "Hippopotamus"), beat("bite", "Hippopotamus")] };
+  const twinsProps = { sel: { ...sel, a: "Hippopotamus", b: "Hippopotamus" }, red: hippo, blue: hippo, response: twins };
+  const accent = () => screen.getByTestId("rig-stage").querySelector('[data-fx="accent"]')!.getAttribute("points") ?? "";
+  const xsOf = (points: string) => points.trim().split(/\s+/).filter(Boolean).map((pair) => Number(pair.split(",")[0]));
+  /** How far each corner of the slash lies from the middle of it, sorted: the same set mirrored, if the slash leans neither way. */
+  const lean = (points: string) => {
+    const xs = xsOf(points), mean = xs.reduce((a, b) => a + b, 0) / xs.length;
+    return xs.map((x) => x - mean).sort((a, b) => a - b);
+  };
+  const jolts = () => Number(/translate\((-?[\d.]+) /.exec(screen.getByTestId("rig-scene").getAttribute("transform") ?? "")?.[1] ?? NaN);
+
+  it("draws the accent at contact leaning neither way, and shakes the stage straight up and down", async () => {
+    mount(twinsProps);
+    await running();
+    advance(3000);
+    const sideways: number[] = [], vertical: number[] = [];
+    let seen = "";
+    for (let t = 0; t < 1100; t += 8) {
+      advance(8);
+      if (accent()) seen ||= accent();
+      sideways.push(jolts());
+      vertical.push(Number(/translate\(-?[\d.]+ (-?[\d.]+)/.exec(screen.getByTestId("rig-scene").getAttribute("transform") ?? "")?.[1] ?? NaN));
+    }
+    expect(seen, "an accent was drawn at the strike").not.toBe("");
+    const offsets = lean(seen);
+    offsets.forEach((offset, i) => expect(offset).toBeCloseTo(-offsets[offsets.length - 1 - i]!, 1));
+    expect(sideways.every((x) => x === 0), "no sideways jolt").toBe(true);
+    expect(vertical.some((y) => y !== 0), "the strike still shakes the stage").toBe(true);
+  }, 30_000);
+
+  it("keeps the lean toward the striker, and the sideways jolt, for two different animals", async () => {
+    mount({ response: { ...response, beats: [beat("approach", "Lion"), beat("charge", "Lion"), beat("bite", "Lion")] } });
+    await running();
+    advance(3000);
+    const sideways: number[] = [];
+    let seen = "";
+    for (let t = 0; t < 1100; t += 8) {
+      advance(8);
+      if (accent()) seen ||= accent();
+      sideways.push(jolts());
+    }
+    const offsets = lean(seen);
+    expect(offsets.some((offset, i) => Math.abs(offset + offsets[offsets.length - 1 - i]!) > 0.3)).toBe(true);
+    expect(sideways.some((x) => x !== 0)).toBe(true);
+  }, 30_000);
+});
+
 describe("totals", () => {
   it("is a 3 s beat and a 1.5 s hold", () => {
     expect(totalMs(5)).toBe(16500);

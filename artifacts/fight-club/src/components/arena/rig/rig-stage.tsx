@@ -87,10 +87,13 @@ function paint(nodes: Nodes, scene: Scene, frame: Frame) {
   }
   // The single accent: a cream slash along the striking edge.
   const a = fx.accent;
-  write(nodes.accent, "points", a ? points([
-    [a.x - a.dir * a.r * 0.5, a.y - a.r * 1.35], [a.x + a.dir * a.r * 0.18, a.y - a.r * 0.1],
-    [a.x + a.dir * a.r * 0.45, a.y + a.r * 1.2], [a.x - a.dir * a.r * 0.14, a.y + a.r * 0.08],
-  ]) : "");
+  write(nodes.accent, "points", a ? points(a.dir === 0
+    // Upright and even, for a strike that came from neither corner.
+    ? [[a.x, a.y - a.r * 1.35], [a.x + a.r * 0.3, a.y + a.r * 0.05], [a.x, a.y + a.r * 1.2], [a.x - a.r * 0.3, a.y + a.r * 0.05]]
+    : [
+      [a.x - a.dir * a.r * 0.5, a.y - a.r * 1.35], [a.x + a.dir * a.r * 0.18, a.y - a.r * 0.1],
+      [a.x + a.dir * a.r * 0.45, a.y + a.r * 1.2], [a.x - a.dir * a.r * 0.14, a.y + a.r * 0.08],
+    ]) : "");
 
   nodes.dash.forEach((el, i) => {
     const d = fx.dashes[i];
