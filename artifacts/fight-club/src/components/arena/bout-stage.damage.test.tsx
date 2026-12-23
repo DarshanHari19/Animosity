@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Beat } from "@workspace/api-client-react";
 import { BoutStage } from "./bout-stage";
+import { renderedPolygons, signedSeparation } from "./rig/dom";
 import { animals, responseFixture } from "@/test/fixtures";
 import type { Selection } from "@/lib/arena";
 
@@ -48,10 +49,30 @@ describe("hit marks and reactions", () => {
     expect(marks("red")).toHaveLength(0);
   }, 30_000);
 
-  it("shows the contact of a hit as a burst where it lands", async () => {
+  /** The burst as drawn: its corners, their middle, and the area they enclose. */
+  const burst = () => {
+    const points = (screen.getByTestId("rig-stage").querySelector('[data-fx="burst"]')!.getAttribute("points") ?? "").trim().split(/\s+/).filter(Boolean)
+      .map((pair) => pair.split(",").map(Number) as [number, number]);
+    const middle: [number, number] = [points.reduce((sum, p) => sum + p[0], 0) / points.length, points.reduce((sum, p) => sum + p[1], 0) / points.length];
+    const area = Math.abs(points.reduce((sum, p, i) => { const q = points[(i + 1) % points.length]!; return sum + p[0] * q[1] - q[0] * p[1]; }, 0)) / 2;
+    return { points, middle, area };
+  };
+  const fromBody = (side: "red" | "blue", at: [number, number]) => signedSeparation(at, renderedPolygons(screen.getByTestId("rig-stage"), side));
+
+  it("shows the contact of a hit as a burst with real shape, on the animal it landed on", async () => {
     await show();
-    next();
-    expect(screen.getByTestId("rig-stage").querySelector('[data-fx="burst"]')!.getAttribute("points")).not.toBe("");
+    next(); // Lion bites Bear
+    const bite = burst();
+    expect(bite.points.length).toBeGreaterThanOrEqual(8);
+    expect(bite.area).toBeGreaterThan(50);
+    // At the strike point: on or against the body of the animal that was bitten.
+    expect(fromBody("blue", bite.middle)).toBeLessThanOrEqual(8);
+    next(); // Bear charges Lion
+    const charge = burst();
+    expect(charge.area).toBeGreaterThan(50);
+    expect(fromBody("red", charge.middle)).toBeLessThanOrEqual(8);
+    // And it moved: the two blows did not land in the same place.
+    expect(Math.hypot(charge.middle[0] - bite.middle[0], charge.middle[1] - bite.middle[1])).toBeGreaterThan(20);
   }, 30_000);
 
   it("keeps the marks under reduced motion, held with the rest of the still", async () => {
@@ -73,7 +94,14 @@ describe("hit marks and reactions", () => {
       reducedMotion={false} onVerdict={() => {}} onChange={() => {}} />);
     fireEvent.click(screen.getByTestId("button-play-pause"));
     await screen.findByTestId("rig-stage", undefined, { timeout: 20_000 });
-    next(); next(); next();
+    next(); next();
+    expect(marks("red")).toHaveLength(0);
+    expect(marks("blue")).toHaveLength(0);
+    // A blow still lands, with the same burst, against one of the two: nobody is marked, but the impact is drawn.
+    const hit = burst();
+    expect(hit.area).toBeGreaterThan(50);
+    expect(Math.min(fromBody("red", hit.middle), fromBody("blue", hit.middle))).toBeLessThanOrEqual(8);
+    next();
     expect(marks("red")).toHaveLength(0);
     expect(marks("blue")).toHaveLength(0);
   }, 30_000);

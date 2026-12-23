@@ -41,8 +41,8 @@ export const GROUND_LINE = 0.83;
  */
 export const SOLE_INK = OUTLINE / 2;
 /** The surface of the open ocean, and the most the shallows may cover, as shares of the stage height. */
-const OCEAN_LINE = 0.56;
-const SHALLOW_MAX = 0.2;
+export const OCEAN_LINE = 0.56;
+export const SHALLOW_MAX = 0.2;
 
 export const floats = (species: Species, terrain: Terrain): boolean =>
   terrain === "ocean" || (terrain === "shallows" && RIGS[species].float.swimmer);

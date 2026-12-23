@@ -68,8 +68,8 @@ function Pennant({ x, top, w, h, main, dark, light, mirror }: {
 }
 
 /** Floor tones from the edge inward: lit sand, or the same rings seen as open water. */
-const SAND = ["#6E4A2C", "#8A5F37", "#A57844", "#BC8F55", "#CCA267"] as const;
-const DEEP = ["#0A2033", "#0D2A42", "#103350", "#133D5E", "#17476C"] as const;
+export const SAND = ["#6E4A2C", "#8A5F37", "#A57844", "#BC8F55", "#CCA267"] as const;
+export const DEEP = ["#0A2033", "#0D2A42", "#103350", "#133D5E", "#17476C"] as const;
 
 export const ArenaBackdrop = memo(function ArenaBackdrop({ width, height, groundY, flooded = false }: {
   width: number; height: number; groundY: number; flooded?: boolean;

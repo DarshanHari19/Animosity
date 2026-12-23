@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Animal, FightInputEnvironment, FightInputMode, FightResponse } from "@workspace/api-client-react";
@@ -6,7 +6,9 @@ import Home from "./home";
 import { slug } from "@/components/arena/fighter-card";
 import { animals, deferred, jsonResponse, responseFixture } from "../test/fixtures";
 import { claimBout } from "@/components/arena/rig/lazy-stage";
-import { renderedPolygons } from "@/components/arena/rig/dom";
+import { renderedPolygons, heightOf } from "@/components/arena/rig/dom";
+import { DEEP, SAND } from "@/components/arena/rig/arena-backdrop";
+import { OCEAN_LINE, SHALLOW_MAX } from "@/components/arena/rig/scene";
 import { rigExtent } from "@/components/arena/rig/pose";
 import { RIGS } from "@/components/arena/rig/rigs/registry";
 import type { Species } from "@/components/arena/rig/types";
@@ -119,6 +121,23 @@ const scaleOf = (side: "red" | "blue") => Math.abs(placed(side)[0]);
 const paintedSize = (side: "red" | "blue", species: Species) => { const [w, h] = rigExtent(RIGS[species]); return scaleOf(side) * Math.sqrt(w * h); };
 /** Whether a figure's eyes have gone to the dazed ones: the knocked-out loser's, and nobody else's. */
 const dazed = (side: "red" | "blue") => stage().querySelectorAll(`[data-side="${side}"] [data-eyes="dazed"]:not([display])`).length > 0;
+/** Each matrix entry is written to the SVG to three decimals, so a painted size can be off by 0.0005 in its scale. */
+const MATRIX_STEP = 0.0005;
+/** The most a ratio of the two painted sizes can differ from its true value through that rounding alone. */
+const sizeTolerance = (ratio: number) => ratio * (MATRIX_STEP / scaleOf("red") + MATRIX_STEP / scaleOf("blue"));
+const viewBox = () => stage().querySelector("svg")!.getAttribute("viewBox")!.split(" ").map(Number) as [number, number, number, number];
+const extent = (side: "red" | "blue") => {
+  const points = renderedPolygons(stage(), side).flat();
+  const xs = points.map((p) => p[0]), ys = points.map((p) => p[1]);
+  return { minX: Math.min(...xs), maxX: Math.max(...xs), minY: Math.min(...ys), maxY: Math.max(...ys) };
+};
+/** Whether a fighter, as painted, is wholly inside the picture. */
+const fits = (side: "red" | "blue") => {
+  const [, , width, height] = viewBox(), box = extent(side);
+  return box.minX >= 0 && box.maxX <= width && box.minY >= 0 && box.maxY <= height;
+};
+/** Both fighters, as drawn, on their own: no backdrop, effects or banner in it. */
+const fighters = () => ["red", "blue"].map((side) => stage().querySelector(`[data-side="${side}"]`)!.outerHTML).join("");
 const stars = () => [...stage().querySelectorAll('[data-fx="star"]')].filter((el) => el.getAttribute("points")).length;
 
 function heavyAnimals(): Animal[] {
@@ -661,19 +680,39 @@ describe("Bout playback", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it.each(["Lion", "Grizzly bear"])("advances only %s at a favored Arena finish while the loser is knocked out", async (animal) => {
+  it.each(["Lion", "Grizzly bear"])("advances only %s at a favored Arena finish: it drives in, and the loser is knocked down", async (animal) => {
     fightReply = async () => jsonResponse(responseFixture({ kind: "favored", animal }));
     await toBout();
     const [win, lose] = animal === "Lion" ? ["red", "blue"] as const : ["blue", "red"] as const;
+    // The red corner drives to the right, the blue to the left.
+    const toward = win === "red" ? 1 : -1;
     for (let i = 0; i < 4; i++) fireEvent.click(screen.getByRole("button", { name: "Next moment" }));
     expect(stage()).toHaveAttribute("data-action", "finish");
     expect(screen.getByTestId("rig-banner")).toHaveTextContent(`${animal.toUpperCase()} FINISHES IT`);
     expect([dazed("red"), dazed("blue")]).toEqual([false, false]);
-    // Played on to the settle, the loser sees stars with dazed eyes and the winner is untouched.
+    const before = {
+      win: placed(win)[4], lose: placed(lose)[4], winner: heightOf(renderedPolygons(stage(), win)),
+      top: extent(lose).minY, loser: extent(lose),
+    };
+    const ground = extent(lose).maxY;
+    // At the blow, the one named drives in, and the other is not the one that moved.
+    await advance(750);
+    expect((placed(win)[4] - before.win) * toward).toBeGreaterThan(20);
+    expect((placed(win)[4] - before.win) * toward).toBeGreaterThan(Math.abs(placed(lose)[4] - before.lose));
+    // Played on to the settle, the loser is knocked out: pushed back, its posture changed and still on the floor, with stars and
+    // dazed eyes; the winner is on its feet and the same height.
     await advance(2400);
     expect(dazed(lose)).toBe(true);
     expect(dazed(win)).toBe(false);
     expect(stars()).toBeGreaterThan(0);
+    const after = extent(lose);
+    const pushed = ((after.minX + after.maxX) - (before.loser.minX + before.loser.maxX)) / 2 * toward;
+    expect(pushed, "the loser is driven back").toBeGreaterThan(5);
+    expect(Math.abs(after.minY - before.top), "the loser's posture changes").toBeGreaterThanOrEqual(8);
+    expect(Math.abs(after.maxY - ground), "the loser is still on the floor").toBeLessThanOrEqual(3);
+    const standing = heightOf(renderedPolygons(stage(), win));
+    expect(standing).toBeGreaterThan(before.winner * 0.9);
+    expect(standing).toBeLessThan(before.winner * 1.2);
   });
 
   it("keeps both figures on their feet for an even finish", async () => {
@@ -728,7 +767,12 @@ describe("Bout playback", () => {
     await advance();
     // As painted, the elephant stands the cube root of the mass ratio taller than the dragon, whatever the stage's size.
     const visible = paintedSize("red", "African bush elephant") / paintedSize("blue", "Komodo dragon");
-    expect(visible).toBeCloseTo(Math.cbrt(6000 / 66), 1);
+    const truth = Math.cbrt(6000 / 66);
+    // Against the exact ratio, as close as writing each scale to three decimals allows, and no closer or looser than that.
+    expect(Math.abs(visible - truth)).toBeLessThanOrEqual(sizeTolerance(truth));
+    expect(sizeTolerance(truth)).toBeLessThan(0.01 * truth);
+    expect(fits("red")).toBe(true);
+    expect(fits("blue")).toBe(true);
   });
 
   it.each([
@@ -743,10 +787,28 @@ describe("Bout playback", () => {
     fireEvent.click(screen.getByRole("button", { name: "Ring the bell" }));
     await advance();
     expect(arena()).toHaveAttribute("data-floor", floor);
-    expect(!!screen.queryByTestId("rig-water")).toBe(wet);
+    // What is drawn: sand under the fighters, or the same rings as open water.
+    const tones = [...screen.getByTestId("arena-backdrop").querySelectorAll("rect")].map((r) => r.getAttribute("fill"));
+    expect(tones.includes(SAND[0])).toBe(floor !== "ocean");
+    expect(tones.includes(DEEP[0])).toBe(floor === "ocean");
+    const water = screen.queryByTestId("rig-water");
+    expect(!!water).toBe(wet);
+    if (!water) return;
+    const [, , , height] = viewBox();
+    const surface = Number(water.getAttribute("data-surface"));
+    const ground = Number(stage().querySelector("[data-shadow]")!.getAttribute("cy"));
+    if (floor === "ocean") {
+      // Open water is a flooded arena: the surface stands high, well above the knee-deep shallows' limit.
+      expect(surface).toBeCloseTo(height * OCEAN_LINE, 1);
+      expect(ground - surface).toBeGreaterThan(height * SHALLOW_MAX);
+    } else {
+      // The shallows cover the legs: the surface is a little above the ground, never as high as the ocean's.
+      expect(ground - surface).toBeGreaterThanOrEqual(8);
+      expect(ground - surface).toBeLessThanOrEqual(height * SHALLOW_MAX);
+    }
   });
 
-  it("clears the playback timer when unmounted", async () => {
+  it("clears the playback timer when unmounted, with the clock really running", async () => {
     const view = mountHome();
     await advance();
     selectAnimals();
@@ -754,10 +816,30 @@ describe("Bout playback", () => {
     await advance();
     fireEvent.click(screen.getByRole("button", { name: "Ring the bell" }));
     await advance();
+    // Running: the clock says so, and it moves the bout on.
+    expect(arena()).toHaveAttribute("data-clock", "running");
+    expect(beatText()).toBe("Fictional beat 1.");
+    await advance(3000 + FRAME);
+    expect(beatText()).toBe("Fictional beat 2.");
     // Pending: the next animation frame, and the stage still solving the beats to come.
     expect(vi.getTimerCount()).toBeGreaterThan(0);
     view.unmount();
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("leaves nothing pending when it unmounts while the VS screen's preload is still on its way", async () => {
+    animalReply = async () => jsonResponse([{ ...animals[0]!, name: "Orca" }, { ...animals[1]!, name: "Great white shark" }]);
+    mountHome();
+    await advance();
+    selectAnimals("Orca", "Great white shark");
+    fireEvent.click(screen.getByTestId("button-terrain-deep_water"));
+    fireEvent.click(startButton());
+    // The animals and the stage have been asked for and not yet arrived.
+    expect(claimBout).toHaveBeenCalledWith(["Orca", "Great white shark"], "ocean");
+    cleanup();
+    await advance(5000);
+    expect(vi.getTimerCount()).toBe(0);
+    for (const release of claimed.releases) expect(release).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -765,20 +847,21 @@ describe("Phases, hold, and water", () => {
   it("plays four distinct phases per beat and freezes them when paused", async () => {
     await toBout();
     await advance(3000 + FRAME);
-    const seen: string[] = [];
+    const seen: { phase: string | undefined; poses: string }[] = [];
     for (let i = 0; i < 4; i++) {
-      seen.push(`${arena().dataset.phase}|${drawn()}`);
+      seen.push({ phase: arena().dataset.phase, poses: fighters() });
       await advance(750);
     }
-    expect(seen.map((s) => s.split("|")[0])).toEqual(["approach", "contact", "recoil", "settle"]);
-    expect(new Set(seen.map((s) => s.slice(s.indexOf("|")))).size).toBe(4);
+    expect(seen.map((s) => s.phase)).toEqual(["approach", "contact", "recoil", "settle"]);
+    // The fighters themselves look different in each phase, and not only the effects around them.
+    expect(new Set(seen.map((s) => s.poses)).size).toBe(4);
     fireEvent.click(screen.getByRole("button", { name: "Pause" }));
     const phase = arena().dataset.phase;
-    const held = drawn();
+    const held = fighters();
     expect(arena()).toHaveClass("paused");
     await advance(9000);
     expect(arena().dataset.phase).toBe(phase);
-    expect(drawn()).toBe(held);
+    expect(fighters()).toBe(held);
     expect(beatText()).toBe("Fictional beat 3.");
     fireEvent.click(screen.getByRole("button", { name: "Replay" }));
     expect(arena().dataset.phase).toBe("approach");
@@ -824,9 +907,9 @@ describe("Phases, hold, and water", () => {
     await advance(3000 + FRAME); // the charge
     const poses: string[] = [];
     for (let i = 0; i < 4; i++) {
-      poses.push(drawn());
+      poses.push(fighters());
       await advance(300);
-      expect(drawn(), `phase ${i}`).toBe(poses.at(-1));
+      expect(fighters(), `phase ${i}`).toBe(poses.at(-1));
       await advance(450);
     }
     expect(new Set(poses).size).toBeGreaterThanOrEqual(3);
@@ -851,9 +934,20 @@ describe("Phases, hold, and water", () => {
     for (const side of ["red", "blue"] as const) {
       expect(scene.indexOf(water)).toBeGreaterThan(scene.indexOf(stage().querySelector(`[data-side="${side}"]`)!));
     }
-    expect(Number(water.querySelector("rect")!.getAttribute("opacity"))).toBeLessThan(1);
+    // See-through, not invisible and not opaque.
+    const opacity = Number(water.querySelector("rect")!.getAttribute("opacity"));
+    expect(opacity).toBeGreaterThan(0);
+    expect(opacity).toBeLessThan(1);
+    const surface = Number(water.getAttribute("data-surface"));
     const ground = Number(stage().querySelector("[data-shadow]")!.getAttribute("cy"));
-    expect(ground - Number(water.getAttribute("data-surface"))).toBeGreaterThanOrEqual(8);
+    expect(ground - surface).toBeGreaterThanOrEqual(8);
+    // Where the feet are painted: well below the surface, so the water is over the legs, and not through the floor.
+    for (const side of ["red", "blue"] as const) {
+      const feet = extent(side).maxY;
+      expect(feet - surface, `${side} feet under the surface`).toBeGreaterThanOrEqual(8);
+      expect(feet, `${side} feet on the ground`).toBeLessThanOrEqual(ground + 5);
+      expect(feet, `${side} feet on the ground`).toBeGreaterThanOrEqual(ground - 5);
+    }
   });
 
   /** The share of a figure's painted height that is under the surface. */
@@ -863,25 +957,50 @@ describe("Phases, hold, and water", () => {
     return Math.max(0, bottom - Number(screen.getByTestId("rig-water").getAttribute("data-surface"))) / (bottom - top);
   };
 
-  it.each([
-    ["shallow_water", 1], ["shallow_water", 20], ["deep_water", 1], ["deep_water", 20],
-  ] as const)("sinks a crocodile into the %s surface by a size-independent share of its height (mass x%s)", async (env, factor) => {
-    animalReply = async () => jsonResponse([{ ...animals[0]!, name: "Saltwater crocodile", mass_kg: 500 }, { ...animals[1]!, mass_kg: 500 * factor }]);
-    await toBoutOn(env, "Saltwater crocodile");
-    expect(sunk("red")).toBeGreaterThan(0.3);
-    expect(sunk("red")).toBeLessThan(0.8);
-    // The cube-root mass rule sizes it against the bear whatever the surface.
-    expect(paintedSize("red", "Saltwater crocodile") / paintedSize("blue", "Grizzly bear")).toBeCloseTo(Math.cbrt(1 / factor), 1);
+  it.each(["shallow_water", "deep_water"] as const)("sinks a crocodile into the %s surface by the same share of its height, whatever its mass against the bear's", async (env) => {
+    const sunkShare: number[] = [];
+    for (const factor of [1, 20]) {
+      window.history.replaceState(null, "", "/");
+      animalReply = async () => jsonResponse([{ ...animals[0]!, name: "Saltwater crocodile", mass_kg: 500 }, { ...animals[1]!, mass_kg: 500 * factor }]);
+      await toBoutOn(env, "Saltwater crocodile");
+      const share = sunk("red");
+      expect(share).toBeGreaterThan(0.3);
+      expect(share).toBeLessThan(0.8);
+      sunkShare.push(share);
+      // The cube-root mass rule sizes it against the bear whatever the surface, to within what writing the scales rounds away.
+      const visible = paintedSize("red", "Saltwater crocodile") / paintedSize("blue", "Grizzly bear");
+      const truth = Math.cbrt(1 / factor);
+      expect(Math.abs(visible - truth), `mass x${factor}`).toBeLessThanOrEqual(sizeTolerance(truth));
+      expect(fits("red")).toBe(true);
+      expect(fits("blue")).toBe(true);
+      cleanup();
+    }
+    // Twenty times the mass makes the bear far bigger. In deep water the crocodile sits in the water no differently (0.632 and 0.633
+    // measured). In the shallows the water is only as deep as a wading bear can stand in with its head out, so it moves a few points
+    // with the bear's size (0.571 and 0.528 measured): the share stays within 0.06 there, which is the water, not the crocodile.
+    expect(Math.abs(sunkShare[0]! - sunkShare[1]!)).toBeLessThan(env === "deep_water" ? 0.01 : 0.06);
   });
 
-  it("draws a land crocodile standing dry on the sand, and a wading one under reduced motion, with the water over it", async () => {
+  it("draws a land crocodile standing dry on the sand under reduced motion, and a wading one with the water over it", async () => {
     vi.stubGlobal("matchMedia", (query: string) => ({
       matches: query.includes("reduce"), media: query, addEventListener: () => {}, removeEventListener: () => {},
     }));
     animalReply = async () => jsonResponse([{ ...animals[0]!, name: "Saltwater crocodile" }, animals[1]!]);
+    // On land: no water at all, and the feet are on the ground.
+    window.history.replaceState(null, "", "/");
+    await toBoutOn("land", "Saltwater crocodile");
+    expect(stage()).toHaveAttribute("data-motion", "reduced");
+    expect(screen.queryByTestId("rig-water")).toBeNull();
+    const ground = Number(stage().querySelector("[data-shadow]")!.getAttribute("cy"));
+    expect(Math.abs(extent("red").maxY - ground)).toBeLessThanOrEqual(5);
+    cleanup();
+    window.history.replaceState(null, "", "/");
+    // In the shallows: the same animal is sunk, with the water drawn over it.
     await toBoutOn("shallow_water", "Saltwater crocodile");
     expect(stage()).toHaveAttribute("data-motion", "reduced");
     expect(sunk("red")).toBeGreaterThan(0.3);
+    const scene = [...screen.getByTestId("rig-scene").children];
+    expect(scene.indexOf(screen.getByTestId("rig-water"))).toBeGreaterThan(scene.indexOf(stage().querySelector('[data-side="red"]')!));
   });
 });
 
@@ -1272,8 +1391,14 @@ describe("Figure scale", () => {
     expect(screen.getByTestId("vs-figure-blue").dataset.scale).toBe(expected);
     fireEvent.click(screen.getByRole("button", { name: "Ring the bell" }));
     await advance();
-    expect(paintedSize("red", "Hippopotamus") / paintedSize("blue", "Lion")).toBeCloseTo(1 / Number(expected), 1);
-    expect(1 / Number(expected)).toBeCloseTo(1.99, 1);
+    // On the stage: the exact ratio (not the VS caption's rounded one), as close as the matrices' three decimals allow.
+    const truth = Math.cbrt(1500 / 190);
+    const visible = paintedSize("red", "Hippopotamus") / paintedSize("blue", "Lion");
+    expect(Math.abs(visible - truth)).toBeLessThanOrEqual(sizeTolerance(truth));
+    expect(sizeTolerance(truth)).toBeLessThan(0.01 * truth);
+    expect(truth).toBeCloseTo(1.99, 1);
+    expect(fits("red")).toBe(true);
+    expect(fits("blue")).toBe(true);
   });
 });
 

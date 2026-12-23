@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { afterEach, describe, expect, it } from "vitest";
 import type { Beat, FightResponse } from "@workspace/api-client-react";
 import { BoutStage } from "./bout-stage";
+import { renderedPolygons, signedSeparation } from "./rig/dom";
 import { animals, responseFixture } from "@/test/fixtures";
 import type { Selection } from "@/lib/arena";
 
@@ -78,13 +79,32 @@ describe("the stage follows the beat", () => {
     expect(banner()).toHaveTextContent("GRIZZLY BEAR CHARGES");
   });
 
-  it("shows the contact of a blow as a burst on a paused step, and the grapple of a hold", async () => {
+  /** Where a fighter stands on the stage, as its figure's matrix says. */
+  const standsAt = (side: "red" | "blue") => Number(stage().querySelector(`[data-side="${side}"]`)!.getAttribute("transform")!.slice(7, -1).split(" ")[4]);
+  /** The least distance between the two silhouettes: positive while there is air between them, negative where they overlap. */
+  const between = () => {
+    const blue = renderedPolygons(stage(), "blue");
+    return Math.min(...renderedPolygons(stage(), "red").flat().map((point) => signedSeparation(point, blue)));
+  };
+
+  it("has no burst before anything has landed", async () => {
     show(make(0.8, factors, [beat("approach", "Lion"), beat("grapple", "Lion")], { kind: "favored", animal: "Lion" }));
     await loaded();
     expect(stage().querySelector('[data-fx="burst"]')!.getAttribute("points")).toBe("");
+  });
+
+  it("closes both fighters in for a grapple: stepping to its contact leaves each nearer the other, and holding on", async () => {
+    show(make(0.8, factors, [beat("approach", "Lion"), beat("grapple", "Lion")], { kind: "favored", animal: "Lion" }));
+    await loaded();
+    const apart = { red: standsAt("red"), blue: standsAt("blue"), gap: between() };
+    expect(apart.gap).toBeGreaterThan(40);
     next();
     expect(stage()).toHaveAttribute("data-action", "grapple");
     expect(banner()).toHaveTextContent("LION GRAPPLES");
+    // The red corner is on the left: it comes in to the right, and the blue one, which is being held, gives ground to the left.
+    expect(standsAt("red") - apart.red).toBeGreaterThan(20);
+    expect(apart.blue - standsAt("blue")).toBeGreaterThan(10);
+    expect(between()).toBeLessThanOrEqual(2);
   });
 
   it("holds still poses under reduced motion: no shake, no dust or speed lines, and the banner and captions as before", async () => {
