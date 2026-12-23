@@ -37,6 +37,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  delete document.documentElement.dataset.devFixture;
   vi.unstubAllEnvs();
   window.history.replaceState(null, "", "/");
 });
@@ -54,15 +55,22 @@ describe("?fixture=bout", () => {
     expect(posts()).toHaveLength(0);
   });
 
+  it("marks the page while it is answering, so a run that needs it can tell it is on", async () => {
+    await openHome("?fixture=bout");
+    expect(document.documentElement.dataset.devFixture).toBe("bout");
+  });
+
   it("is ignored by a production build, which asks the API as it always did", async () => {
     vi.stubEnv("DEV", false);
     await openHome("?fixture=bout");
     expect(posts()).toHaveLength(1);
     expect(String(posts()[0]![0])).toBe("/api/fight");
+    expect(document.documentElement.dataset.devFixture).toBeUndefined();
   });
 
   it("is not there without the parameter", async () => {
     await openHome("");
     expect(posts()).toHaveLength(1);
+    expect(document.documentElement.dataset.devFixture).toBeUndefined();
   });
 });

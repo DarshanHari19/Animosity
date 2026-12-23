@@ -84,6 +84,12 @@ export default function Home() {
   mutateRef.current = createFight.mutateAsync;
   // Read once: the picker rewrites the query string as it goes.
   const fixtureRef = useRef(devFixture !== null && new URLSearchParams(window.location.search).get("fixture") === "bout");
+  // Tells a run that drives the page (the screenshots) that the fixture is answering, apart from anything the bout says. Development only.
+  useEffect(() => {
+    if (!fixtureRef.current) return;
+    document.documentElement.dataset.devFixture = "bout";
+    return () => { delete document.documentElement.dataset.devFixture; };
+  }, []);
   const list = animals.data ?? [];
   const titleSelection = fight?.sel ?? sel;
   usePageMetadata(list.some(animal => animal.name === titleSelection.a) && list.some(animal => animal.name === titleSelection.b)
