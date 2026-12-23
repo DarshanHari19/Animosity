@@ -137,7 +137,8 @@ Neither side may be favoured when neither wins the beat, whatever the pair.
     timer, only while some claim holds it. When the last claim is released the timer is cleared and the job keeps its place; the
     next claim carries on from there. Finished jobs stay finished. `release` is safe to call twice.
   - A claim's release never takes work away from the others. Home releases when the selection changes or the VS screen is left;
-    `BoutStage` holds its claim only until there is a bout for the stage to show (from then on the stage holds its own); and
+    `BoutStage` holds its claim only while the fight is being scored (`!response && !error`): a response without a story, or a request that
+    failed, never shows the stage, and a late load for it measures nothing. From the response with beats on, the stage holds its own; and
     `LazyRigStage` lets go of its claim on a change, an unmount, or when it gives up. A stage that gave up therefore holds nothing, and a
     load that comes in late finds nobody wanting it and measures nothing.
   - A rejected load rejects every claim that shared it, once (one internal `catch` per attempt). The attempt is then marked failed
@@ -160,10 +161,16 @@ Neither side may be favoured when neither wins the beat, whatever the pair.
   - **A frame that can't be drawn after the stage was ready** is the stage's failure, not the clock's. The stage's draw callback
     (`playhead.subscribe(draw)`) catches what it throws, records it once through the same `broken` path (thrown from render to the
     boundary, then the one way to the fallback), and never announces readiness for a first frame it could not draw. The playhead
-    is robust in its own right: a listener that throws is reported (`onListenerError`, `console.error` by default) and the rest are still
-    told, so a verdict on the last frame, and the pause inside Skip, happen however a listener fails.
+    is robust in its own right: a listener that throws is reported (`onListenerError`) and the rest are still told, so a verdict on the
+    last frame, and the pause inside Skip, happen however a listener fails. The report is once for each listener, not once for each
+    frame (a listener that keeps throwing once logged 1,033 errors in one bout); by default it goes to the console in development
+    only (`import.meta.env.DEV`) and nowhere in production; and a reporter that itself throws is swallowed, so it can never interrupt
+    the notification or `onDone`.
   - **What belongs to which bout.** Each bout shown has its own `onReady`, its own time and its own claim (`Show` in `lazy-stage.tsx`);
-    once it is replaced its callbacks say nothing, whoever kept hold of them. The stage that was fetched is kept for the pair and the
+    once it is replaced its callbacks say nothing, whoever kept hold of them. Which show is live is settled in the layout phase: the
+    replaced show is retired in the replacing commit's layout cleanup, before the stage of that commit (or the old one) can speak, so
+    a word from the old stage in that commit is not taken for the new show's. A show that failed before its passive effect ran (a kept
+    stage that cannot draw a replacement's first render) is not claimed for or timed. The stage that was fetched is kept for the pair and the
     floor together: a change of floor shows the stand-in until that floor's load is there, and a load that arrives for a floor that was
     left is ignored.
   - `BoutStage` carries the bout on without it: its `still` is `StageStill` (the two names and the banner, including "The verdict is
