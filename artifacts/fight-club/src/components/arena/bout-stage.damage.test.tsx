@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Beat } from "@workspace/api-client-react";
 import { BoutStage } from "./bout-stage";
-import { renderedPolygons, signedSeparation } from "./rig/dom";
+import { renderedMarks, renderedPolygons, signedSeparation } from "./rig/dom";
 import { animals, responseFixture } from "@/test/fixtures";
 import type { Selection } from "@/lib/arena";
 
@@ -25,6 +25,16 @@ const prev = () => fireEvent.click(screen.getByTestId("button-prev"));
 const marks = (side: string) => [...screen.getByTestId("rig-stage").querySelectorAll(`[data-side="${side}"] [data-mark]:not([display])`)];
 const kinds = (side: string) => marks(side).map((m) => m.getAttribute("data-mark"));
 
+/** Every polygon of every mark showing on a side is on that animal: at least one corner of it lies within the body as drawn. */
+const markedOn = (side: "red" | "blue", kind?: string) => {
+  const body = renderedPolygons(screen.getByTestId("rig-stage"), side);
+  const polygons = renderedMarks(screen.getByTestId("rig-stage"), side, kind);
+  expect(polygons.length, `${kind ?? "marks"} showing on ${side}`).toBeGreaterThan(0);
+  for (const polygon of polygons) {
+    expect(Math.min(...polygon.map((corner) => signedSeparation(corner, body))), `a ${kind ?? "mark"} polygon lies on the ${side} body`).toBeLessThanOrEqual(0);
+  }
+};
+
 afterEach(cleanup);
 
 describe("hit marks and reactions", () => {
@@ -34,12 +44,15 @@ describe("hit marks and reactions", () => {
     next(); // Lion bites Bear
     expect(marks("blue")).toHaveLength(1);
     expect(kinds("blue")).toEqual(["scratch"]);
+    markedOn("blue", "scratch");
     expect(marks("red")).toHaveLength(0);
     next(); // Bear charges Lion: the favored side gets marked too
     expect(marks("red")).toHaveLength(1);
     expect(kinds("red")).toEqual(["scuff"]);
+    markedOn("red", "scuff");
     next(); // grapple on Bear
     expect(marks("blue")).toHaveLength(2);
+    markedOn("blue");
     prev();
     expect(marks("blue")).toHaveLength(1);
     next(); next();
@@ -55,7 +68,8 @@ describe("hit marks and reactions", () => {
       .map((pair) => pair.split(",").map(Number) as [number, number]);
     const middle: [number, number] = [points.reduce((sum, p) => sum + p[0], 0) / points.length, points.reduce((sum, p) => sum + p[1], 0) / points.length];
     const area = Math.abs(points.reduce((sum, p, i) => { const q = points[(i + 1) % points.length]!; return sum + p[0] * q[1] - q[0] * p[1]; }, 0)) / 2;
-    return { points, middle, area };
+    const opacity = (fx: string) => Number(screen.getByTestId("rig-stage").querySelector(`[data-fx="${fx}"]`)!.getAttribute("opacity"));
+    return { points, middle, area, opacity: opacity("burst"), coreOpacity: opacity("burst-core") };
   };
   const fromBody = (side: "red" | "blue", at: [number, number]) => signedSeparation(at, renderedPolygons(screen.getByTestId("rig-stage"), side));
 
@@ -63,12 +77,15 @@ describe("hit marks and reactions", () => {
     await show();
     next(); // Lion bites Bear
     const bite = burst();
+    expect(bite.opacity, "the burst can be seen").toBeGreaterThan(0);
+    expect(bite.coreOpacity, "and so can its core").toBeGreaterThan(0);
     expect(bite.points.length).toBeGreaterThanOrEqual(8);
     expect(bite.area).toBeGreaterThan(50);
     // At the strike point: on or against the body of the animal that was bitten.
     expect(fromBody("blue", bite.middle)).toBeLessThanOrEqual(8);
     next(); // Bear charges Lion
     const charge = burst();
+    expect(charge.opacity).toBeGreaterThan(0);
     expect(charge.area).toBeGreaterThan(50);
     expect(fromBody("red", charge.middle)).toBeLessThanOrEqual(8);
     // And it moved: the two blows did not land in the same place.
@@ -79,6 +96,7 @@ describe("hit marks and reactions", () => {
     await show(true);
     next();
     expect(marks("blue")).toHaveLength(1);
+    markedOn("blue", "scratch");
     expect(screen.getByTestId("rig-stage")).toHaveAttribute("data-motion", "reduced");
   }, 30_000);
 
@@ -87,6 +105,8 @@ describe("hit marks and reactions", () => {
     next(); next(); // bite on blue (scratch), charge on red (scuff)
     expect(kinds("blue")).toEqual(["scratch"]);
     expect(kinds("red")).toEqual(["scuff"]);
+    markedOn("blue", "scratch");
+    markedOn("red", "scuff");
   }, 30_000);
 
   it("shows no marks in a mirror match, where nobody can be said to have been hit", async () => {
@@ -99,6 +119,7 @@ describe("hit marks and reactions", () => {
     expect(marks("blue")).toHaveLength(0);
     // A blow still lands, with the same burst, against one of the two: nobody is marked, but the impact is drawn.
     const hit = burst();
+    expect(hit.opacity, "the impact can be seen").toBeGreaterThan(0);
     expect(hit.area).toBeGreaterThan(50);
     expect(Math.min(fromBody("red", hit.middle), fromBody("blue", hit.middle))).toBeLessThanOrEqual(8);
     next();

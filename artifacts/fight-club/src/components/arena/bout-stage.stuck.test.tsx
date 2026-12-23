@@ -139,7 +139,10 @@ describe("a stage that fails", () => {
     const before = screen.getByTestId("text-progress").textContent;
     act(() => late.onReady?.());
     expect(screen.getByTestId("text-progress").textContent).toBe(before);
-    advance(TOTAL);
+    // The clock has run for 1000 ms since it began without the stage; a late ready that started it again would put the verdict later.
+    advance(TOTAL - 1000 - 1);
+    expect(onVerdict).not.toHaveBeenCalled();
+    advance(1);
     expect(onVerdict).toHaveBeenCalledTimes(1);
   });
 });

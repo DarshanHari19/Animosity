@@ -17,6 +17,17 @@ export function renderedPolygons(stage: Element, side: Side, joint?: string): Ve
   });
 }
 
+/** Every polygon of the marks showing on one fighter (all of them, or one kind), in stage pixels: where the scratches and scuffs really are. */
+export function renderedMarks(stage: Element, side: Side, kind?: string): Vec[][] {
+  const fig = figure(stage, side);
+  const outer = parse(fig.getAttribute("transform"));
+  return [...fig.querySelectorAll(`[data-mark${kind ? `="${kind}"` : ""}]:not([display])`)].flatMap((group) => {
+    const m = multiply(outer, parse(group.getAttribute("transform")));
+    return [...group.querySelectorAll("polygon")].map((polygon) =>
+      polygon.getAttribute("points")!.split(" ").map((pair) => apply(m, pair.split(",").map(Number) as Vec)));
+  });
+}
+
 /** Where a named anchor of the drawn animal is now. */
 export function renderedAnchor(stage: Element, side: Side, species: Species, name: string): Vec {
   const fig = figure(stage, side);
