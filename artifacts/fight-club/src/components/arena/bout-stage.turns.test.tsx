@@ -57,44 +57,46 @@ describe("turn indicator", () => {
   });
 });
 
-describe("action effects", () => {
-  it("marks the actor and the target for each action", () => {
+describe("the stage follows the beat", () => {
+  const stage = () => screen.getByTestId("rig-stage");
+  const banner = () => screen.getByTestId("rig-banner");
+  const loaded = () => screen.findByTestId("rig-stage", undefined, { timeout: 20_000 });
+
+  it("tags the stage with each beat's action and names it on the banner", async () => {
     show(favoredLion);
-    // beat 0: approach by Lion (red)
-    expect(screen.getByTestId("figure-red")).toHaveAttribute("data-role", "actor");
-    expect(screen.getByTestId("figure-red")).toHaveAttribute("data-action", "approach");
-    expect(screen.getByTestId("figure-blue")).toHaveAttribute("data-role", "target");
-    next(); // bite
-    expect(screen.getByTestId("figure-red")).toHaveAttribute("data-action", "bite");
-    expect(screen.getByTestId("fx-red")).toHaveClass("fx-snap");
-    expect(screen.getByTestId("fx-blue")).toHaveClass("fx-shake");
-    expect(screen.getByTestId("fx-impact-blue")).toBeInTheDocument();
-    expect(screen.queryByTestId("fx-impact-red")).not.toBeInTheDocument();
-    next(); // dodge by blue
-    expect(screen.getByTestId("fx-blue")).toHaveClass("fx-hop");
-    expect(screen.getByTestId("fx-ghost-blue")).toBeInTheDocument();
-    expect(screen.queryByTestId("fx-impact-blue")).not.toBeInTheDocument();
-    next(); // charge by blue
-    expect(screen.getByTestId("fx-blue")).toHaveClass("fx-dash");
-    expect(screen.queryByTestId("fx-ghost-blue")).not.toBeInTheDocument();
-  });
-
-  it("closes both figures in on a grapple", () => {
-    show(make(0.8, factors, [beat("approach", "Lion"), beat("grapple", "Lion")], { kind: "favored", animal: "Lion" }));
+    await loaded();
+    expect(stage()).toHaveAttribute("data-action", "approach");
+    expect(banner()).toHaveTextContent("LION CLOSES IN");
     next();
-    expect(screen.getByTestId("fx-red")).toHaveClass("fx-clinch");
-    expect(screen.getByTestId("fx-blue")).toHaveClass("fx-clinch");
+    expect(stage()).toHaveAttribute("data-action", "bite");
+    expect(banner()).toHaveTextContent("LION BITES");
+    next();
+    expect(stage()).toHaveAttribute("data-action", "dodge");
+    expect(banner()).toHaveTextContent("GRIZZLY BEAR DODGES");
+    next();
+    expect(stage()).toHaveAttribute("data-action", "charge");
+    expect(banner()).toHaveTextContent("GRIZZLY BEAR CHARGES");
   });
 
-  it("has no movement classes under reduced motion, only static markers and labels", () => {
+  it("shows the contact of a blow as a burst on a paused step, and the grapple of a hold", async () => {
+    show(make(0.8, factors, [beat("approach", "Lion"), beat("grapple", "Lion")], { kind: "favored", animal: "Lion" }));
+    await loaded();
+    expect(stage().querySelector('[data-fx="burst"]')!.getAttribute("points")).toBe("");
+    next();
+    expect(stage()).toHaveAttribute("data-action", "grapple");
+    expect(banner()).toHaveTextContent("LION GRAPPLES");
+  });
+
+  it("holds still poses under reduced motion: no shake, no dust or speed lines, and the banner and captions as before", async () => {
     show(favoredLion, true);
+    await loaded();
     next(); // bite
-    for (const id of ["fx-red", "fx-blue"]) expect(screen.getByTestId(id).className).not.toMatch(/fx-/);
-    expect(screen.getByTestId("figure-blue")).toHaveAttribute("data-motion", "reduced");
-    expect(screen.getByTestId("fx-impact-blue").getAttribute("class")).not.toContain("fx-impact-anim");
-    expect(screen.getByTestId("text-action-banner")).toHaveTextContent("LION BITES");
-    next(); // dodge: no afterimage without motion
-    expect(screen.queryByTestId("fx-ghost-blue")).not.toBeInTheDocument();
+    expect(stage()).toHaveAttribute("data-motion", "reduced");
+    expect(screen.getByTestId("rig-scene")).toHaveAttribute("transform", "translate(0 0)");
+    for (const kind of ["dust", "dash"]) for (const el of stage().querySelectorAll(`[data-fx="${kind}"]`)) expect(el.getAttribute("points")).toBe("");
+    expect(banner()).toHaveTextContent("LION BITES");
+    next(); // dodge
+    expect(banner()).toHaveTextContent("GRIZZLY BEAR DODGES");
     expect(screen.getByTestId("turn-indicator")).toHaveTextContent("Grizzly bear's turn");
   });
 });

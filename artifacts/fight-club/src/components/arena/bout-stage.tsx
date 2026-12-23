@@ -1,53 +1,100 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { ChevronLeft, ChevronRight, Megaphone, MegaphoneOff, Pause, Play, RotateCcw } from "lucide-react";
-import type { Animal, FightResponse } from "@workspace/api-client-react";
+import type { Animal, Beat, FightResponse } from "@workspace/api-client-react";
 import { ArcadeBand } from "./arcade-band";
-import { ArenaStage, PHASES, type Phase } from "./arena-stage";
 import { FactLine } from "./fact-line";
-import { hitMarksAt } from "@/lib/hit-marks";
 import { EdgeMeter } from "./edge-meter";
 import { CallBanner } from "./call-banner";
 import { ringCall } from "@/lib/announcer";
 import { readAnnouncerMuted, writeAnnouncerMuted } from "@/lib/announcer-storage";
 import { TurnIndicator } from "./turn-indicator";
-import { actionTag, MODE_COPY, NARRATION_REASON, TERRAINS, type Selection } from "@/lib/arena";
+import { buildBout } from "./rig/bout";
+import { LazyRigStage, loadBout } from "./rig/lazy-stage";
+import { createPlayhead, type Playhead, type Snapshot } from "./rig/playhead";
+import type { Species } from "./rig/types";
+import { actionLine, actionTag, MODE_COPY, NARRATION_REASON, TERRAINS, type Selection } from "@/lib/arena";
 
-export const BEAT_MS = 3000;
-export const PHASE_MS = BEAT_MS / 4;
-export const HOLD_MS = 1500;
+// The beat and hold timing is the clock's (rig/clock.ts): four 750 ms phases a beat, then a 1.5 s hold before the verdict.
+export { BEAT_MS, HOLD_MS, PHASE_MS } from "./rig/clock";
+
+/** What the page reads from the clock, one piece at a time, so that a frame renders nothing unless this piece moved. */
+function useClock<T>(head: Playhead | null, pick: (s: Snapshot) => T, idle: T): T {
+  const subscribe = useCallback((notify: () => void) => (head ? head.subscribe(notify) : () => {}), [head]);
+  return useSyncExternalStore(subscribe, () => (head ? pick(head.read()) : idle));
+}
+
+/** The arena's place while there is nothing to draw: the same size as the stage, so nothing moves when it arrives. */
+function StageShell({ busy }: { busy: boolean }) {
+  return <div className="stage stage-shell" data-testid="stage-loading" aria-busy={busy || undefined} />;
+}
+
+/** What shows if the stage can't be fetched: the two names, the last action and the hold, so the bout still plays to its verdict. */
+function StageStill({ red, blue, beat, holding }: { red: string; blue: string; beat: Beat | null; holding: boolean }) {
+  return (
+    <div className="stage stage-shell" data-testid="stage-fallback" role="img" aria-label={`${red} against ${blue}`}>
+      {beat && <div className="banner" data-testid="stage-banner">
+        <span data-testid="text-action-banner">{actionLine(beat)}</span>
+        {holding && <span className="banner-sub" role="status" data-testid="text-verdict-hold">The verdict is in</span>}
+      </div>}
+      <p><span className="red">{red}</span> against <span className="blue">{blue}</span></p>
+    </div>
+  );
+}
 
 export function BoutStage({ sel, red, blue, response, error, onRetry, reducedMotion, onVerdict, onChange }: {
   sel: Selection; red: Animal; blue: Animal; response: FightResponse | null; error: string | null;
   onRetry: () => void; reducedMotion: boolean; onVerdict: () => void; onChange: () => void;
 }) {
   const beats = response?.beats ?? [];
-  const [index, setIndex] = useState(0);
-  const [playing, setPlaying] = useState(true);
   const [showFacts, setShowFacts] = useState(false);
   const [muted, setMuted] = useState(readAnnouncerMuted);
   const onVerdictRef = useRef(onVerdict);
   onVerdictRef.current = onVerdict;
   const last = beats.length - 1;
 
-  const [phase, setPhase] = useState<Phase>("approach");
+  // Fetch the two animals and the stage now, while the fight is still being scored (the VS screen has usually done it already).
+  useEffect(() => { loadBout([red.name as Species, blue.name as Species]).catch(() => {}); }, [red.name, blue.name]);
 
-  // One timer at a time: four phases per beat, then a hold before the verdict.
-  useEffect(() => {
-    if (!playing || beats.length === 0) return;
-    if (phase === "hold") {
-      const t = window.setTimeout(() => onVerdictRef.current(), HOLD_MS);
-      return () => window.clearTimeout(t);
-    }
-    const t = window.setTimeout(() => {
-      const k = PHASES.indexOf(phase);
-      if (k < PHASES.length - 1) setPhase(PHASES[k + 1]!);
-      else if (index < last) { setIndex(index + 1); setPhase("approach"); }
-      else setPhase("hold");
-    }, PHASE_MS);
-    return () => window.clearTimeout(t);
-  }, [playing, index, phase, last, beats.length]);
+  const bout = useMemo(() => (response && beats.length > 0
+    ? buildBout({ beats, outcome: response.result.outcome, mode: sel.mode, environment: sel.environment, red: red.name, blue: blue.name })
+    : null), [response, beats, sel.mode, sel.environment, red.name, blue.name]);
+  // One clock for the bout. Whatever ends it (the last hold, a skip, a replay, leaving) goes through it, so only one verdict is ever given.
+  const playhead = useMemo(() => (bout ? createPlayhead(beats.length, { onDone: () => onVerdictRef.current() }) : null), [bout, beats.length]);
+  useEffect(() => () => playhead?.pause(), [playhead]);
 
-  const goTo = (i: number) => { setIndex(i); setPhase(playing ? "approach" : "contact"); };
+  // The clock starts when the stage has painted its first frame (or can't come), never on mount: a bout that started
+  // before the picture would be a beat ahead of it. A visitor who pauses meanwhile keeps it paused.
+  const [run, setRun] = useState({ head: null as Playhead | null, ready: false, held: false });
+  const mine = run.head === playhead ? run : { head: playhead, ready: false, held: false };
+  const runRef = useRef(mine);
+  runRef.current = mine;
+  const begin = () => {
+    const now = runRef.current;
+    if (!playhead || now.ready) return;
+    setRun({ ...now, ready: true });
+    if (!now.held) playhead.play();
+  };
+
+  const index = useClock(playhead, (s) => s.beat, 0);
+  const phase = useClock(playhead, (s) => s.phase, "approach");
+  const running = useClock(playhead, (s) => s.playing, false);
+  const holding = phase === "hold";
+  // Before the first frame the controls already show Pause: the bout is about to play.
+  const playing = mine.ready ? running : !mine.held;
+
+  const toggle = () => {
+    if (!playhead) return;
+    if (!mine.ready) setRun({ ...mine, held: !mine.held });
+    else if (running) playhead.pause();
+    else playhead.play();
+  };
+  const replay = () => {
+    if (!playhead) return;
+    if (mine.ready) return playhead.restart();
+    setRun({ ...mine, held: false });
+    playhead.seek(0);
+  };
+  const finish = () => { playhead?.pause(); onVerdict(); };
 
   const beat = beats[index] ?? null;
   const unavailable = response?.narration_status === "unavailable";
@@ -57,7 +104,8 @@ export function BoutStage({ sel, red, blue, response, error, onRetry, reducedMot
     ? ringCall({ red: red.name, blue: blue.name, environment: sel.environment, beats,
       factors: response.result.advantage_score !== null ? response.result.factors : [], outcome: response.result.outcome, beatIndex: index })
     : null;
-  const actorClass = beat?.animal === red.name ? "red" : beat?.animal === blue.name ? "blue" : "muted";
+  // In a mirror match the narration names the species only, so neither corner's color is used.
+  const actorClass = red.name === blue.name ? "muted" : beat?.animal === red.name ? "red" : beat?.animal === blue.name ? "blue" : "muted";
 
   return (
     <div className="page" data-testid="stage-bout">
@@ -87,9 +135,15 @@ export function BoutStage({ sel, red, blue, response, error, onRetry, reducedMot
 
         <TurnIndicator beat={beat} red={red.name} blue={blue.name} />
         {calling && <CallBanner call={call} reducedMotion={reducedMotion} />}
-        <ArenaStage red={red} blue={blue} environment={sel.environment} mode={sel.mode} beat={beat} reducedMotion={reducedMotion}
-          phase={phase} paused={!playing} holding={phase === "hold"}
-          marks={hitMarksAt(beats, phase === "approach" ? index - 1 : index, { red: red.name, blue: blue.name })} />
+        <div className={`stage-frame${reducedMotion ? " reduced-motion" : ""}${playing ? "" : " paused"}`} data-testid="arena-stage"
+          data-floor={TERRAINS[sel.environment].floor} data-phase={phase}
+          data-clock={mine.ready ? (running ? "running" : "paused") : "waiting"}>
+          {bout && playhead
+            ? <LazyRigStage red={{ name: red.name as Species, mass_kg: red.mass_kg }} blue={{ name: blue.name as Species, mass_kg: blue.mass_kg }}
+                bout={bout} playhead={playhead} reducedMotion={reducedMotion} onReady={begin} onError={begin}
+                fallback={<StageShell busy />} still={<StageStill red={red.name} blue={blue.name} beat={beat} holding={holding} />} />
+            : <StageShell busy={!error && !response} />}
+        </div>
         {response && beats.length > 0 && !unavailable && (
           <EdgeMeter result={response.result} red={red.name} blue={blue.name} env={sel.environment}
             beatCount={beats.length} beatIndex={index} reducedMotion={reducedMotion} />
@@ -131,26 +185,26 @@ export function BoutStage({ sel, red, blue, response, error, onRetry, reducedMot
           <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 10, minWidth: 0, maxWidth: "100%" }}>
             {beats.length > 0 && <>
               <button type="button" className="icon-btn" aria-label="Previous moment" disabled={index === 0}
-                onClick={() => goTo(Math.max(0, index - 1))} data-testid="button-prev"><ChevronLeft size={22} aria-hidden="true" /></button>
+                onClick={() => playhead?.step(-1)} data-testid="button-prev"><ChevronLeft size={22} aria-hidden="true" /></button>
               <button type="button" className="icon-btn icon-btn-main" aria-label={playing ? "Pause" : "Play"}
-                onClick={() => setPlaying(!playing)} data-testid="button-play-pause">
+                onClick={toggle} data-testid="button-play-pause">
                 {playing ? <Pause size={22} aria-hidden="true" /> : <Play size={22} aria-hidden="true" />}
               </button>
               <button type="button" className="icon-btn" aria-label="Next moment" disabled={index >= last}
-                onClick={() => goTo(Math.min(last, index + 1))} data-testid="button-next"><ChevronRight size={22} aria-hidden="true" /></button>
+                onClick={() => playhead?.step(1)} data-testid="button-next"><ChevronRight size={22} aria-hidden="true" /></button>
               <button type="button" className="icon-btn" aria-label="Announcer calls" aria-pressed={!muted}
                 onClick={() => { writeAnnouncerMuted(!muted); setMuted(!muted); }} data-testid="button-announcer">
                 {muted ? <MegaphoneOff size={20} aria-hidden="true" /> : <Megaphone size={20} aria-hidden="true" />}
               </button>
               <button type="button" className="icon-btn" aria-label="Replay"
-                onClick={() => { setIndex(0); setPhase("approach"); setPlaying(true); }} data-testid="button-replay"><RotateCcw size={20} aria-hidden="true" /></button>
+                onClick={replay} data-testid="button-replay"><RotateCcw size={20} aria-hidden="true" /></button>
             </>}
             {response && ((beats.length > 0 && !playing && index === last) || beats.length === 0) && (
-              <button type="button" className="btn btn-primary pop bout-verdict" style={{ minHeight: 50, fontSize: 17 }} onClick={onVerdict} data-testid="button-see-verdict">See the verdict</button>
+              <button type="button" className="btn btn-primary pop bout-verdict" style={{ minHeight: 50, fontSize: 17 }} onClick={finish} data-testid="button-see-verdict">See the verdict</button>
             )}
           </div>
           {response && beats.length > 0 && (
-            <button type="button" className="btn-link" onClick={onVerdict} data-testid="button-skip">Skip to the verdict</button>
+            <button type="button" className="btn-link" onClick={finish} data-testid="button-skip">Skip to the verdict</button>
           )}
         </div>
       </div>
