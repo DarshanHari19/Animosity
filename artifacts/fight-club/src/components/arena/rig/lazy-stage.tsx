@@ -7,9 +7,27 @@ import type { RigStage } from "./rig-stage";
 import { loadRigs } from "./rigs/registry";
 import type { Species } from "./types";
 
+/** Longest the page is held for by one slice of warming, in ms. */
+const SLICE_MS = 8;
+
+/** Works through the steps in short slices, each behind a timer, so that input and painting get in between. */
+function warmLater(steps: Generator<void, void>) {
+  const slice = () => {
+    try {
+      const until = performance.now() + SLICE_MS;
+      do if (steps.next().done) return; while (performance.now() < until);
+      setTimeout(slice, 0);
+    } catch {
+      // The stage works the answer out for itself when it needs it.
+    }
+  };
+  setTimeout(slice, 0);
+}
+
 /** Everything a bout needs. Call it as the VS screen goes up; whatever mounts later finds it already here. */
 export async function loadBout(names: readonly Species[]) {
-  const [stage, clock] = await Promise.all([import("./rig-stage"), import("./playhead"), loadRigs(names)]);
+  const [stage, clock, scene] = await Promise.all([import("./rig-stage"), import("./playhead"), import("./scene"), loadRigs(names)]);
+  warmLater(scene.warm(names));
   return { RigStage: stage.RigStage, createPlayhead: clock.createPlayhead };
 }
 

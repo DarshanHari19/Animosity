@@ -92,19 +92,32 @@ const SHAKE_UP = SHAKE_MAX.y;
 
 const reaches = new Map<Species, number>();
 
-/** How high above the floor an animal gets in the tallest pose any of its clips strikes, in art units. */
+/** Runs a measurement to its end, for whoever needs the answer now. */
+function finish(measuring: Generator<void, number>): number {
+  let step = measuring.next();
+  while (!step.done) step = measuring.next();
+  return step.value;
+}
+
+/** How high above the floor an animal gets in the tallest pose any of its clips strikes, in art units. One yield per clip. */
+function* reaching(species: Species): Generator<void, number> {
+  const rig = RIGS[species];
+  let found = 0;
+  for (const action of ACTIONS) {
+    const clip = getClip(species, action);
+    for (let t = 0; t <= clip.duration; t += 20) {
+      const pose = samplePose(clip, t);
+      found = Math.max(found, GROUND - bounds(posedPolygons(rig, pose).flat()).minY);
+    }
+    yield;
+  }
+  return found;
+}
+
 function reach(species: Species): number {
   let found = reaches.get(species);
   if (found === undefined) {
-    const rig = RIGS[species];
-    found = 0;
-    for (const action of ACTIONS) {
-      const clip = getClip(species, action);
-      for (let t = 0; t <= clip.duration; t += 20) {
-        const pose = samplePose(clip, t);
-        found = Math.max(found, GROUND - bounds(posedPolygons(rig, pose).flat()).minY);
-      }
-    }
+    found = finish(reaching(species));
     reaches.set(species, found);
   }
   return found;
@@ -112,24 +125,46 @@ function reach(species: Species): number {
 
 const floatReaches = new Map<string, number>();
 
-/** How high above the surface it floats an animal gets in the tallest pose any of its clips strikes, in art units. */
+/** How high above the surface it floats an animal gets in the tallest pose any of its clips strikes, in art units. One yield per clip. */
+function* floatReaching(species: Species, floor: boolean): Generator<void, number> {
+  const rig = RIGS[species];
+  const afloat = { y: rig.float.draft, floor };
+  let found = 0;
+  for (const action of ACTIONS) {
+    const clip = getClip(species, action, "actor", true);
+    for (let t = 0; t <= clip.duration; t += 20) {
+      const pose = samplePose(clip, t);
+      found = Math.max(found, -bounds(posedPolygons(rig, pose, jointMatrices(rig, pose, afloat)).flat()).minY);
+    }
+    yield;
+  }
+  return found;
+}
+
 function floatReach(species: Species, floor: boolean): number {
   const key = `${species}/${floor}`;
   let found = floatReaches.get(key);
   if (found === undefined) {
-    const rig = RIGS[species];
-    const afloat = { y: rig.float.draft, floor };
-    found = 0;
-    for (const action of ACTIONS) {
-      const clip = getClip(species, action, "actor", true);
-      for (let t = 0; t <= clip.duration; t += 20) {
-        const pose = samplePose(clip, t);
-        found = Math.max(found, -bounds(posedPolygons(rig, pose, jointMatrices(rig, pose, afloat)).flat()).minY);
-      }
-    }
+    found = finish(floatReaching(species, floor));
     floatReaches.set(key, found);
   }
   return found;
+}
+
+/**
+ * Finds ahead of time what the first layout of these animals would find out for itself, one clip per step, so that
+ * the caller can spread the work out and keep the page responsive. Same answers as `layoutScene` would reach.
+ * The rigs must already be loaded.
+ */
+export function* warm(names: readonly Species[]): Generator<void, void> {
+  for (const species of new Set(names)) {
+    if (!reaches.has(species)) reaches.set(species, yield* reaching(species));
+    if (!RIGS[species].float.swimmer) continue;
+    for (const floor of [true, false]) {
+      const key = `${species}/${floor}`;
+      if (!floatReaches.has(key)) floatReaches.set(key, yield* floatReaching(species, floor));
+    }
+  }
 }
 
 export function layoutScene(
