@@ -72,7 +72,10 @@ export const browserDriver: Driver = (tick) => {
   };
 };
 
-export function createPlayhead(beats: number, { onDone, driver = browserDriver, onListenerError = (error) => console.error(error) }:
+/** What a failing listener is told to: the console while developing, and nothing in production, where nobody is there to read it. */
+const toConsole = (error: unknown) => { if (import.meta.env.DEV) console.error(error); };
+
+export function createPlayhead(beats: number, { onDone, driver = browserDriver, onListenerError = toConsole }:
   { onDone?: () => void; driver?: Driver; onListenerError?: (error: unknown) => void } = {}): Playhead {
   const total = totalMs(beats);
   const listeners = new Set<(s: Snapshot) => void>();
@@ -84,6 +87,15 @@ export function createPlayhead(beats: number, { onDone, driver = browserDriver, 
   // a listener issued a command, whose own delivery is newer, so the old one stops and its verdict is not given.
   let generation = 0;
 
+  // A listener that fails is reported once, not on every frame it fails on; and a reporter that fails in turn is nobody's business
+  // but its own: nothing it throws may stop the others from being told or the verdict from being given.
+  const complained = new WeakSet<object>();
+  const complain = (listener: (s: Snapshot) => void, error: unknown) => {
+    if (complained.has(listener)) return;
+    complained.add(listener);
+    try { onListenerError(error); } catch { /* the reporter's own failure is not reported again */ }
+  };
+
   const read = (): Snapshot => ({ ...readClock(ms, beats), playing });
   const emit = () => {
     const snapshot = read();
@@ -91,7 +103,7 @@ export function createPlayhead(beats: number, { onDone, driver = browserDriver, 
     for (const listener of listeners) {
       if (mine !== generation) return;
       // One listener's failure is its own: the others are still told, and the clock goes on to whatever it was doing (a verdict, a pause).
-      try { listener(snapshot); } catch (error) { onListenerError(error); }
+      try { listener(snapshot); } catch (error) { complain(listener, error); }
     }
   };
 
