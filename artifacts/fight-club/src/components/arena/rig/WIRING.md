@@ -122,8 +122,9 @@ Neither side may be favoured when neither wins the beat, whatever the pair.
   never `rig-stage.tsx` (a type-only import is fine).
 - **`BoutStage` imports `createPlayhead` from `playhead.ts` directly, as a deliberate exception.** The clock is about
   0.6 kB gzip, and the bout must still reach its verdict when the stage chunk cannot be fetched; it cannot, if the clock
-  is itself behind the same fetch. The build says `playhead.ts is dynamically imported by lazy-stage.tsx but also
-  statically imported by bout-stage.tsx`: that is this, and is accepted.
+  is itself behind the same fetch. The build says `playhead.ts is dynamically imported by preload.ts but also
+  statically imported by bout-stage.tsx` (`preload.ts` is where the clock chunk is asked for, as part of the shared load): that is this,
+  and is accepted.
 - `pages/home.tsx` imports `BoutStage` eagerly, so whatever `BoutStage` imports statically lands in the
   entry chunk: `bout.ts`, the clock, and the `actionLine` text. The stage, the solver, the clips and the animals stay lazy.
 - **One shared load, held by claims (`preload.ts`, `work.ts`).** `claimBout([red, blue], terrain)` returns `{ ready, release }`.
@@ -135,10 +136,13 @@ Neither side may be favoured when neither wins the beat, whatever the pair.
   - The measuring is a job for each thing measured, keyed by name, run a clip at a time in slices of at most 8 ms behind one
     timer, only while some claim holds it. When the last claim is released the timer is cleared and the job keeps its place; the
     next claim carries on from there. Finished jobs stay finished. `release` is safe to call twice.
-  - A claim's release never takes work away from the others. Home releases when the selection changes or the VS screen is left,
-    `BoutStage` and `LazyRigStage` on a change or an unmount.
-  - A rejected load rejects every claim that shared it, once (one internal `catch` per attempt). The attempt is then forgotten,
-    so the next claim made after it is a new attempt: the VS screen again, a new bout, a remount. Nothing retries by itself.
+  - A claim's release never takes work away from the others. Home releases when the selection changes or the VS screen is left;
+    `BoutStage` holds its claim only until there is a bout for the stage to show (from then on the stage holds its own); and
+    `LazyRigStage` lets go of its claim on a change, an unmount, or when it gives up. A stage that gave up therefore holds nothing, and a
+    load that comes in late finds nobody wanting it and measures nothing.
+  - A rejected load rejects every claim that shared it, once (one internal `catch` per attempt). The attempt is then marked failed
+    (its work is let go of) and forgotten, so the next claim made after it is a new attempt: the VS screen again, a new bout, a remount.
+    Nothing retries by itself. The count of claims on an attempt is only ever brought down by their own releases, and never below 0.
   - `loadBout(names, terrain)` is one claim that lets go when it settles, for callers that only want to wait.
 - **Required:** the live bout must not start the clock before `onReady`. It is called once, when the first
   frame is painted; until then the stage shows the two standing. Starting on mount would run the beat ahead
@@ -152,7 +156,16 @@ Neither side may be favoured when neither wins the beat, whatever the pair.
     is patience, and it is half of the 16.5 s a bout takes, so a visitor who is stuck still sees most of the captions and the
     verdict come on their own. It is cancelled on ready, on a replaced bout (the time starts again) and on unmount.
   - The stage sits inside a stage-local error boundary, so a render error never reaches the route's boundary and the page's own
-    controls and verdict stay.
+    controls and verdict stay. The boundary is let go of for the next bout, so a bout after a crashed one gets a stage of its own.
+  - **A frame that can't be drawn after the stage was ready** is the stage's failure, not the clock's. The stage's draw callback
+    (`playhead.subscribe(draw)`) catches what it throws, records it once through the same `broken` path (thrown from render to the
+    boundary, then the one way to the fallback), and never announces readiness for a first frame it could not draw. The playhead
+    is robust in its own right: a listener that throws is reported (`onListenerError`, `console.error` by default) and the rest are still
+    told, so a verdict on the last frame, and the pause inside Skip, happen however a listener fails.
+  - **What belongs to which bout.** Each bout shown has its own `onReady`, its own time and its own claim (`Show` in `lazy-stage.tsx`);
+    once it is replaced its callbacks say nothing, whoever kept hold of them. The stage that was fetched is kept for the pair and the
+    floor together: a change of floor shows the stand-in until that floor's load is there, and a load that arrives for a floor that was
+    left is ignored.
   - `BoutStage` carries the bout on without it: its `still` is `StageStill` (the two names and the banner, including "The verdict is
     in"), and `onError` starts the clock the same way `onReady` does, unless the visitor has paused or already skipped.
 - **The verdict is given once for each clock** (`bout-stage.tsx`). Each clock has one owner that gives the verdict (the hold ending,
@@ -399,3 +412,14 @@ loudly, and a rig that declares too much hides a fault. Declare the least that i
 - A body that turns over (`root.sy` below zero) is drawn at 40% of its height or more while it passes edge-on
   (`EDGE_ON` in `pose.ts`); the clip may still key `sy` through zero. A new rig's turnovers are checked against
   35% of its standing height, in the clip test and in the narrated bouts.
+
+## Follow-ups
+
+Known, measured, and not done in the step that wired the live bout (the Reviewer accepted the first for a draft PR):
+
+- **Shared link straight to a bout is slower than main.** No VS screen to hide the preload behind: first beat shown 528 ms on
+  main against 589 ms here, the stage picture 511 ms against 882 ms (medians of 5, 4× CPU, 390×844), one long task of about 57 ms
+  where main had none. The stage waits behind the stand-in for the sliced measuring so that no long task lands in the first layout;
+  a faster route would be to ship the measurements precomputed for each animal and floor, or to start the stage chunk from the HTML.
+- **Android frame times** are not measured.
+- **StrictMode can drop a shared-link response** (`pages/home.tsx`). It predates this wiring and production does not use StrictMode.
