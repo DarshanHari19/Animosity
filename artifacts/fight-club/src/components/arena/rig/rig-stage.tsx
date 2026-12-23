@@ -191,6 +191,8 @@ export function RigStage({ red, blue, bout, playhead, reducedMotion, onReady }: 
   // The bout whose first frame has been announced: a resize or a rotation solves it again for the new size, and says nothing.
   const announced = useRef<Bout | null>(null);
   const [beat, setBeat] = useState(() => playhead.read().beat);
+  // The hold after the last beat: the banner keeps naming the last action and says the verdict is in.
+  const [holding, setHolding] = useState(() => playhead.read().phase === "hold");
 
   useLayoutEffect(() => {
     const el = box.current!;
@@ -217,11 +219,12 @@ export function RigStage({ red, blue, bout, playhead, reducedMotion, onReady }: 
   useLayoutEffect(() => {
     if (!timeline) return;
     const nodes = collectNodes(svg.current!);
-    const show = ({ beat, marksThrough }: Snapshot, frame: Frame) => {
+    const show = ({ beat, marksThrough, phase }: Snapshot, frame: Frame) => {
       paint(nodes, timeline.scene, frame);
       const marks = marksAt(bout, marksThrough);
       for (const side of SIDES) paintMarks(nodes.marks[side], marks[side]);
       setBeat(beat);
+      setHolding(phase === "hold");
     };
     const draw = (at: Snapshot) => show(at, reducedMotion ? heldFrame(timeline, at.ms) : frameAt(timeline, at.ms));
     const solved = () => preparedBeats(timeline) > Math.min(playhead.read().beat, timeline.segments.length - 1);
@@ -271,7 +274,10 @@ export function RigStage({ red, blue, bout, playhead, reducedMotion, onReady }: 
         </g>
       </svg>}
       {/* Outside the shaking layer: interface never moves. */}
-      {label && <div className="rl-banner" data-testid="rig-banner">{label}</div>}
+      {label && <div className="rl-banner" data-testid="rig-banner">
+        {label}
+        {holding && <span className="rl-hold" role="status" data-testid="text-verdict-hold">The verdict is in</span>}
+      </div>}
     </div>
   );
 }
