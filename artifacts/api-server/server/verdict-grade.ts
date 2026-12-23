@@ -19,6 +19,13 @@ export const STANDARD_FROM = 1.2;
 export const CLEAR_FROM = 2.4;
 const ENGINE_CUTOFF = 0.5;
 
+/**
+ * Revision of the verdict wording a finished matchup shows. It keys the narration cache (so an entry written
+ * with an older finish sentence is never read) and versions the poster image URL in the share pages (so a
+ * crawler or cache that holds an older poster fetches the new one). Raise it whenever the wording changes.
+ */
+export const VERDICT_WORDING_REVISION = 2;
+
 /** The three verdict phrases, weakest first. Every one reads "[Animal] <phrase>". */
 export const FAVORED_PHRASES = ["narrowly favored", "favored", "clearly favored"] as const;
 export type FavoredPhrase = (typeof FAVORED_PHRASES)[number];

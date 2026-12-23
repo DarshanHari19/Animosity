@@ -38,7 +38,7 @@ export function VerdictStage({ sel, red, blue, response, call, daily = null, str
   useEffect(() => () => { if (timer.current !== null) window.clearTimeout(timer.current); }, []);
   const result = response.result;
   const finish = [...response.beats].reverse().find((b) => b.action === "finish")?.text ?? null;
-  const split = finish ? splitFinish(finish, result.outcome) : { climax: null, verdict: null };
+  const split = finish ? splitFinish(finish, result.outcome, favoredPhrase(result)) : { climax: null, verdict: null };
   const climax = split.climax;
   const sentence = split.verdict ?? verdictSentence(response, red, blue, sel);
   const sources = buildSources(response, red, blue);

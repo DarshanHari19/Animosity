@@ -64,14 +64,15 @@ export default function HowItWorks() {
 
         <section className="hiw-section" aria-labelledby="h-grades" data-testid="section-grades">
           <h2 id="h-grades">What "narrowly" and "clearly" mean</h2>
-          <p>A favored verdict also says how far apart the scored parts put the two animals. It reads the size of the combined score, whichever animal is in which corner:</p>
+          <p>A favored verdict also says how far apart the scored parts put the two animals. It reads the size of the final combined score, unrounded and ignoring the sign, so it is the same whichever animal is in which corner:</p>
           <ul>
-            <li><strong>Narrowly favored:</strong> a score of 0.5 up to 1.2.</li>
-            <li><strong>Favored:</strong> 1.2 up to 2.4.</li>
+            <li><strong>Narrowly favored:</strong> a score of 0.5 to under 1.2.</li>
+            <li><strong>Favored:</strong> 1.2 to under 2.4.</li>
             <li><strong>Clearly favored:</strong> 2.4 or more.</li>
           </ul>
-          <p>If body mass were the only thing scored, 0.5 is about 1.54 times heavier, 1.2 is about 2.83 times heavier, and 2.4 is 8 times heavier (three doublings). Other scored parts move the score too, so the bands describe the score, not a weight gap.</p>
-          <p>These words describe the score. They are not a win probability and not a prediction of how often one animal would win. A score under 0.5 is still called too close to call. When an animal simply cannot function on the floor, the environment decides and there is no score to grade, so that verdict stays plain "favored" and says why.</p>
+          <p>If body mass were the only thing scored, 0.5 is about 1.54 times as heavy, 1.2 is about 2.83 times as heavy, and 2.4 is 8 times as heavy (three doublings). Other scored parts move the score too, so the bands describe the score, not a weight gap.</p>
+          <p>These words describe the score. They are not a win probability and not a prediction of how often one animal would win. A score under 0.5 is still called too close to call.</p>
+          <p>Plain "favored" also covers an Arena win decided by terrain: exactly one animal can&apos;t function on the floor, so the environment decides and there is no score to grade. That verdict stays plain "favored" and says why. In the "In the wild" mode the same case is no contest, and if neither animal can function the result is indeterminate.</p>
         </section>
 
         <section className="hiw-section" aria-labelledby="h-example" data-testid="section-example">

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import traits from "../../../api-server/server/traits.json";
 import { scoreMatchup } from "../../../api-server/server/engine";
 import { cspForInlineHtml } from "../../../api-server/src/security-headers";
+import { VERDICT_WORDING_REVISION } from "../../../api-server/server/verdict-grade";
 import { DAILY_BOUTS } from "@/content/daily";
 import { buildShareEntries, type ShareEntry } from "../../share-pages";
 import { outcomeTitle } from "./arena";
@@ -57,7 +58,7 @@ describe("og tags point at the page's own poster", () => {
   it("uses a base-relative poster URL without a public origin", () => {
     expect.hasAssertions();
     for (const e of entries.filter((x) => x.poster !== null)) {
-      const image = `/share/${e.poster!.file}`;
+      const image = `/share/${e.poster!.file}?v=${VERDICT_WORDING_REVISION}`;
       expect(meta(e.html, "og:image"), e.file).toBe(image);
       expect(meta(e.html, "twitter:image"), e.file).toBe(image);
       expect(meta(e.html, "og:image:width")).toBe("1200");
@@ -69,11 +70,34 @@ describe("og tags point at the page's own poster", () => {
   it("uses an absolute poster, page and canonical URL with a public origin, and keeps the base path", () => {
     const withOrigin = buildShareEntries(roster as never, "/arena/", "https://animosity.app");
     const e = withOrigin.find((x) => x.file === "hippopotamus-vs-lion-land-wild.html")!;
-    expect(meta(e.html, "og:image")).toBe("https://animosity.app/arena/share/hippopotamus-vs-lion-land-wild.png");
-    expect(meta(e.html, "twitter:image")).toBe("https://animosity.app/arena/share/hippopotamus-vs-lion-land-wild.png");
+    expect(meta(e.html, "og:image")).toBe(`https://animosity.app/arena/share/hippopotamus-vs-lion-land-wild.png?v=${VERDICT_WORDING_REVISION}`);
+    expect(meta(e.html, "twitter:image")).toBe(`https://animosity.app/arena/share/hippopotamus-vs-lion-land-wild.png?v=${VERDICT_WORDING_REVISION}`);
     expect(meta(e.html, "og:url")).toBe("https://animosity.app/arena/share/hippopotamus-vs-lion-land-wild.html");
     const d = withOrigin.find((x) => x.file === "daily-0.html")!;
-    expect(meta(d.html, "og:image")).toBe("https://animosity.app/arena/share/daily-0.png");
+    expect(meta(d.html, "og:image")).toBe(`https://animosity.app/arena/share/daily-0.png?v=${VERDICT_WORDING_REVISION}`);
+  });
+
+  it("versions every poster image URL (bout and daily), so a refreshed preview never meets a cached older poster", () => {
+    expect(Number.isInteger(VERDICT_WORDING_REVISION) && VERDICT_WORDING_REVISION >= 2).toBe(true);
+    const withOrigin = buildShareEntries(roster as never, "/arena/", "https://animosity.app");
+    const bout = withOrigin.find((x) => x.file === "hippopotamus-vs-lion-land.html")!;
+    for (const tag of ["og:image", "twitter:image"]) {
+      expect(meta(bout.html, tag), tag).toBe(`https://animosity.app/arena/share/hippopotamus-vs-lion-land.png?v=${VERDICT_WORDING_REVISION}`);
+    }
+    // The page URL, canonical and og:url stay stable: share links already posted keep working.
+    expect(meta(bout.html, "og:url")).toBe("https://animosity.app/arena/share/hippopotamus-vs-lion-land.html");
+    expect(bout.html).not.toMatch(/(?:og:url|canonical)[^>]*\?v=/);
+    // The generated PNG file keeps its name (the server serves the same file with or without the query).
+    expect(bout.poster!.file).toBe("hippopotamus-vs-lion-land.png");
+    // A daily poster has no verdict but shares the poster layout, so it is versioned too; its page URL is stable.
+    const daily = withOrigin.find((x) => x.file === "daily-0.html")!;
+    for (const tag of ["og:image", "twitter:image"]) {
+      expect(meta(daily.html, tag), tag).toBe(`https://animosity.app/arena/share/daily-0.png?v=${VERDICT_WORDING_REVISION}`);
+    }
+    expect(meta(daily.html, "og:url")).toBe("https://animosity.app/arena/share/daily-0.html");
+    // The generic og-image is not a generated poster and is never versioned.
+    const mirror = withOrigin.find((x) => x.file === "lion-vs-lion-land-wild.html")!;
+    expect(meta(mirror.html, "og:image")).toBe("https://animosity.app/arena/og-image.png");
   });
 
   it("describes the matchup and result in the image alt text", () => {

@@ -195,17 +195,23 @@ describe("the verdict page", () => {
     expect(screen.getByTestId("text-climax").textContent).toBe(climax);
   });
 
-  it("splits a legacy 'is favored' finish from a graded result too, so the verdict never leaks into the climax", () => {
-    const result = real("Hippopotamus", "Gorilla", "land");
+  it("splits a legacy finish from a graded result, shows it under the current grade, and keeps the evidence sentence", () => {
+    const result = real("Hippopotamus", "Gorilla", "land"); // clearly favored now
     const climax = "The Hippopotamus drives the Gorilla off as the Gorilla retreats hurt.";
-    const verdict = "The Hippopotamus is favored: it outweighs the Gorilla about 8.1 to 1 (1354 kg vs 168 kg).";
-    const base = responseFixture({ kind: "favored", animal: "Hippopotamus" });
-    const response: FightResponse = {
-      ...base, result,
-      beats: base.beats.map((beat, i, all) => i === all.length - 1 ? { ...beat, animal: "Hippopotamus", text: `${climax} ${verdict}` } : beat),
-    };
-    show(response, { a: "Hippopotamus", b: "Gorilla", environment: "land", mode: "forced_fight" }, asAnimal(find("Hippopotamus")), asAnimal(find("Gorilla")));
-    expect(screen.getByTestId("text-climax").textContent).toBe(climax);
+    const evidence = "it outweighs the Gorilla about 8.1 to 1 (1354 kg vs 168 kg).";
+    for (const legacy of ["is favored", "is narrowly favored"]) {
+      const base = responseFixture({ kind: "favored", animal: "Hippopotamus" });
+      const response: FightResponse = {
+        ...base, result,
+        beats: base.beats.map((beat, i, all) => i === all.length - 1 ? { ...beat, animal: "Hippopotamus", text: `${climax} The Hippopotamus ${legacy}: ${evidence}` } : beat),
+      };
+      const { unmount } = show(response, { a: "Hippopotamus", b: "Gorilla", environment: "land", mode: "forced_fight" }, asAnimal(find("Hippopotamus")), asAnimal(find("Gorilla")));
+      expect(screen.getByTestId("text-climax").textContent, legacy).toBe(climax);
+      // The headline says "clearly favored", so the explanation under it must not say anything else.
+      expect(screen.getByTestId("text-outcome").textContent).toBe("Hippopotamus clearly favored");
+      expect(screen.getByTestId("text-explanation").textContent, legacy).toBe(`The Hippopotamus is clearly favored: ${evidence}`);
+      unmount();
+    }
   });
 
   it("keeps a terrain-gated verdict plain and uses the API's terrain explanation", () => {
@@ -232,15 +238,28 @@ describe("How it works explains the grades", () => {
     const section = screen.getByTestId("section-grades");
     const text = section.textContent!;
     for (const phrase of ["narrowly favored", "favored", "clearly favored"]) expect(text.toLowerCase()).toContain(phrase);
-    expect(text).toMatch(/0\.5/);
-    expect(text).toMatch(/1\.2/);
-    expect(text).toMatch(/2\.4/);
+    // The bands are half-open, and the score is the final unrounded one, in absolute value.
+    expect(text).toMatch(/0\.5 to under 1\.2/);
+    expect(text).toMatch(/1\.2 to under 2\.4/);
+    expect(text).toMatch(/2\.4 or more/);
+    expect(text).toMatch(/unrounded/i);
+    expect(text).toMatch(/absolute|size of the/i);
     // Size-only equivalents belong here and in METHODOLOGY, nowhere else.
-    expect(text).toMatch(/1\.54/);
-    expect(text).toMatch(/2\.83/);
-    expect(text).toMatch(/\b8 times/);
+    expect(text).toMatch(/1\.54 times as heavy/);
+    expect(text).toMatch(/2\.83 times as heavy/);
+    expect(text).toMatch(/8 times as heavy/);
+    expect(text).not.toMatch(/heavier/i);
     expect(text).toMatch(/not a (?:win )?probability/i);
     expect(text).toMatch(/too close to call/i);
-    expect(text).toMatch(/environment/i);
+  });
+
+  it("says plain 'favored' also covers an Arena win decided by terrain, and what the other modes do instead", () => {
+    render(<HowItWorks />);
+    const text = screen.getByTestId("section-grades").textContent!;
+    expect(text).toMatch(/Arena win decided by terrain/);
+    expect(text).toMatch(/exactly one animal can't function/);
+    // In the wild mode there is no contest, and if neither animal can function the result is indeterminate.
+    expect(text).toMatch(/In the wild[^.]*no contest/i);
+    expect(text).toMatch(/neither[^.]*indeterminate/i);
   });
 });

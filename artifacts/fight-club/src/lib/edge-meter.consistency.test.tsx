@@ -60,9 +60,9 @@ describe("the edge meter never contradicts the engine (every ordered pair, floor
       expect(edgeLean(final.sum), where).toBe(result.outcome.animal === a.name ? "red" : "blue");
       // The grade is a function of that same final score's size: it can neither flip the animal nor disagree with the meter.
       const title = outcomeTitle(result);
-      expect(title.startsWith(`${result.outcome.animal} `), where).toBe(true);
       const size = Math.abs(final.sum);
-      expect(title.endsWith(size >= 2.4 ? "clearly favored" : size >= 1.2 ? "favored" : "narrowly favored"), where).toBe(true);
+      const grade = size >= 2.4 ? "clearly favored" : size >= 1.2 ? "favored" : "narrowly favored";
+      expect(title, where).toBe(`${result.outcome.animal} ${grade}`);
       graded += 1;
     }
     expect(graded).toBeGreaterThan(0);

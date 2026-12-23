@@ -323,13 +323,24 @@ export function selectionSearch(sel: Partial<Selection>): string {
  * The server appends a deterministic verdict suffix to the finish beat. Split it so the
  * narrated part is the climax and the exact server suffix is the verdict sentence. Any of the
  * three graded markers splits (the plain "is favored:" is also the pre-grade suffix), whichever grade
- * the result now has, so an older suffix never ends up inside the climax.
+ * the result now has, so an older suffix never ends up inside the climax. With `current` (the result's
+ * own phrase, from favoredPhrase) a recognized older marker is rewritten to it, keeping the evidence
+ * sentence, so the explanation can never disagree with the headline grade.
  */
-export function splitFinish(text: string, outcome: MatchupResult["outcome"]): { climax: string | null; verdict: string | null } {
-  const markers = outcome.kind === "favored" ? FAVORED_PHRASES.map((phrase) => `The ${outcome.animal} is ${phrase}:`)
-    : outcome.kind === "even" ? ["Too close to call."] : [];
-  const at = Math.max(-1, ...markers.map((marker) => text.lastIndexOf(marker)));
-  if (at < 0) return { climax: text, verdict: null };
+export function splitFinish(
+  text: string, outcome: MatchupResult["outcome"], current?: string,
+): { climax: string | null; verdict: string | null } {
+  const markers = outcome.kind === "favored" ? FAVORED_PHRASES.map((phrase) => ({ phrase, marker: `The ${outcome.animal} is ${phrase}:` }))
+    : outcome.kind === "even" ? [{ phrase: null, marker: "Too close to call." }] : [];
+  let at = -1, found: (typeof markers)[number] | null = null;
+  for (const candidate of markers) {
+    const index = text.lastIndexOf(candidate.marker);
+    if (index > at) { at = index; found = candidate; }
+  }
+  if (at < 0 || !found) return { climax: text, verdict: null };
   const climax = text.slice(0, at).trim();
-  return { climax: climax || null, verdict: text.slice(at) };
+  const verdict = text.slice(at);
+  const rewritten = outcome.kind === "favored" && current && found.phrase !== current
+    ? `The ${outcome.animal} is ${current}:${verdict.slice(found.marker.length)}` : verdict;
+  return { climax: climax || null, verdict: rewritten };
 }
