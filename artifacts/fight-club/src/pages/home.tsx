@@ -86,7 +86,8 @@ export default function Home() {
   const fixtureRef = useRef(devFixture !== null && new URLSearchParams(window.location.search).get("fixture") === "bout");
   // Tells a run that drives the page (the screenshots) that the fixture is answering, apart from anything the bout says. Development only.
   useEffect(() => {
-    if (!fixtureRef.current) return;
+    // The explicit guard is what lets a production build drop this whole effect.
+    if (!import.meta.env.DEV || !fixtureRef.current) return;
     document.documentElement.dataset.devFixture = "bout";
     return () => { delete document.documentElement.dataset.devFixture; };
   }, []);
