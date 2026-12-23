@@ -20,8 +20,9 @@ const negated = /\b(?:no|not|never|neither|without)\b/i;
 function namesWinner(clause: string, name: string): boolean {
   if (negated.test(clause)) return false;
   const animal = `\\b${escapeRegex(name)}\\b`;
-  return new RegExp(`${animal}(?:\\s+(?:clearly|decisively|ultimately))?\\s+` +
-    `(?:(?:is|was|becomes|became|emerges|emerged|remains|stands)(?:\\s+(?:as|the|clear|sole))*\\s+)?` +
+  // "narrowly" and "clearly" are the graded verdict qualifiers ("is narrowly favored", "is clearly favored").
+  return new RegExp(`${animal}(?:\\s+(?:narrowly|clearly|decisively|ultimately))?\\s+` +
+    `(?:(?:is|was|becomes|became|emerges|emerged|remains|stands)(?:\\s+(?:as|the|clear|sole|narrowly|clearly))*\\s+)?` +
     `(?:wins?|won|winner|victor|victorious|prevails?|prevailed|defeats?|defeated|beats(?!\\s+(?:(?:its|his|her|their|the)\\s+)?chest\\b)|favored)\\b`, "i").test(clause) ||
     new RegExp(`\\b(?:(?:winner|victor)\\s*(?:(?:is|was)\\s*)?[:=]?|victory\\s+goes\\s+to)\\s*${animal}`, "i").test(clause);
 }
