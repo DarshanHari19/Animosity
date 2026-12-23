@@ -1,6 +1,7 @@
 // A stage that was given up on must not leave work running for a picture that will never show: with the real preload and the real lazy
 // stage, a load that arrives after the time allowed finds nobody holding it and measures nothing.
 import { act, cleanup, render, screen } from "@testing-library/react";
+import type { ComponentProps } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BoutStage } from "./bout-stage";
 import { READY_TIMEOUT_MS } from "./rig/lazy-stage";
@@ -27,17 +28,25 @@ vi.mock("./rig/rigs/registry", async (original) => {
 });
 
 const [red, blue] = animals as [typeof animals[number], typeof animals[number]];
-const sel: Selection = { a: red.name, b: blue.name, environment: "deep_water", mode: "forced_fight" };
 const response = responseFixture();
+// What has been measured for an animal stays measured for the page's life, so each test fights its own two animals, on the ocean (where
+// every animal floats and is measured twice over): none of them has been seen by an earlier test.
+const PAIRS = [["Lion", "Grizzly bear"], ["Tiger", "Polar bear"], ["Orca", "Great white shark"], ["Gorilla", "Rhinoceros"], ["Hippopotamus", "Komodo dragon"]] as const;
+let next = 0;
 
-const mount = (onVerdict = vi.fn()) => {
-  render(<BoutStage sel={sel} red={{ ...red, mass_kg: 188 }} blue={{ ...blue, mass_kg: 270 }} response={response} error={null}
-    onRetry={() => {}} reducedMotion={false} onVerdict={onVerdict} onChange={() => {}} />);
+const mount = (more: Partial<ComponentProps<typeof BoutStage>> = {}) => {
+  const [a, b] = PAIRS[next++]!;
+  const sel: Selection = { a, b, environment: "deep_water", mode: "forced_fight" };
+  const beats = response.beats.map((beat) => ({ ...beat, animal: beat.animal === red.name ? a : beat.animal === blue.name ? b : beat.animal }));
+  const onVerdict = vi.fn();
+  render(<BoutStage sel={sel} red={{ ...red, name: a, mass_kg: 188 }} blue={{ ...blue, name: b, mass_kg: 270 }} response={{ ...response, beats }} error={null}
+    onRetry={() => {}} reducedMotion={false} onVerdict={onVerdict} onChange={() => {}} {...more} />);
   return onVerdict;
 };
 const flush = async () => {
-  for (let round = 0; round < 3; round++) {
+  for (let round = 0; round < 10; round++) {
     await vi.dynamicImportSettled();
+    await new Promise((resolve) => setImmediate(resolve));
     for (let tick = 0; tick < 50; tick++) await Promise.resolve();
   }
 };
@@ -68,7 +77,40 @@ describe("a load that arrives after the stage was given up on", () => {
     mount();
     await flush();
     seam.open();
-    await act(async () => { await flush(); await vi.advanceTimersByTimeAsync(2000); });
+    await act(flush);
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+    expect(vi.mocked(samplePose).mock.calls.length).toBeGreaterThan(0);
+  });
+});
+
+describe("a bout that will never show the stage", () => {
+  const quiet = async () => {
+    await flush();
+    seam.open();
+    await act(flush);
+    expect(vi.getTimerCount(), "no measuring is waiting to run").toBe(0);
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+    expect(vi.mocked(samplePose)).not.toHaveBeenCalled();
+  };
+
+  it("measures nothing for a response whose narration failed, when the animals arrive afterwards", async () => {
+    mount({ response: { ...response, beats: [], narration_status: "unavailable", narration_reason: "NARRATION_FAILED" } });
+    expect(screen.getByTestId("text-narration-unavailable")).toBeInTheDocument();
+    await quiet();
+  });
+
+  it("measures nothing for a request that failed, when the animals arrive afterwards", async () => {
+    mount({ response: null, error: "Network down" });
+    expect(screen.getByTestId("status-fight-error")).toBeInTheDocument();
+    await quiet();
+  });
+
+  it("does measure while the fight is still being scored (the preload is the point of holding the claim)", async () => {
+    mount({ response: null });
+    await flush();
+    seam.open();
+    await act(flush);
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
     expect(vi.mocked(samplePose).mock.calls.length).toBeGreaterThan(0);
   });
 });

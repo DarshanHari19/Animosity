@@ -64,7 +64,9 @@ export function BoutStage({ sel, red, blue, response, error, onRetry, reducedMot
   // that load). It is held only until there is a bout to show: from then on the stage holds its own claim, and when the stage gives up
   // that claim goes with it, so a load that comes late is wanted by nobody.
   const floor = TERRAINS[sel.environment].floor;
-  const scoring = !response || beats.length === 0;
+  // Only while the fight is genuinely being scored: a response that came back without a story, or a request that failed, never shows the
+  // stage, and so has nothing to prepare it for.
+  const scoring = !response && !error;
   useEffect(() => {
     if (!scoring) return;
     const claim = claimBout([red.name as Species, blue.name as Species], floor);
