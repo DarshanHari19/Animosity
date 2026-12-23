@@ -115,6 +115,57 @@ describe("what the stage is given", () => {
   });
 });
 
+describe("what a screen reader gets", () => {
+  const status = () => screen.getByTestId("stage-status");
+  const label = "Lion and Grizzly bear on the Open Savannah floor";
+
+  it("has one status region for the whole bout, empty until the hold, and the same element when it says the verdict is in", () => {
+    mount();
+    const region = status();
+    expect(region).toHaveAttribute("role", "status");
+    expect(region).toBeEmptyDOMElement();
+    expect(region.closest('[role="img"]')).toBeNull();
+    ready();
+    advance(5 * 3000 + 100);
+    expect(status()).toBe(region);
+    expect(region).toHaveTextContent("The verdict is in");
+    click("button-play-pause");
+    click("button-replay");
+    expect(status()).toBe(region);
+    expect(region).toBeEmptyDOMElement();
+  });
+
+  it("announces the hold once: the banner's own words are for the eye, not a second status", () => {
+    mount();
+    act(() => seam.stage!.fail());
+    advance(5 * 3000 + 100);
+    const banner = screen.getByTestId("text-verdict-hold");
+    expect(banner).toHaveTextContent("The verdict is in");
+    expect(banner).toHaveAttribute("aria-hidden", "true");
+    expect(banner).not.toHaveAttribute("role");
+  });
+
+  it("keeps the stand-in's banner and status out of the picture it describes, and names the floor in it", () => {
+    mount();
+    act(() => seam.stage!.fail());
+    const still = screen.getByTestId("stage-fallback");
+    expect(still).not.toHaveAttribute("role");
+    const picture = screen.getByRole("img", { name: label });
+    expect(still).toContainElement(picture);
+    expect(picture).not.toContainElement(screen.getByTestId("stage-banner"));
+    expect(screen.getByTestId("stage-banner").closest('[role="img"]')).toBeNull();
+    advance(5 * 3000 + 100);
+    expect(screen.getByTestId("text-verdict-hold").closest('[role="img"]')).toBeNull();
+    expect(status().closest('[role="img"]')).toBeNull();
+    expect(status()).toHaveTextContent("The verdict is in");
+  });
+
+  it("passes the stage the label to give its picture, with the floor in it", () => {
+    mount({ sel: { ...sel, environment: "deep_water" } });
+    expect(seam.stage!.label).toBe("Lion and Grizzly bear on the Open Ocean floor");
+  });
+});
+
 describe("starting the clock", () => {
   it("does not run before the stage says it is ready, then runs from the moment it does", () => {
     mount();

@@ -32,15 +32,19 @@ function StageShell({ red, blue, busy }: { red: string; blue: string; busy: bool
   );
 }
 
-/** What shows if the stage can't be fetched: the two names, the last action and the hold, so the bout still plays to its verdict. */
-function StageStill({ red, blue, beat, holding }: { red: string; blue: string; beat: Beat | null; holding: boolean }) {
+/**
+ * What shows if the stage can't be fetched: the two names, the last action and the hold, so the bout still plays to its verdict.
+ * Only the names are the picture (`role="img"`); the banner is outside it, so that nothing is flattened into its label. The hold
+ * is announced by the one status region of the bout (see `BoutStage`), so what shows here is for the eye.
+ */
+function StageStill({ red, blue, beat, holding, label }: { red: string; blue: string; beat: Beat | null; holding: boolean; label: string }) {
   return (
-    <div className="stage stage-shell" data-testid="stage-fallback" role="img" aria-label={`${red} against ${blue}`}>
+    <div className="stage stage-shell" data-testid="stage-fallback">
       {beat && <div className="banner" data-testid="stage-banner">
         <span data-testid="text-action-banner">{actionLine(beat)}</span>
-        {holding && <span className="banner-sub" role="status" data-testid="text-verdict-hold">The verdict is in</span>}
+        {holding && <span className="banner-sub" aria-hidden="true" data-testid="text-verdict-hold">The verdict is in</span>}
       </div>}
-      <p><span className="red">{red}</span> against <span className="blue">{blue}</span></p>
+      <p role="img" aria-label={label}><span className="red">{red}</span> against <span className="blue">{blue}</span></p>
     </div>
   );
 }
@@ -139,6 +143,7 @@ export function BoutStage({ sel, red, blue, response, error, onRetry, reducedMot
       factors: response.result.advantage_score !== null ? response.result.factors : [], outcome: response.result.outcome, beatIndex: index })
     : null;
   // In a mirror match the narration names the species only, so neither corner's color is used.
+  const picture = `${red.name} and ${blue.name} on the ${TERRAINS[sel.environment].name} floor`;
   const actorClass = red.name === blue.name ? "muted" : beat?.animal === red.name ? "red" : beat?.animal === blue.name ? "blue" : "muted";
 
   return (
@@ -169,13 +174,15 @@ export function BoutStage({ sel, red, blue, response, error, onRetry, reducedMot
 
         <TurnIndicator beat={beat} red={red.name} blue={blue.name} />
         {calling && <CallBanner call={call} reducedMotion={reducedMotion} />}
+        {/* One status region for the whole bout, always there, so that a change of its text is what is announced. */}
+        <div className="sr-only-x" role="status" data-testid="stage-status">{holding ? "The verdict is in" : ""}</div>
         <div className={`stage-frame${reducedMotion ? " reduced-motion" : ""}${playing ? "" : " paused"}`} data-testid="arena-stage"
           data-floor={TERRAINS[sel.environment].floor} data-phase={phase}
           data-clock={mine.ready ? (running ? "running" : "paused") : "waiting"}>
           {bout && playhead
             ? <LazyRigStage red={{ name: red.name as Species, mass_kg: red.mass_kg }} blue={{ name: blue.name as Species, mass_kg: blue.mass_kg }}
-                bout={bout} playhead={playhead} reducedMotion={reducedMotion} onReady={begin} onError={begin}
-                fallback={<StageShell red={red.name} blue={blue.name} busy />} still={<StageStill red={red.name} blue={blue.name} beat={beat} holding={holding} />} />
+                bout={bout} playhead={playhead} reducedMotion={reducedMotion} label={picture} onReady={begin} onError={begin}
+                fallback={<StageShell red={red.name} blue={blue.name} busy />} still={<StageStill red={red.name} blue={blue.name} beat={beat} holding={holding} label={picture} />} />
             : <StageShell red={red.name} blue={blue.name} busy={!error && !response} />}
         </div>
         {response && beats.length > 0 && !unavailable && (

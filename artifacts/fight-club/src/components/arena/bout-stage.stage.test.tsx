@@ -132,6 +132,26 @@ describe("reduced motion", () => {
   }, 30_000);
 });
 
+describe("what a screen reader gets from the real stage", () => {
+  it("names the picture with both animals and the floor, and keeps the banner and the hold outside it", async () => {
+    mount();
+    await running();
+    const picture = screen.getByRole("img", { name: "Lion and Grizzly bear on the Open Savannah floor" });
+    expect(picture.tagName.toLowerCase()).toBe("svg");
+    expect(picture).not.toContainElement(screen.getByTestId("rig-banner"));
+    advance(5 * 3000 + 100);
+    expect(screen.getByTestId("stage-status")).toHaveTextContent("The verdict is in");
+    expect(screen.getByTestId("text-verdict-hold")).toHaveAttribute("aria-hidden", "true");
+    expect(screen.getByTestId("arena-stage").querySelector('[role="status"]')).toBeNull();
+  }, 30_000);
+
+  it("says the floor for the water too", async () => {
+    mount({ sel: { ...sel, environment: "deep_water" } });
+    await screen.findByTestId("rig-stage", undefined, FIRST_LOAD);
+    expect(screen.getByRole("img", { name: "Lion and Grizzly bear on the Open Ocean floor" })).toBeInTheDocument();
+  }, 30_000);
+});
+
 describe("a mirror match", () => {
   it("shows the turn without a corner color on the real stage too", async () => {
     mount({ sel: { ...sel, b: red.name }, blue: lion });

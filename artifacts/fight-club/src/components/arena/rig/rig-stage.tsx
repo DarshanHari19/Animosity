@@ -180,8 +180,10 @@ function bannerFor(scene: Scene, segment: Segment): string {
   return actionLine({ animal: scene[actor].species, action: segment.action, text: "", facts_used: [] });
 }
 
-export function RigStage({ red, blue, bout, playhead, reducedMotion, onReady }: {
+export function RigStage({ red, blue, bout, playhead, reducedMotion, onReady, label }: {
   red: StageFighter; blue: StageFighter; bout: Bout; playhead: Playhead; reducedMotion: boolean;
+  /** What the picture is called to a screen reader; by default the two animals. Say the floor here, as the page knows its name. */
+  label?: string;
   /** Called once the bout's first frame is painted, once for each bout (not again after a resize): the moment to start the clock. */
   onReady?: () => void;
 }) {
@@ -273,11 +275,11 @@ export function RigStage({ red, blue, bout, playhead, reducedMotion, onReady }: 
   if (broken) throw broken.error;
 
   const segment = timeline?.segments[Math.min(beat, timeline.segments.length - 1)];
-  const label = scene && segment ? bannerFor(scene, segment) : null;
+  const line = scene && segment ? bannerFor(scene, segment) : null;
 
   return (
     <div ref={box} className="rl-stage" data-testid="rig-stage" data-motion={reducedMotion ? "reduced" : "full"} data-action={segment?.action}>
-      {size && scene && <svg ref={svg} viewBox={`0 0 ${size.width} ${size.height}`} width="100%" height="100%" role="img" aria-label={`${red.name} against ${blue.name}`}>
+      {size && scene && <svg ref={svg} viewBox={`0 0 ${size.width} ${size.height}`} width="100%" height="100%" role="img" aria-label={label ?? `${red.name} against ${blue.name}`}>
         <g data-testid="rig-scene">
           <ArenaBackdrop width={size.width} height={size.height} groundY={scene.groundY} flooded={scene.terrain === "ocean"} />
           <Fighters scene={scene} />
@@ -286,9 +288,10 @@ export function RigStage({ red, blue, bout, playhead, reducedMotion, onReady }: 
         </g>
       </svg>}
       {/* Outside the shaking layer: interface never moves. */}
-      {label && <div className="rl-banner" data-testid="rig-banner">
-        {label}
-        {holding && <span className="rl-hold" role="status" data-testid="text-verdict-hold">The verdict is in</span>}
+      {line && <div className="rl-banner" data-testid="rig-banner">
+        {line}
+        {/* For the eye: the page's own status region announces it. */}
+        {holding && <span className="rl-hold" aria-hidden="true" data-testid="text-verdict-hold">The verdict is in</span>}
       </div>}
     </div>
   );
