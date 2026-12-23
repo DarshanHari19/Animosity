@@ -695,6 +695,7 @@ describe("Bout playback", () => {
       top: extent(lose).minY, loser: extent(lose),
     };
     const ground = extent(lose).maxY;
+    const winnerGround = extent(win).maxY;
     // At the blow, the one named drives in, and the other is not the one that moved.
     await advance(750);
     expect((placed(win)[4] - before.win) * toward).toBeGreaterThan(20);
@@ -711,6 +712,7 @@ describe("Bout playback", () => {
     expect(Math.abs(after.minY - before.top), "the loser's posture changes").toBeGreaterThanOrEqual(8);
     expect(Math.abs(after.maxY - ground), "the loser is still on the floor").toBeLessThanOrEqual(3);
     const standing = heightOf(renderedPolygons(stage(), win));
+    expect(Math.abs(extent(win).maxY - winnerGround), "the winner is still on the floor").toBeLessThanOrEqual(3);
     expect(standing).toBeGreaterThan(before.winner * 0.9);
     expect(standing).toBeLessThan(before.winner * 1.2);
   });
