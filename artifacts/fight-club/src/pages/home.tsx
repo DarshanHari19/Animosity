@@ -20,6 +20,10 @@ function errorMessage(err: unknown): string {
   return e?.data?.code ? `${msg} (${e.data.code})` : msg;
 }
 
+// Development only: `?fixture=bout` answers the fight from a canned one (lib/dev-fixture.ts), for the screenshots, which block every
+// write. A production build sees DEV as false and drops this, the module and the check below.
+const devFixture = import.meta.env.DEV ? () => import("@/lib/dev-fixture") : null;
+
 /** A stage-independent snapshot: later picker edits never relabel a submitted bout. */
 type FightState = {
   id: number; sel: Selection; status: "pending" | "done" | "error";
@@ -78,6 +82,8 @@ export default function Home() {
   stageRef.current = stage;
   const mutateRef = useRef(createFight.mutateAsync);
   mutateRef.current = createFight.mutateAsync;
+  // Read once: the picker rewrites the query string as it goes.
+  const fixtureRef = useRef(devFixture !== null && new URLSearchParams(window.location.search).get("fixture") === "bout");
   const list = animals.data ?? [];
   const titleSelection = fight?.sel ?? sel;
   usePageMetadata(list.some(animal => animal.name === titleSelection.a) && list.some(animal => animal.name === titleSelection.b)
@@ -95,10 +101,11 @@ export default function Home() {
   const start = useCallback((snapshot: Selection, call: Call | null = null, daily: FightState["daily"] = null) => {
     const id = ++requestId.current;
     setFight({ id, sel: snapshot, status: "pending", response: null, error: null, call, daily });
-    mutateRef.current({ data: {
+    const data = {
       animalA: snapshot.a, animalB: snapshot.b, environment: snapshot.environment,
       mode: snapshot.mode, encounter: "face_off",
-    } }).then(
+    } as const;
+    (fixtureRef.current && devFixture ? devFixture().then((m) => m.fixtureFight(data)) : mutateRef.current({ data })).then(
       (response) => {
         if (id !== requestId.current) return;
         setFight((f) => (f && f.id === id ? { ...f, status: "done", response } : f));
