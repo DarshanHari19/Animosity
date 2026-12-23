@@ -14,7 +14,8 @@
 //
 // The live bout and the verdict are reached through the dev-only fixture (`/?fixture=bout`, src/lib/dev-fixture.ts): the page answers
 // the fight itself from a canned response, so there is still no write and no model call. It only exists on the dev server (a production
-// build ignores the parameter), so those shots are skipped, with a note, against a production URL.
+// build ignores the parameter), so those shots are skipped, with a note, against a production URL; where the fixture does answer, a stage, a
+// running clock or a verdict that doesn't come fails the run. It also shoots an ocean bout (bout-deep_water) for two animals that fight there.
 import "./load-env.mjs";
 import { mkdirSync } from "node:fs";
 import { isAbsolute, relative, resolve } from "node:path";
@@ -197,27 +198,35 @@ try {
         await shoot(page, "bout", vp);
 
         // The live bout and the verdict, from the dev fixture: it answers in the page, so nothing is sent.
-        await page.goto(base + "/?fixture=bout", { waitUntil: "domcontentloaded" });
-        await page.getByTestId("slot-a").waitFor({ timeout: 20_000 });
-        await page.waitForFunction(() => document.querySelectorAll("[data-testid^=tile-]").length > 0, null, { timeout: 20_000 });
-        await page.getByTestId("slot-a").click();
-        await page.getByTestId(`tile-${slug(PAIR[0])}`).click();
-        await page.getByTestId("slot-b").click();
-        await page.getByTestId(`tile-${slug(PAIR[1])}`).click();
-        await page.getByTestId("button-terrain-land").click();
-        await page.getByTestId("mode-forced-fight").click();
-        await page.getByTestId("button-start").click();
-        await page.getByTestId("stage-vs").waitFor({ timeout: 20_000 });
-        await page.getByTestId("button-ring").click();
-        const live = await page.getByTestId("rig-stage").waitFor({ timeout: 8_000 }).then(() => true, () => false);
-        if (!live) {
-          console.log("fixture bout: skipped (no rig stage: not the dev server, or the fixture is off)");
-        } else {
+        const fixtureBout = async ({ pair, environment, finish }) => {
+          await page.goto(base + "/?fixture=bout", { waitUntil: "domcontentloaded" });
+          await page.getByTestId("slot-a").waitFor({ timeout: 20_000 });
+          await page.waitForFunction(() => document.querySelectorAll("[data-testid^=tile-]").length > 0, null, { timeout: 20_000 });
+          await page.getByTestId("slot-a").click();
+          await page.getByTestId(`tile-${slug(pair[0])}`).click();
+          await page.getByTestId("slot-b").click();
+          await page.getByTestId(`tile-${slug(pair[1])}`).click();
+          await page.getByTestId(`button-terrain-${environment}`).click();
+          await page.getByTestId("mode-forced-fight").click();
+          await page.getByTestId("button-start").click();
+          await page.getByTestId("stage-vs").waitFor({ timeout: 20_000 });
+          await page.getByTestId("button-ring").click();
+          // The fixture answers only on the dev server, where its first line of narration says so. Without it (a production build) there is
+          // no bout to reach, and that is the one case that is skipped; once it is there, anything missing is a failure, not a quiet skip.
+          const fixtureOn = await page.waitForFunction(
+            () => (document.querySelector('[data-testid="text-beat"]')?.textContent ?? "").startsWith("Fixture"), null, { timeout: 8_000 },
+          ).then(() => true, () => false);
+          if (!fixtureOn) {
+            console.log("fixture bout: skipped (the dev fixture is not answering: not the dev server)");
+            return false;
+          }
+          await page.getByTestId("rig-stage").waitFor({ timeout: 20_000 });
           // The clock starts on the stage's first frame; pause there and step to a blow, so the shot is the same every run.
           await page.waitForSelector('[data-testid="arena-stage"][data-clock="running"]', { timeout: 20_000 });
           await page.getByTestId("button-play-pause").click();
           for (let i = 0; i < 2; i++) await page.getByTestId("button-next").click();
-          await shoot(page, "bout-live", vp);
+          await shoot(page, finish ? "bout-live" : `bout-${environment}`, vp);
+          if (!finish) return true;
           // The finish: on to the last beat, played to its settle, then held for the shot.
           for (let i = 0; i < 3; i++) await page.getByTestId("button-next").click();
           await page.getByTestId("button-play-pause").click();
@@ -227,6 +236,11 @@ try {
           await page.getByTestId("button-skip").click();
           await page.getByTestId("stage-verdict").waitFor({ timeout: 20_000 });
           await shoot(page, "verdict", vp);
+          return true;
+        };
+        if (await fixtureBout({ pair: PAIR, environment: "land", finish: true })) {
+          // The same stage in deep water, with two animals that can fight there.
+          await fixtureBout({ pair: ["Orca", "Great white shark"], environment: "deep_water", finish: false });
         }
 
         // A daily link opens on its VS screen (fight POST blocked as above); the verdict is never shown.
