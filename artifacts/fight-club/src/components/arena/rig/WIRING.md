@@ -118,7 +118,7 @@ Neither side may be favoured when neither wins the beat, whatever the pair.
 
 ## Loading
 
-- Pages import `LazyRigStage` and `loadBout` from `lazy-stage.tsx`, and nothing else from the animation:
+- Pages import `LazyRigStage`, `claimBout` and `loadBout` from `lazy-stage.tsx`, and nothing else from the animation:
   never `rig-stage.tsx` (a type-only import is fine).
 - **`BoutStage` imports `createPlayhead` from `playhead.ts` directly, as a deliberate exception.** The clock is about
   0.6 kB gzip, and the bout must still reach its verdict when the stage chunk cannot be fetched; it cannot, if the clock
