@@ -22,11 +22,14 @@ const animal = (name: string) => {
 export async function fixtureFight({ animalA: a, animalB: b, environment = "land", mode = "realistic" }: FightInput): Promise<FightResponse> {
   const result = scoreMatchup(animal(a), animal(b), { environment, mode, encounter: "face_off" });
   const winner = result.outcome.kind === "favored" ? result.outcome.animal : null;
-  const playable = winner !== null || result.outcome.kind === "even";
+  // As the server does: only a favorite or a tie is narrated. Anything else has no beats, and says why in one line.
+  const narrated = winner !== null || result.outcome.kind === "even";
+  const environmental = narrated && result.deciding_factor === "environmental_advantage";
   // The favorite finishes it, and opens and closes the show; an even match is told the same way with nobody finishing.
   const first = winner ?? a, second = first === a ? b : a;
-  const beat = (action: Beat["action"], who: string | null, text: string): Beat => ({ action, animal: who, text: `Fixture: ${text}`, facts_used: [] });
-  const beats: Beat[] = !playable ? [] : [
+  // The response schema asks for a cited fact on every beat; this one says what it is.
+  const beat = (action: Beat["action"], who: string | null, text: string): Beat => ({ action, animal: who, text: `Fixture: ${text}`, facts_used: ["Fixture: a canned line, not evidence."] });
+  const beats: Beat[] = !narrated ? [] : [
     beat("approach", first, `${first} closes the distance.`),
     beat("charge", first, `${first} charges in.`),
     beat("dodge", second, `${second} slips aside.`),
@@ -37,8 +40,10 @@ export async function fixtureFight({ animalA: a, animalB: b, environment = "land
   return {
     result: result as unknown as FightResponse["result"],
     beats,
-    explanation: null,
-    narration_status: beats.length ? "available" : "unavailable",
+    // One line, where the server gives one: when nothing is narrated, and when the win is by the other animal being unable to function.
+    explanation: !narrated ? "Fixture: there is nothing to narrate for this pair on this floor."
+      : environmental ? `Fixture: ${winner} is favored because the other animal can't function here.` : null,
+    narration_status: narrated ? "available" : "not_required",
     narration_reason: null,
     narration_source: "model",
   };

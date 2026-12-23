@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { scoreMatchup } from "../../../api-server/server/engine";
+import { fightResponseSchemaFor } from "../../../api-server/server/schemas";
 import traits from "../../../api-server/server/traits.json";
 import { factorCaption } from "./edge-meter";
 import { fixtureFight, FIXTURE_MARK } from "./dev-fixture";
@@ -52,11 +53,54 @@ describe("the development fixture", () => {
     expect(mirror.beats.at(-1)).toMatchObject({ action: "finish", animal: null });
   });
 
-  it("has nothing to play where the engine gives neither a favorite nor a tie, so the verdict comes straight away", async () => {
+  it("has nothing to play where the engine gives neither a favorite nor a tie, and says so the way the server does", async () => {
     const gated = await fixtureFight({ animalA: "Lion", animalB: "Grizzly bear", environment: "deep_water", mode: "realistic", encounter: "face_off" });
     expect(gated.result.outcome.kind).toBe("no_contest");
     expect(gated.beats).toEqual([]);
-    expect(gated.narration_status).toBe("unavailable");
+    expect(gated.narration_status).toBe("not_required");
+    expect(gated.narration_reason).toBeNull();
+    expect(gated.explanation).toEqual(expect.stringMatching(/\S/));
+    expect(gated.explanation).not.toMatch(/[\r\n]/);
+  });
+
+  it("gives an explanation exactly where the server does: outcomes with nothing to narrate, and wins by environmental advantage", async () => {
+    const seen = new Set<string>();
+    for (const a of roster) for (const b of roster) for (const environment of ["land", "shallow_water", "deep_water"] as const) for (const mode of ["realistic", "forced_fight"] as const) {
+      const response = await fixtureFight({ animalA: a.name, animalB: b.name, environment, mode, encounter: "face_off" });
+      const kind = response.result.outcome.kind;
+      const narrated = kind === "favored" || kind === "even";
+      const environmental = narrated && response.result.deciding_factor === "environmental_advantage";
+      seen.add(narrated ? (environmental ? "environmental advantage" : "narrated") : "not narrated");
+      // The same rules as `fightResponseSchemaFor`, whose own check (below) is the final word.
+      expect(response.narration_status, `${a.name} v ${b.name}, ${environment}, ${mode}`).toBe(narrated ? "available" : "not_required");
+      if (narrated || environmental) expect(response.beats.length > 0 || !narrated).toBe(true);
+      if (!narrated || environmental) {
+        expect(response.explanation, `${kind} needs an explanation`).toEqual(expect.stringMatching(/\S/));
+        expect(response.explanation).not.toMatch(/[\r\n]/);
+      } else expect(response.explanation).toBeNull();
+      expect(response.narration_reason).toBeNull();
+    }
+    expect([...seen].sort()).toEqual(["environmental advantage", "narrated", "not narrated"]);
+  });
+
+  it("answers the way the server's own response schema accepts, for one pair of each kind of outcome", async () => {
+    const find = (want: (r: ReturnType<typeof real>) => boolean) => {
+      for (const a of roster) for (const b of roster) for (const environment of ["land", "shallow_water", "deep_water"] as const) for (const mode of ["realistic", "forced_fight"] as const)
+        if (want(real(a.name, b.name, environment, mode))) return { animalA: a.name, animalB: b.name, environment, mode, encounter: "face_off" } as const;
+      throw new Error("no such pair");
+    };
+    const pairs = [
+      find((r) => r.outcome.kind === "favored" && r.deciding_factor !== "environmental_advantage"),
+      find((r) => r.outcome.kind === "favored" && r.deciding_factor === "environmental_advantage"),
+      find((r) => r.outcome.kind === "even"),
+      find((r) => r.outcome.kind === "no_contest"),
+    ];
+    for (const pair of pairs) {
+      const response = await fixtureFight(pair);
+      const a = roster.find((x) => x.name === pair.animalA)!, b = roster.find((x) => x.name === pair.animalB)!;
+      const parsed = fightResponseSchemaFor(a as never, b as never).safeParse(response);
+      expect(parsed.success, `${pair.animalA} v ${pair.animalB} ${pair.environment}: ${parsed.success ? "" : JSON.stringify(parsed.error.issues).slice(0, 400)}`).toBe(true);
+    }
   });
 
   it("says plainly that the story is canned, and names an animal it has no traits for", async () => {
