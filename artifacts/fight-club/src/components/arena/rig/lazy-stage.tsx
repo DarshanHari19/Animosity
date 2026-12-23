@@ -1,6 +1,6 @@
 /**
  * The one door into the animation. A page imports this and pays for almost nothing: the stage, the solver,
- * the clips, the clock (and Motion with it) and the two animals in the bout are fetched when asked for.
+ * the clips, the clock and the two animals in the bout are fetched when asked for.
  */
 import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import type { RigStage } from "./rig-stage";

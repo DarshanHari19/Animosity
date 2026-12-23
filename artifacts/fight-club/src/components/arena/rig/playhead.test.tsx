@@ -3,7 +3,7 @@ import { PHASES } from "../arena-stage";
 import { BEAT_MS as LIVE_BEAT_MS, HOLD_MS as LIVE_HOLD_MS, PHASE_MS as LIVE_PHASE_MS } from "../bout-stage";
 import { BEAT_MS, CLOCK_PHASES, HOLD_MS, PHASE_MS, readClock, totalMs } from "./clock";
 import { crank } from "./crank";
-import { createPlayhead, type Snapshot } from "./playhead";
+import { createPlayhead, type Playhead, type Snapshot } from "./playhead";
 
 function make(beats = 3) {
   const clock = crank();
@@ -168,5 +168,320 @@ describe("playhead", () => {
     leave();
     clock.advance(48);
     expect(fn.mock.calls.length).toBe(calls);
+  });
+});
+
+describe("playhead time", () => {
+  it("takes time from the timestamps, not from how many frames came", () => {
+    for (const frame of [3, 16, 50, 125]) {
+      const { head, clock } = make();
+      head.play();
+      clock.advance(1000, frame);
+      expect(head.read().ms, `frame ${frame}`).toBeCloseTo(1000, 6);
+    }
+  });
+
+  it("scales elapsed time by the speed and keeps the position when it changes", () => {
+    const { head, clock } = make();
+    head.setSpeed(2);
+    head.play();
+    clock.advance(500);
+    expect(head.read().ms).toBeCloseTo(1000, 6);
+    head.setSpeed(0.5);
+    expect(head.read().ms).toBeCloseTo(1000, 6);
+    clock.advance(400);
+    expect(head.read().ms).toBeCloseTo(1200, 6);
+  });
+
+  it("ignores a speed that is not a positive number", () => {
+    const { head, clock } = make();
+    head.play();
+    clock.advance(200);
+    for (const bad of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) head.setSpeed(bad);
+    clock.advance(200);
+    expect(head.read().ms).toBeCloseTo(400, 6);
+  });
+
+  it("keeps the remainder across a pause, whatever the pause lasted", () => {
+    const { head, clock } = make();
+    head.play();
+    clock.advance(1000);
+    head.pause();
+    expect(head.read().ms).toBeCloseTo(1000, 6);
+    clock.advance(60_000);
+    head.play();
+    clock.advance(500);
+    expect(head.read().ms).toBeCloseTo(1500, 6);
+  });
+
+  it("counts a long frame in full when the tab is in front", () => {
+    const { head, clock } = make();
+    head.play();
+    clock.advance(4000, 400);
+    expect(head.read().ms).toBeCloseTo(4000, 6);
+    clock.advance(352, 352);
+    expect(head.read().ms).toBeCloseTo(4352, 6);
+  });
+
+  it("ignores a timestamp that is not a number, and a seek to one", () => {
+    const { head, clock, onDone } = make(1);
+    head.play();
+    clock.advance(100);
+    const at = head.read().ms;
+    for (const bad of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) clock.tick(bad);
+    expect(head.read()).toMatchObject({ ms: at, playing: true });
+    head.pause();
+    for (const bad of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) head.seek(bad);
+    expect(head.read().ms).toBe(at);
+    head.play();
+    clock.advance(100);
+    expect(head.read().ms).toBeCloseTo(at + 100, 6);
+    expect(Number.isNaN(head.read().ms)).toBe(false);
+    expect(onDone).not.toHaveBeenCalled();
+  });
+
+  it("does not complete from a seek to nothing: only when the time has reached the end", () => {
+    const { head, clock, onDone } = make(1);
+    head.seek(Number.NaN);
+    head.play();
+    clock.advance(200);
+    expect(onDone).not.toHaveBeenCalled();
+    expect(head.read()).toMatchObject({ ms: expect.any(Number), done: false, playing: true });
+    expect(head.read().ms).toBeCloseTo(200, 6);
+  });
+
+  it("never runs backwards when a timestamp is older than the last one", () => {
+    const { head, clock } = make();
+    head.play();
+    clock.advance(300);
+    const at = head.read().ms;
+    clock.tick(clock.now - 100);
+    expect(head.read().ms).toBe(at);
+    clock.advance(100);
+    expect(head.read().ms).toBeCloseTo(at + 100, 6);
+  });
+
+  it("completes exactly once and emits the end time, even when one frame overshoots", () => {
+    const { head, clock, onDone, seen } = make(1);
+    head.play();
+    clock.advance(totalMs(1) - 30);
+    clock.advance(200, 200);
+    clock.advance(400, 200);
+    expect(onDone).toHaveBeenCalledTimes(1);
+    expect(head.read()).toMatchObject({ ms: totalMs(1), done: true, playing: false });
+    expect(seen.filter((s) => s.ms === totalMs(1) && !s.playing && s.done).length).toBe(1);
+    expect(clock.running).toBe(0);
+  });
+
+  describe("a tick already queued when a command arrives", () => {
+    const stale = (command: (head: Playhead) => void) => {
+      const rig = make();
+      rig.head.play();
+      rig.clock.advance(200);
+      rig.clock.queue();
+      command(rig.head);
+      const before = rig.head.read();
+      rig.clock.flush();
+      return { ...rig, before };
+    };
+
+    it("falls through after a pause", () => {
+      const { head, before } = stale((h) => h.pause());
+      expect(head.read()).toEqual(before);
+      expect(head.read()).toMatchObject({ playing: false });
+      expect(head.read().ms).toBeCloseTo(200, 6);
+    });
+
+    it("falls through after a seek", () => {
+      const { head, before, clock } = stale((h) => h.seek(5000));
+      expect(head.read()).toEqual(before);
+      expect(head.read().ms).toBe(5000);
+      expect(clock.running).toBe(1);
+    });
+
+    it("falls through after a restart", () => {
+      const { head, before, clock } = stale((h) => h.restart());
+      expect(head.read()).toEqual(before);
+      expect(head.read().ms).toBe(0);
+      expect(clock.running).toBe(1);
+    });
+
+    it("is still the pending frame after a speed change, which cancels nothing: it counts at the new speed", () => {
+      const { head, clock } = make();
+      head.play();
+      clock.advance(200);
+      clock.queue();
+      head.setSpeed(2);
+      expect(head.read().ms).toBeCloseTo(200, 6);
+      clock.flush();
+      expect(head.read().ms).toBeCloseTo(232, 6);
+      expect(clock.running).toBe(1);
+    });
+
+    it("falls through after a pause and a replay", () => {
+      const { head, before, clock } = stale((h) => { h.pause(); h.play(); });
+      expect(head.read()).toEqual(before);
+      expect(head.read().ms).toBeCloseTo(200, 6);
+      expect(clock.running).toBe(1);
+    });
+  });
+});
+
+describe("a command issued by a listener during a delivery", () => {
+  /** Two listeners: the first runs `command` once when `when` says so; the second only records. */
+  function twoListeners(beats: number, when: (s: Snapshot) => boolean, command: (head: Playhead) => void) {
+    const rig = make(beats);
+    rig.head.subscribe((s) => { // `make` already added a recorder; this is the commander
+      if (!fired && when(s)) { fired = true; command(rig.head); }
+    });
+    let fired = false;
+    const second: Snapshot[] = [];
+    rig.head.subscribe((s) => second.push(s));
+    return { ...rig, second, fired: () => fired };
+  }
+  const atEnd = (s: Snapshot) => s.done;
+  const midRun = (s: Snapshot) => s.playing && s.ms > 0;
+
+  it("lets a restart during the completion emit end the old delivery: no stale verdict, no onDone", () => {
+    const rig = twoListeners(1, atEnd, (h) => h.restart());
+    rig.head.play();
+    rig.clock.advance(totalMs(1));
+    expect(rig.fired()).toBe(true);
+    expect(rig.second.at(-1)).toEqual(rig.head.read());
+    expect(rig.second.at(-1)).toMatchObject({ ms: 0, playing: true, done: false });
+    expect(rig.second.some((s) => s.done)).toBe(false);
+    expect(rig.onDone).not.toHaveBeenCalled();
+    rig.clock.advance(totalMs(1) + 100);
+    expect(rig.onDone).toHaveBeenCalledTimes(1);
+  });
+
+  it("lets a seek during the completion emit end the old delivery", () => {
+    const rig = twoListeners(1, atEnd, (h) => h.seek(1000));
+    rig.head.play();
+    rig.clock.advance(totalMs(1));
+    expect(rig.second.at(-1)).toEqual(rig.head.read());
+    expect(rig.second.at(-1)).toMatchObject({ ms: 1000, playing: false });
+    expect(rig.second.some((s) => s.done)).toBe(false);
+    expect(rig.onDone).not.toHaveBeenCalled();
+  });
+
+  it("keeps the verdict when a pause arrives during the completion emit, since the bout had already stopped", () => {
+    const rig = twoListeners(1, atEnd, (h) => h.pause());
+    rig.head.play();
+    rig.clock.advance(totalMs(1) + 100);
+    expect(rig.second.at(-1)).toMatchObject({ ms: totalMs(1), done: true, playing: false });
+    expect(rig.onDone).toHaveBeenCalledTimes(1);
+  });
+
+  for (const [name, command, expected] of [
+    ["restart", (h: Playhead) => h.restart(), { ms: 0, playing: true }],
+    ["seek", (h: Playhead) => h.seek(5000), { ms: 5000, playing: true }],
+    ["pause", (h: Playhead) => h.pause(), { playing: false }],
+  ] as const) {
+    it(`lets a ${name} during a mid-run tick end that delivery: the second listener never ends on the old tick`, () => {
+      const rig = twoListeners(3, midRun, command);
+      rig.head.play();
+      rig.clock.advance(16);
+      expect(rig.fired()).toBe(true);
+      expect(rig.second.at(-1)).toEqual(rig.head.read());
+      expect(rig.second.at(-1)).toMatchObject(expected);
+      rig.clock.advance(48);
+      expect(rig.second.at(-1)).toEqual(rig.head.read());
+    });
+  }
+});
+
+describe("a speed change", () => {
+  it("never delivers, so a listener that sets the speed on every tick cannot loop", () => {
+    const { head, clock } = make();
+    const second: Snapshot[] = [];
+    head.subscribe((s) => { if (s.playing && s.ms >= 16) head.setSpeed(2); });
+    head.subscribe((s) => second.push(s));
+    head.play();
+    expect(() => clock.advance(500)).not.toThrow();
+    // 16 ms at speed 1, then the rest at speed 2.
+    expect(head.read().ms).toBeCloseTo(16 + (500 - 16) * 2, 6);
+    expect(second.at(-1)).toEqual(head.read());
+    expect(second.length).toBe(1 + Math.ceil(500 / 16));
+  });
+
+  it("changes nothing a listener can see: no snapshot, and the delivery in progress goes on", () => {
+    const { head, clock } = make();
+    const second: Snapshot[] = [];
+    let fired = false;
+    head.subscribe((s) => { if (!fired && s.playing && s.ms > 0) { fired = true; head.setSpeed(3); } });
+    head.subscribe((s) => second.push(s));
+    head.play();
+    const before = second.length;
+    clock.advance(16);
+    expect(second.length).toBe(before + 1);
+    expect(second.at(-1)).toMatchObject({ ms: 16, playing: true });
+    const seen = vi.fn();
+    head.subscribe(seen);
+    head.setSpeed(3);
+    head.setSpeed(0.5);
+    expect(seen).not.toHaveBeenCalled();
+  });
+
+  it("keeps the position exact: time so far counts at the old speed, the rest at the new", () => {
+    const { head, clock } = make();
+    head.play();
+    clock.advance(7, 7);
+    head.setSpeed(3);
+    expect(head.read().ms).toBe(7);
+    clock.advance(10, 10);
+    expect(head.read().ms).toBeCloseTo(37, 6);
+    head.setSpeed(1);
+    clock.advance(5, 5);
+    expect(head.read().ms).toBeCloseTo(42, 6);
+  });
+
+  it("is a no-op for the speed it already has", () => {
+    const { head, clock } = make();
+    head.play();
+    clock.advance(100);
+    const seen = vi.fn();
+    head.subscribe(seen);
+    head.setSpeed(1);
+    expect(seen).not.toHaveBeenCalled();
+    clock.advance(100);
+    expect(head.read().ms).toBeCloseTo(200, 6);
+  });
+});
+
+describe("a seek that changes nothing", () => {
+  it("to the end, from a completion listener, leaves the verdict to be delivered", () => {
+    const { head, clock, onDone } = make(1);
+    head.subscribe((s) => { if (s.done) head.seek(head.total); });
+    head.play();
+    clock.advance(totalMs(1));
+    expect(head.read()).toMatchObject({ ms: totalMs(1), done: true, playing: false });
+    expect(onDone).toHaveBeenCalledTimes(1);
+  });
+
+  it("while stopped at the position it already holds neither notifies nor halts anything", () => {
+    const { head, clock } = make();
+    head.seek(500);
+    const seen = vi.fn();
+    head.subscribe(seen);
+    head.seek(500);
+    expect(seen).not.toHaveBeenCalled();
+    head.play();
+    clock.advance(100);
+    expect(head.read().ms).toBeCloseTo(600, 6);
+  });
+
+  it("still cancels the verdict when it moves away from the end, and a replay still does too", () => {
+    const away = make(1);
+    away.head.subscribe((s) => { if (s.done) away.head.seek(1000); });
+    away.head.play();
+    away.clock.advance(totalMs(1));
+    expect(away.onDone).not.toHaveBeenCalled();
+    const again = make(1);
+    again.head.subscribe((s) => { if (s.done) again.head.play(); });
+    again.head.play();
+    again.clock.advance(totalMs(1));
+    expect(again.onDone).not.toHaveBeenCalled();
+    expect(again.head.read()).toMatchObject({ ms: 0, playing: true });
   });
 });

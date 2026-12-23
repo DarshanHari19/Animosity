@@ -1,8 +1,10 @@
 /**
  * The clock owner: the only thing that advances time. The stage and the lab only read it, so wiring the
  * live bout later means handing them a different owner.
+ *
+ * Time is elapsed time: each frame adds the gap between its timestamp and the last one, scaled by the speed.
+ * No frame is counted and nothing is scheduled ahead, so a pause keeps the remainder and a speed change keeps the position.
  */
-import { animateValue } from "framer-motion";
 import { readClock, stepMs, totalMs, type Reading } from "./clock";
 
 export type Snapshot = Reading & { playing: boolean };
@@ -20,58 +22,125 @@ export type Playhead = {
   setSpeed(speed: number): void;
 };
 
-type Driver = NonNullable<Parameters<typeof animateValue<number>>[0]["driver"]>;
+/**
+ * A source of frames. `driver(tick)` hands back a running handle: `start` asks for frames, each calling `tick` with a
+ * timestamp in ms; `stop` cancels the pending one; `now` reads the same timeline, so the first frame has a baseline.
+ */
+export type Driver = (tick: (timestamp: number) => void) => { start(): void; stop(): void; now(): number };
 
-export function createPlayhead(beats: number, { onDone, driver }: { onDone?: () => void; driver?: Driver } = {}): Playhead {
+/**
+ * The browser's frames: one `requestAnimationFrame` pending at a time, cancelled on stop. A frame is stamped with
+ * `performance.now()` when it runs rather than with the argument `requestAnimationFrame` passes, so the baseline and
+ * every tick come from one clock (jsdom's frame timestamps start from a different origin).
+ *
+ * Time in the foreground is counted in full: a long frame (a slow task, a resize) advances the bout by as long as it took.
+ * Time spent in the background is not. While the tab is hidden the clock stands still, so the bout comes back where it
+ * left off instead of jumping ahead; the listener for that lives only while the driver runs.
+ */
+export const browserDriver: Driver = (tick) => {
+  let handle = 0;
+  let running = false;
+  let skipped = 0;
+  let hiddenAt: number | null = null;
+  const clock = () => performance.now() - skipped;
+  const hidden = () => document.visibilityState === "hidden";
+  const visibility = () => {
+    if (hidden()) hiddenAt ??= performance.now();
+    else if (hiddenAt !== null) {
+      skipped += performance.now() - hiddenAt;
+      hiddenAt = null;
+    }
+  };
+  const frame = () => {
+    if (!running) return;
+    handle = requestAnimationFrame(frame);
+    if (!hidden()) tick(clock());
+  };
+  return {
+    start() {
+      running = true;
+      visibility();
+      document.addEventListener("visibilitychange", visibility);
+      handle = requestAnimationFrame(frame);
+    },
+    stop() {
+      running = false;
+      document.removeEventListener("visibilitychange", visibility);
+      cancelAnimationFrame(handle);
+    },
+    now: clock,
+  };
+};
+
+export function createPlayhead(beats: number, { onDone, driver = browserDriver }: { onDone?: () => void; driver?: Driver } = {}): Playhead {
   const total = totalMs(beats);
   const listeners = new Set<(s: Snapshot) => void>();
   let ms = 0;
   let speed = 1;
   let playing = false;
   let stop = () => {};
+  // Counts the commands that change the run (a halt or a start). A delivery that finds the count moved on is stale:
+  // a listener issued a command, whose own delivery is newer, so the old one stops and its verdict is not given.
+  let generation = 0;
 
   const read = (): Snapshot => ({ ...readClock(ms, beats), playing });
   const emit = () => {
     const snapshot = read();
-    for (const listener of listeners) listener(snapshot);
+    const mine = generation;
+    for (const listener of listeners) {
+      if (mine !== generation) return;
+      listener(snapshot);
+    }
   };
 
+  /** Counts the time up to now at the current speed, without telling anyone. A no-op when nothing is running. */
+  let settle = () => {};
+
   function start() {
-    // Cleanup retires the callbacks before stopping: a late tick must not overwrite a seek or a pause.
+    generation++;
+    // Cleanup retires the callback before stopping: a late tick must not overwrite a seek or a pause.
     let live = true;
-    const controls = animateValue({
-      keyframes: [ms, total],
-      // Speed is folded into the duration: Motion's own `speed` setter reads the wall clock, not the driver.
-      duration: (total - ms) / speed,
-      ease: "linear",
-      driver,
-      onUpdate: (value) => {
-        if (!live) return;
-        ms = value;
-        emit();
-      },
-      onComplete: () => {
-        if (!live) return;
-        halt();
-        ms = total;
-        emit();
-        onDone?.();
-      },
+    let last = 0;
+    const advance = (timestamp: number) => {
+      if (!live || !Number.isFinite(timestamp)) return;
+      // A timestamp older than the last one (a frame stamped before the baseline) adds nothing.
+      const gap = Number.isFinite(last) ? Math.max(timestamp - last, 0) : 0;
+      ms = Math.min(ms + gap * speed, total);
+      last = Math.max(Number.isFinite(last) ? last : timestamp, timestamp);
+    };
+    const frames = driver((timestamp) => {
+      if (!live) return;
+      advance(timestamp);
+      if (ms < total) return emit();
+      halt();
+      const run = generation;
+      emit();
+      // A command from a listener has started something newer; this run's verdict is no longer the news.
+      if (run === generation) onDone?.();
     });
-    stop = () => { live = false; controls.stop(); };
+    last = frames.now();
+    settle = () => advance(frames.now());
+    stop = () => { live = false; frames.stop(); };
+    frames.start();
   }
 
   function halt() {
+    generation++;
     stop();
     stop = () => {};
+    settle = () => {};
     playing = false;
   }
 
   /** Jumps to a time and carries on playing if it was. */
   function seek(to: number) {
+    if (!Number.isFinite(to)) return;
+    const target = readClock(to, beats).ms;
+    // Stopped where it already is: nothing changes, so nothing is cancelled (a verdict in delivery stays the news) or announced.
+    if (!playing && target === ms) return;
     const was = playing;
     halt();
-    ms = readClock(to, beats).ms;
+    ms = target;
     playing = was && ms < total;
     if (playing) start();
     emit();
@@ -111,11 +180,11 @@ export function createPlayhead(beats: number, { onDone, driver }: { onDone?: () 
       play();
     },
     setSpeed(next) {
+      if (!(next > 0) || !Number.isFinite(next) || next === speed) return;
+      // The speed is not part of a snapshot, so this neither notifies nor ends a delivery. The time so far counts at the
+      // old speed and the pending frame carries on at the new one, so the position stays exact.
+      settle();
       speed = next;
-      if (!playing) return;
-      halt();
-      playing = true;
-      start();
     },
   };
 }
