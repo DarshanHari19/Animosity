@@ -72,7 +72,8 @@ export const browserDriver: Driver = (tick) => {
   };
 };
 
-export function createPlayhead(beats: number, { onDone, driver = browserDriver }: { onDone?: () => void; driver?: Driver } = {}): Playhead {
+export function createPlayhead(beats: number, { onDone, driver = browserDriver, onListenerError = (error) => console.error(error) }:
+  { onDone?: () => void; driver?: Driver; onListenerError?: (error: unknown) => void } = {}): Playhead {
   const total = totalMs(beats);
   const listeners = new Set<(s: Snapshot) => void>();
   let ms = 0;
@@ -89,7 +90,8 @@ export function createPlayhead(beats: number, { onDone, driver = browserDriver }
     const mine = generation;
     for (const listener of listeners) {
       if (mine !== generation) return;
-      listener(snapshot);
+      // One listener's failure is its own: the others are still told, and the clock goes on to whatever it was doing (a verdict, a pause).
+      try { listener(snapshot); } catch (error) { onListenerError(error); }
     }
   };
 

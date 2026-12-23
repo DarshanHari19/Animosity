@@ -485,3 +485,43 @@ describe("a seek that changes nothing", () => {
     expect(again.head.read()).toMatchObject({ ms: 0, playing: true });
   });
 });
+
+describe("a listener that throws", () => {
+  const boom = () => { throw new Error("Fictional listener failure"); };
+  const withBadListener = () => {
+    const clock = crank();
+    const onDone = vi.fn(), onListenerError = vi.fn();
+    const head = createPlayhead(2, { onDone, onListenerError, driver: clock.driver });
+    head.subscribe(boom);
+    const seen: Snapshot[] = [];
+    head.subscribe((s) => seen.push(s));
+    return { clock, head, onDone, onListenerError, seen };
+  };
+
+  it("does not stop the others from being told, and the failure is reported, not lost", () => {
+    const { clock, head, onListenerError, seen } = withBadListener();
+    head.play();
+    clock.advance(100);
+    expect(seen.length).toBeGreaterThan(1);
+    expect(onListenerError).toHaveBeenCalled();
+    expect(onListenerError.mock.calls[0]![0]).toEqual(new Error("Fictional listener failure"));
+  });
+
+  it("still gives the verdict on the last frame", () => {
+    const { clock, head, onDone, seen } = withBadListener();
+    head.play();
+    clock.advance(totalMs(2));
+    expect(onDone).toHaveBeenCalledTimes(1);
+    expect(seen.at(-1)).toMatchObject({ done: true, playing: false });
+    expect(clock.running).toBe(0);
+  });
+
+  it("still pauses when the pause is announced to it", () => {
+    const { clock, head } = withBadListener();
+    head.play();
+    clock.advance(500);
+    expect(() => head.pause()).not.toThrow();
+    expect(head.read().playing).toBe(false);
+    expect(clock.running).toBe(0);
+  });
+});

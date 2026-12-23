@@ -234,11 +234,23 @@ export function RigStage({ red, blue, bout, playhead, reducedMotion, onReady, la
       setBeat(beat);
       setHolding(phase === "hold");
     };
-    const draw = (at: Snapshot) => show(at, reducedMotion ? heldFrame(timeline, at.ms) : frameAt(timeline, at.ms));
+    // A frame that can't be drawn is the stage's failure, told once and thrown from render (see `broken`); it is never the clock's, which
+    // keeps counting and keeps telling everyone else.
+    let failed = false;
+    const fail = (error: unknown) => {
+      if (failed) return;
+      failed = true;
+      setBroken({ error });
+    };
+    const draw = (at: Snapshot) => {
+      if (failed) return;
+      try { show(at, reducedMotion ? heldFrame(timeline, at.ms) : frameAt(timeline, at.ms)); } catch (error) { fail(error); }
+    };
     const solved = () => preparedBeats(timeline) > Math.min(playhead.read().beat, timeline.segments.length - 1);
     const arrive = () => {
       draw(playhead.read());
-      if (announced.current === bout) return;
+      // A first frame that could not be drawn is not a stage that is ready.
+      if (failed || announced.current === bout) return;
       announced.current = bout;
       ready.current?.();
     };
@@ -261,7 +273,7 @@ export function RigStage({ red, blue, bout, playhead, reducedMotion, onReady, la
           arrive();
         }
       } catch (error) {
-        return setBroken({ error });
+        return fail(error);
       }
       if (!done) timer = setTimeout(slice, 0);
     };
