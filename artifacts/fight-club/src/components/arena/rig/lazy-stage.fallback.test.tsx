@@ -1,7 +1,7 @@
 // When the stage can't be had: every way it can go wrong (a load that rejects or never ends, a stage that never says it is ready, one
 // that throws while drawing) ends in the same place, once: the stand-in shows and `onError` is called, so the bout plays on without it.
 import { act, cleanup, render, screen } from "@testing-library/react";
-import { useEffect, type ComponentProps } from "react";
+import { useEffect, useLayoutEffect, type ComponentProps } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { soloBout } from "./bout";
 import { LazyRigStage, READY_TIMEOUT_MS } from "./lazy-stage";
@@ -13,6 +13,8 @@ const seam = vi.hoisted(() => ({
   claims: [] as { names: string[]; terrain: string; resolve(l: unknown): void; reject(e: unknown): void; released: number }[],
   stage: null as null | StageProps,
   mode: "calm" as "calm" | "throws",
+  /** Run in every commit of the stage, in its layout phase: where a stage that was kept hold of can still say something. */
+  onCommit: null as null | (() => void),
 }));
 
 vi.mock("./preload", () => ({
@@ -29,6 +31,7 @@ function FakeStage(props: StageProps) {
   seam.stage = props;
   if (seam.mode === "throws") throw new Error("Fictional drawing failure");
   useEffect(() => { seam.stage = props; });
+  useLayoutEffect(() => { seam.onCommit?.(); });
   return <div data-testid="fake-stage" />;
 }
 const loaded = { RigStage: FakeStage, createPlayhead } as unknown as Loaded;
@@ -46,7 +49,7 @@ const ready = () => act(() => seam.stage!.onReady!());
 
 beforeEach(() => {
   vi.useFakeTimers();
-  seam.claims = []; seam.stage = null; seam.mode = "calm";
+  seam.claims = []; seam.stage = null; seam.mode = "calm"; seam.onCommit = null;
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); });
@@ -231,6 +234,38 @@ describe("a bout that replaced another", () => {
     await act(async () => { old.resolve(loaded); await Promise.resolve(); });
     expect(screen.queryByTestId("fake-stage")).toBeNull();
     expect(screen.getByTestId("fallback")).toBeInTheDocument();
+  });
+});
+
+describe("a replacement bout, in the order React commits it", () => {
+  it("is not made ready by the old stage speaking in the commit that replaced it, before the old one is cleaned up", async () => {
+    const onReady = vi.fn(), onError = vi.fn();
+    const { rerender } = render(<LazyRigStage {...props({ onReady, onError })} />);
+    await arrive();
+    const retained = seam.stage!.onReady!;
+    seam.onCommit = () => { seam.onCommit = null; retained(); };
+    rerender(<LazyRigStage {...props({ onReady, onError, bout: another, playhead: createPlayhead(1) })} />);
+    expect(onReady, "the old stage's word is not the new one's").not.toHaveBeenCalled();
+    act(() => seam.stage!.onReady!());
+    expect(onReady).toHaveBeenCalledTimes(1);
+    await act(async () => { await vi.advanceTimersByTimeAsync(READY_TIMEOUT_MS * 2); });
+    expect(onError).not.toHaveBeenCalled();
+  });
+
+  it("takes no claim and sets no timer for a replacement that the cached stage fails to draw at once", async () => {
+    const onError = vi.fn();
+    const { rerender } = render(<LazyRigStage {...props({ onError })} />);
+    await arrive();
+    expect(seam.claims).toHaveLength(1);
+    seam.mode = "throws";
+    rerender(<LazyRigStage {...props({ onError, bout: another, playhead: createPlayhead(1) })} />);
+    expect(screen.getByTestId("still")).toBeInTheDocument();
+    expect(onError).toHaveBeenCalledTimes(1);
+    // The first bout's claim is let go of; nothing was claimed for the second, so nothing is left to let go of, and nothing is timed.
+    expect(seam.claims.every((c) => c.released === 1), `claims let go of: ${seam.claims.map((c) => c.released)}`).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
+    await act(async () => { await vi.advanceTimersByTimeAsync(READY_TIMEOUT_MS * 2); });
+    expect(onError).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -6,7 +6,7 @@
  * ends the same way, once: `still` is shown in place of the stage and `onError` is called, so the owner can carry the bout on
  * without it. Nothing the stage says after that is passed on.
  */
-import { Component, useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
+import { Component, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import type { RigStage } from "./rig-stage";
 import { claimBout } from "./preload";
 import type { Species } from "./types";
@@ -90,9 +90,18 @@ export function LazyRigStage({ fallback = null, still, onError, onReady, ...prop
     latest.current.onError?.();
   }, []);
 
+  // Which show is the live one is settled in the layout phase, which is before the stage of that commit says anything and before
+  // passive effects run: a show that is replaced is retired in the replacing commit's cleanup, so that what its stage still says
+  // in that commit is not taken for the new show's.
+  useLayoutEffect(() => {
+    show.dead = false;
+    return () => { show.dead = true; };
+  }, [show]);
+
   // One claim for as long as the bout is on show: shared with the page that preloaded it, and let go of on a change, a give-up or an exit.
   useEffect(() => {
-    show.dead = false;
+    // A stage that was kept can fail to draw the very first render of a bout, and give up before this has run: nothing is claimed or timed then.
+    if (show.failed) return;
     if (!show.ready) show.timer = setTimeout(() => giveUp(show), READY_TIMEOUT_MS);
     const claim = claimBout([red, blue], terrain);
     let held = true;
@@ -102,7 +111,6 @@ export function LazyRigStage({ fallback = null, still, onError, onReady, ...prop
       () => giveUp(show),
     );
     return () => {
-      show.dead = true;
       clearTimeout(show.timer);
       show.letGo?.();
     };
