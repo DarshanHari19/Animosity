@@ -4,6 +4,8 @@ import type { Animal, FightResponse } from "@workspace/api-client-react";
 import { PickerStage } from "@/components/arena/picker-stage";
 import { VsStage } from "@/components/arena/vs-stage";
 import { BoutStage } from "@/components/arena/bout-stage";
+import { loadBout } from "@/components/arena/rig/lazy-stage";
+import type { Species } from "@/components/arena/rig/types";
 import { VerdictStage } from "@/components/arena/verdict-stage";
 import { useReducedMotion } from "@/hooks/use-reduced-motion";
 import { usePageMetadata } from "@/hooks/use-page-metadata";
@@ -234,6 +236,14 @@ export default function Home() {
   const byName = (n: string) => list.find((x) => x.name === n);
   const red = fight ? byName(fight.sel.a) : undefined;
   const blue = fight ? byName(fight.sel.b) : undefined;
+
+  // While the VS screen shows, fetch what the bout will need (the stage, the clock, the two animals), so the arena's first paint
+  // isn't the stage's cold start. A failed fetch is no reason to hold anything back: the bout falls back on its own.
+  const vsRed = stage === "vs" ? red?.name : undefined;
+  const vsBlue = stage === "vs" ? blue?.name : undefined;
+  useEffect(() => {
+    if (vsRed && vsBlue) loadBout([vsRed, vsBlue] as Species[]).catch(() => {});
+  }, [vsRed, vsBlue]);
 
   if (stage !== "picker" && fight && red && blue) {
     const wrap = (node: ReactElement) => <main className={reducedMotion ? "reduced-motion" : undefined}>{node}</main>;

@@ -4,6 +4,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Home from "./home";
 import { DAILY_STORAGE_KEY } from "@/lib/daily-storage";
 import { animals, jsonResponse, responseFixture } from "../test/fixtures";
+import { loadBout } from "@/components/arena/rig/lazy-stage";
+
+// The real stage loader, watched.
+vi.mock("@/components/arena/rig/lazy-stage", async (original) => {
+  const real = await original<typeof import("@/components/arena/rig/lazy-stage")>();
+  return { ...real, loadBout: vi.fn(real.loadBout) };
+});
 
 // A small, known schedule so these tests do not depend on the curated list. Day 0 is 2026-12-15.
 vi.mock("@/content/daily", () => ({
@@ -19,10 +26,16 @@ let fetchMock: ReturnType<typeof vi.fn<typeof fetch>>;
 let fightReply: () => Promise<Response>;
 let clients: QueryClient[];
 
+/** Five 3 s beats and the 1.5 s hold, plus the one 16 ms frame the verdict is delivered on. */
+const BOUT_MS = 16500 + 16;
+
 async function advance(ms = 0) {
+  // The rig stage and its two animals are fetched on demand, and fake timers can't advance an import: let those land, and let
+  // React mount what they bring, before any time passes. The stage then starts the clock at once, as it does in a browser.
+  await act(async () => { await vi.dynamicImportSettled(); await vi.advanceTimersByTimeAsync(0); });
   let left = ms;
   do {
-    const step = Math.min(left, 250);
+    const step = Math.min(left, 250); // divides the 750 ms phase and 1500 ms hold
     await act(async () => { await vi.advanceTimersByTimeAsync(step); });
     left -= step;
   } while (left > 0);
@@ -49,7 +62,7 @@ async function openDaily(day: number, path = `/daily/${day}`) {
 
 const ring = async () => {
   fireEvent.click(screen.getByRole("button", { name: "Ring the bell" }));
-  await advance(16500);
+  await advance(BOUT_MS);
 };
 
 beforeEach(() => {
@@ -89,6 +102,12 @@ describe("Daily entry: VS first, never the verdict", () => {
     expect(screen.queryByTestId("stage-verdict")).not.toBeInTheDocument();
     expect(screen.queryByTestId("text-kicker")).not.toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(/Lion favored|judges' card|too close to call\./i);
+  });
+
+  it("fetches the day's two animals and the stage while the VS screen shows", async () => {
+    await openDaily(0);
+    expect(loadBout).toHaveBeenCalledTimes(1);
+    expect(loadBout).toHaveBeenCalledWith(["Lion", "Grizzly bear"]);
   });
 
   it("sends the fight POST once, with the entry's pair, floor and rules, and nothing else", async () => {
@@ -253,7 +272,7 @@ describe("Daily call, record and streak", () => {
     await openDaily(0);
     fireEvent.click(screen.getByTestId("call-a"));
     fireEvent.click(screen.getByRole("button", { name: "Ring the bell" }));
-    await advance(16500);
+    await advance(BOUT_MS);
     expect(screen.getByTestId("text-your-call")).toHaveTextContent("isn't scored");
     expect(stored()).toBeNull();
     expect(screen.queryByTestId("text-daily-streak")).not.toBeInTheDocument();

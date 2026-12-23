@@ -3,10 +3,13 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Animal, FightInputEnvironment, FightInputMode, FightResponse } from "@workspace/api-client-react";
 import Home from "./home";
-import { FIGURE_REFERENCE, figureSize } from "@/components/arena/animal-figure";
 import { slug } from "@/components/arena/fighter-card";
 import { animals, deferred, jsonResponse, responseFixture } from "../test/fixtures";
-import { isSixFigureRounding, parseTransform, sixFigureError } from "../test/css";
+import { loadBout } from "@/components/arena/rig/lazy-stage";
+import { renderedPolygons } from "@/components/arena/rig/dom";
+import { rigExtent } from "@/components/arena/rig/pose";
+import { RIGS } from "@/components/arena/rig/rigs/registry";
+import type { Species } from "@/components/arena/rig/types";
 
 // Keep these picker and bout tests independent of the real clock and the real daily schedule: a daily
 // whose animals aren't in the fixture roster never shows the Today's bout card. Daily behavior is
@@ -16,14 +19,27 @@ vi.mock("@/content/daily", () => ({
   DAILY_BOUTS: [{ a: "Fixture only A", b: "Fixture only B", environment: "land", mode: "forced_fight" }],
 }));
 
+// The real stage loader, watched: what the pages ask it to fetch, and when.
+vi.mock("@/components/arena/rig/lazy-stage", async (original) => {
+  const real = await original<typeof import("@/components/arena/rig/lazy-stage")>();
+  return { ...real, loadBout: vi.fn(real.loadBout) };
+});
+
 // Exercise the real generated hooks and JSON transport, but forbid live requests.
 let fetchMock: ReturnType<typeof vi.fn<typeof fetch>>;
 let animalReply: () => Promise<Response>;
 let fightReply: () => Promise<Response>;
 let clients: QueryClient[];
 
+/** The clock counts in 16 ms frames: a moment is on screen from the first frame at or after it. */
+const FRAME = 16;
+/** Five 3 s beats and the 1.5 s hold, plus the one frame the verdict is delivered on. */
+const BOUT_MS = 16500 + FRAME;
+
 async function advance(ms = 0) {
-  // Step so each beat's effect can schedule the next timer between ticks.
+  // The rig stage and its two animals are fetched on demand, and fake timers can't advance an import: let those land, and let
+  // React mount what they bring, before any time passes. The stage then starts the clock at once, as it does in a browser.
+  await act(async () => { await vi.dynamicImportSettled(); await vi.advanceTimersByTimeAsync(0); });
   let left = ms;
   do {
     const step = Math.min(left, 250); // divides the 750 ms phase and 1500 ms hold
@@ -82,7 +98,17 @@ function fightBodies() {
 }
 
 const beatText = () => screen.getByTestId("text-beat").textContent;
-const figure = (side: "red" | "blue") => screen.getByTestId(`figure-${side}`);
+const arena = () => screen.getByTestId("arena-stage");
+const stage = () => screen.getByTestId("rig-stage");
+const drawn = () => screen.getByTestId("rig-scene").innerHTML;
+/** A figure's matrix on the stage: its size, then where it stands. */
+const placed = (side: "red" | "blue") => stage().querySelector(`[data-side="${side}"]`)!.getAttribute("transform")!.slice(7, -1).split(" ").map(Number) as [number, number, number, number, number, number];
+const scaleOf = (side: "red" | "blue") => Math.abs(placed(side)[0]);
+/** How big a figure is painted, as the geometric mean of its width and height: what the cube-root mass rule governs. */
+const paintedSize = (side: "red" | "blue", species: Species) => { const [w, h] = rigExtent(RIGS[species]); return scaleOf(side) * Math.sqrt(w * h); };
+/** Whether a figure's eyes have gone to the dazed ones: the knocked-out loser's, and nobody else's. */
+const dazed = (side: "red" | "blue") => stage().querySelectorAll(`[data-side="${side}"] [data-eyes="dazed"]:not([display])`).length > 0;
+const stars = () => [...stage().querySelectorAll('[data-fx="star"]')].filter((el) => el.getAttribute("points")).length;
 
 function heavyAnimals(): Animal[] {
   return [
@@ -150,7 +176,7 @@ describe("Picker", () => {
     await advance();
     expect(fightBodies()).toEqual([{ animalA: "Lion", animalB: "Lion", environment: "land", mode: "forced_fight", encounter: "face_off" }]);
     fireEvent.click(screen.getByRole("button", { name: "Ring the bell" }));
-    await advance(16500);
+    await advance(BOUT_MS);
     expect(screen.getByTestId("text-outcome")).toHaveTextContent("Lion favored");
   });
 
@@ -435,7 +461,7 @@ describe("VS announcer and call", () => {
     await advance();
     expect(fightBodies()).toHaveLength(1);
     fireEvent.click(screen.getByRole("button", { name: "Ring the bell" }));
-    await advance(16500);
+    await advance(BOUT_MS);
     expect(fightBodies()).toHaveLength(1);
   });
 
@@ -487,7 +513,7 @@ describe("Fight requests", () => {
     pending.resolve(jsonResponse(responseFixture()));
     await advance();
     fireEvent.click(screen.getByRole("button", { name: "Ring the bell" }));
-    await advance(16500);
+    await advance(BOUT_MS);
     expect(screen.getByTestId("text-outcome")).toHaveTextContent("Too close to call");
   });
 
@@ -507,9 +533,42 @@ describe("Fight requests", () => {
     else pending.reject(new Error("Late fictional failure"));
     await advance();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-    await advance(16500);
+    await advance(BOUT_MS);
     expect(screen.getByTestId("text-outcome")).toHaveTextContent("Too close to call");
     expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe("Loading the bout", () => {
+  it("starts fetching the two animals and the stage on the VS screen, before the bell", async () => {
+    await toVs();
+    expect(screen.getByTestId("stage-vs")).toBeInTheDocument();
+    expect(screen.queryByTestId("stage-bout")).not.toBeInTheDocument();
+    expect(loadBout).toHaveBeenCalledWith(["Lion", "Grizzly bear"]);
+  });
+
+  it("starts nothing for a picker visitor", async () => {
+    mountHome();
+    await advance();
+    selectAnimals();
+    expect(loadBout).not.toHaveBeenCalled();
+  });
+
+  it("plays to the verdict, on a still view of the two, when an animal can't be fetched", async () => {
+    // The rigs have no Nile crocodile: its chunk can't come, as if the network had dropped it. Nothing may be left unhandled.
+    animalReply = async () => jsonResponse([{ ...animals[0]!, name: "Nile crocodile" }, animals[1]!]);
+    mountHome();
+    await advance();
+    selectAnimals("Nile crocodile", "Grizzly bear");
+    fireEvent.click(startButton());
+    await advance();
+    expect(loadBout).toHaveBeenCalledWith(["Nile crocodile", "Grizzly bear"]);
+    fireEvent.click(screen.getByRole("button", { name: "Ring the bell" }));
+    await advance(2000);
+    expect(screen.getByTestId("stage-fallback")).toHaveTextContent("Nile crocodile against Grizzly bear");
+    expect(beatText()).toBe("Fictional beat 1.");
+    await advance(BOUT_MS);
+    expect(screen.getByTestId("stage-verdict")).toBeInTheDocument();
   });
 });
 
@@ -519,19 +578,22 @@ describe("Bout playback", () => {
     await toBout();
     expect(beatText()).toBe(response.beats[0]!.text);
     expect(screen.getByTestId("text-progress")).toHaveTextContent("Beat 1 of 5");
+    // Times are from the first frame, which the stage paints as soon as the bell has rung.
+    let now = 0;
+    const at = async (t: number) => { await advance(t - now); now = t; };
     for (let i = 1; i < response.beats.length; i++) {
-      await advance(2999);
+      await at(3000 * i - 1);
       expect(beatText()).toBe(response.beats[i - 1]!.text);
-      await advance(1);
+      await at(3000 * i + FRAME);
       expect(beatText()).toBe(response.beats[i]!.text);
     }
     expect(screen.queryByTestId("stage-verdict")).not.toBeInTheDocument();
-    await advance(3000);
+    await at(15000 + FRAME);
     expect(screen.getByTestId("text-verdict-hold")).toHaveTextContent("The verdict is in");
     expect(screen.queryByTestId("stage-verdict")).not.toBeInTheDocument();
-    await advance(1499);
+    await at(16500 - 1);
     expect(screen.queryByTestId("stage-verdict")).not.toBeInTheDocument();
-    await advance(1);
+    await at(16500 + FRAME);
     expect(screen.getByTestId("stage-verdict")).toBeInTheDocument();
     expect(screen.getByTestId("text-climax")).toHaveTextContent("Fictional beat 5.");
     expect(vi.getTimerCount()).toBe(0);
@@ -570,25 +632,31 @@ describe("Bout playback", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it.each(["Lion", "Grizzly bear"])("advances only %s at a favored Arena finish while the loser tips over", async (animal) => {
+  it.each(["Lion", "Grizzly bear"])("advances only %s at a favored Arena finish while the loser is knocked out", async (animal) => {
     fightReply = async () => jsonResponse(responseFixture({ kind: "favored", animal }));
     await toBout();
-    fireEvent.click(screen.getByRole("button", { name: "Pause" }));
-    for (let i = 0; i < 4; i++) fireEvent.click(screen.getByRole("button", { name: "Next moment" }));
     const [win, lose] = animal === "Lion" ? ["red", "blue"] as const : ["blue", "red"] as const;
-    expect(parseTransform(figure(win).style.transform)).toEqual(win === "red" ? { x: 110, y: 0, rotate: -3 } : { x: -110, y: 0, rotate: 3 });
-    expect(parseTransform(figure(lose).style.transform)).toEqual(lose === "red" ? { x: -10, y: 18, rotate: -78 } : { x: 10, y: 18, rotate: 78 });
-    expect(screen.getByTestId("text-action-banner")).toHaveTextContent(`${animal.toUpperCase()} FINISHES IT`);
+    for (let i = 0; i < 4; i++) fireEvent.click(screen.getByRole("button", { name: "Next moment" }));
+    expect(stage()).toHaveAttribute("data-action", "finish");
+    expect(screen.getByTestId("rig-banner")).toHaveTextContent(`${animal.toUpperCase()} FINISHES IT`);
+    expect([dazed("red"), dazed("blue")]).toEqual([false, false]);
+    // Played on to the settle, the loser sees stars with dazed eyes and the winner is untouched.
+    await advance(2400);
+    expect(dazed(lose)).toBe(true);
+    expect(dazed(win)).toBe(false);
+    expect(stars()).toBeGreaterThan(0);
   });
 
-  it("keeps both figures at rest for an even finish", async () => {
+  it("keeps both figures on their feet for an even finish", async () => {
     fightReply = async () => jsonResponse(responseFixture({ kind: "even" }));
     await toBout();
-    fireEvent.click(screen.getByRole("button", { name: "Pause" }));
     for (let i = 0; i < 4; i++) fireEvent.click(screen.getByRole("button", { name: "Next moment" }));
     expect(screen.getByTestId("text-beat-actor")).toHaveTextContent("No winner");
-    expect(parseTransform(figure("red").style.transform)).toEqual({ x: 0, y: 0, rotate: 0 });
-    expect(parseTransform(figure("blue").style.transform)).toEqual({ x: 0, y: 0, rotate: 0 });
+    expect(stage()).toHaveAttribute("data-action", "breakoff");
+    expect(screen.getByTestId("rig-banner")).toHaveTextContent("BOTH BREAK OFF");
+    await advance(2400);
+    expect([dazed("red"), dazed("blue")]).toEqual([false, false]);
+    expect(stars()).toBe(0);
   });
 
   it("turns off movement under prefers-reduced-motion while text still advances", async () => {
@@ -597,21 +665,24 @@ describe("Bout playback", () => {
       addEventListener: () => {}, removeEventListener: () => {},
     }));
     await toBout();
-    await advance(3000); // charge beat
+    await advance(3000 + FRAME); // charge beat
     expect(beatText()).toBe("Fictional beat 2.");
-    for (const side of ["red", "blue"] as const) {
-      expect(figure(side).style.transform).toBe("");
-      expect(figure(side).dataset.motion).toBe("reduced");
-    }
-    expect(screen.getByTestId("arena-stage")).toHaveClass("reduced-motion");
+    expect(stage()).toHaveAttribute("data-motion", "reduced");
+    expect(screen.getByTestId("rig-scene")).toHaveAttribute("transform", "translate(0 0)");
+    expect(arena()).toHaveClass("reduced-motion");
   });
 
   it("moves the charging animal without reduced motion", async () => {
     await toBout();
-    await advance(3750); // charge beat, contact phase
-    expect(screen.getByTestId("arena-stage").dataset.phase).toBe("contact");
-    expect(parseTransform(figure("blue").style.transform)).toEqual({ x: -130, y: 0, rotate: 4 });
-    expect(figure("blue").dataset.motion).toBe("full");
+    await advance(3000 + FRAME);
+    const from = placed("blue")[4];
+    await advance(750);
+    expect(arena().dataset.phase).toBe("contact");
+    expect(stage()).toHaveAttribute("data-action", "charge");
+    expect(screen.getByTestId("rig-banner")).toHaveTextContent("GRIZZLY BEAR CHARGES");
+    // The blue corner charges to the left.
+    expect(placed("blue")[4]).toBeLessThan(from);
+    expect(stage()).toHaveAttribute("data-motion", "full");
   });
 
   it("preserves cube-root visible figure sizes across the elephant/Komodo mass range", async () => {
@@ -626,28 +697,14 @@ describe("Bout playback", () => {
     await advance();
     fireEvent.click(screen.getByRole("button", { name: "Ring the bell" }));
     await advance();
-    const red = figure("red"), blue = figure("blue");
-    const drawn = (name: string) => figureSize({ name, primary_weapon: "bite" });
-    const redWidth = parseFloat(red.style.width), blueWidth = parseFloat(blue.style.width);
-    // Each width on its own, against a value worked out here from the mass ratio: the drawing with the
-    // larger reference-scaled size is capped at the 36% box, and the other keeps its proportion to it.
-    const raw = [FIGURE_REFERENCE / drawn("African bush elephant"), Math.cbrt(66 / 6000) * FIGURE_REFERENCE / drawn("Komodo dragon")];
-    const top = Math.max(1, ...raw);
-    const [wantRed, wantBlue] = raw.map((r) => (36 * r) / top) as [number, number];
-    expect(redWidth, `red width, want ${wantRed}`).toSatisfy((w: number) => isSixFigureRounding(w, wantRed));
-    expect(blueWidth, `blue width, want ${wantBlue}`).toSatisfy((w: number) => isSixFigureRounding(w, wantBlue));
-    const visible = (redWidth * drawn("African bush elephant")) / (blueWidth * drawn("Komodo dragon"));
-    // A CSS number may be kept to six significant digits (jsdom 31, browsers): allow that rounding on each width, no more.
-    const expected = Math.cbrt(6000 / 66);
-    const rounding = sixFigureError(redWidth) / redWidth + sixFigureError(blueWidth) / blueWidth;
-    expect(Math.abs(visible - expected)).toBeLessThanOrEqual(expected * rounding);
-    expect(blue.style.minWidth).toBe("");
-    expect(red.style.maxWidth).toBe("");
+    // As painted, the elephant stands the cube root of the mass ratio taller than the dragon, whatever the stage's size.
+    const visible = paintedSize("red", "African bush elephant") / paintedSize("blue", "Komodo dragon");
+    expect(visible).toBeCloseTo(Math.cbrt(6000 / 66), 1);
   });
 
   it.each([
-    ["land", "sand"], ["shallow_water", "shallows"], ["deep_water", "ocean"],
-  ] as const)("terrain %s sets the %s stage floor", async (env, floor) => {
+    ["land", "sand", false], ["shallow_water", "shallows", true], ["deep_water", "ocean", true],
+  ] as const)("terrain %s sets the %s stage floor", async (env, floor, wet) => {
     mountHome();
     await advance();
     selectAnimals();
@@ -656,11 +713,8 @@ describe("Bout playback", () => {
     await advance();
     fireEvent.click(screen.getByRole("button", { name: "Ring the bell" }));
     await advance();
-    expect(screen.getByTestId("arena-stage")).toHaveAttribute("data-floor", floor);
-    expect(screen.getByTestId(`floor-${floor}`)).toBeInTheDocument();
-    for (const other of ["sand", "shallows", "ocean"].filter((x) => x !== floor)) {
-      expect(screen.queryByTestId(`floor-${other}`)).not.toBeInTheDocument();
-    }
+    expect(arena()).toHaveAttribute("data-floor", floor);
+    expect(!!screen.queryByTestId("rig-water")).toBe(wet);
   });
 
   it("clears the playback timer when unmounted", async () => {
@@ -671,7 +725,8 @@ describe("Bout playback", () => {
     await advance();
     fireEvent.click(screen.getByRole("button", { name: "Ring the bell" }));
     await advance();
-    expect(vi.getTimerCount()).toBe(1);
+    // Pending: the next animation frame, and the stage still solving the beats to come.
+    expect(vi.getTimerCount()).toBeGreaterThan(0);
     view.unmount();
     expect(vi.getTimerCount()).toBe(0);
   });
@@ -680,29 +735,32 @@ describe("Bout playback", () => {
 describe("Phases, hold, and water", () => {
   it("plays four distinct phases per beat and freezes them when paused", async () => {
     await toBout();
-    await advance(3000);
+    await advance(3000 + FRAME);
     const seen: string[] = [];
     for (let i = 0; i < 4; i++) {
-      seen.push(`${screen.getByTestId("arena-stage").dataset.phase}|${figure("blue").style.transform}`);
+      seen.push(`${arena().dataset.phase}|${drawn()}`);
       await advance(750);
     }
     expect(seen.map((s) => s.split("|")[0])).toEqual(["approach", "contact", "recoil", "settle"]);
-    expect(new Set(seen.map((s) => s.split("|")[1])).size).toBe(4);
+    expect(new Set(seen.map((s) => s.slice(s.indexOf("|")))).size).toBe(4);
     fireEvent.click(screen.getByRole("button", { name: "Pause" }));
-    const phase = screen.getByTestId("arena-stage").dataset.phase;
-    expect(screen.getByTestId("arena-stage")).toHaveClass("paused");
+    const phase = arena().dataset.phase;
+    const held = drawn();
+    expect(arena()).toHaveClass("paused");
     await advance(9000);
-    expect(screen.getByTestId("arena-stage").dataset.phase).toBe(phase);
+    expect(arena().dataset.phase).toBe(phase);
+    expect(drawn()).toBe(held);
     expect(beatText()).toBe("Fictional beat 3.");
     fireEvent.click(screen.getByRole("button", { name: "Replay" }));
-    expect(screen.getByTestId("arena-stage").dataset.phase).toBe("approach");
+    expect(arena().dataset.phase).toBe("approach");
     expect(beatText()).toBe("Fictional beat 1.");
   });
 
   it("holds on The verdict is in, and Skip still works during the hold", async () => {
     await toBout();
-    await advance(15000);
+    await advance(15000 + FRAME);
     expect(screen.getByTestId("text-verdict-hold")).toBeInTheDocument();
+    expect(screen.getByTestId("rig-banner")).toHaveTextContent("LION FINISHES IT");
     expect(vi.getTimerCount()).toBe(1);
     fireEvent.click(screen.getByRole("button", { name: "Skip to the verdict" }));
     expect(screen.getByTestId("stage-verdict")).toBeInTheDocument();
@@ -729,72 +787,72 @@ describe("Phases, hold, and water", () => {
     expect(screen.getByTestId("stage-verdict")).toBeInTheDocument();
   });
 
-  it("keeps figures still under reduced motion across phases", async () => {
+  it("holds one still pose for each phase under reduced motion", async () => {
     vi.stubGlobal("matchMedia", (query: string) => ({
       matches: query.includes("reduce"), media: query, addEventListener: () => {}, removeEventListener: () => {},
     }));
     await toBout();
-    for (let i = 0; i < 4; i++) { await advance(750); expect(figure("red").style.transform).toBe(""); }
-    expect(beatText()).toBe("Fictional beat 2.");
-  });
-
-  it("puts semi-transparent shallow water above the figures, covering their legs", async () => {
-    mountHome();
-    await advance();
-    selectAnimals();
-    fireEvent.click(screen.getByTestId("button-terrain-shallow_water"));
-    fireEvent.click(startButton());
-    await advance();
-    fireEvent.click(screen.getByRole("button", { name: "Ring the bell" }));
-    await advance();
-    const water = screen.getByTestId("floor-shallows");
-    const surface = parseFloat(water.style.height);
-    for (const side of ["red", "blue"] as const) {
-      expect(Number(water.style.zIndex)).toBeGreaterThan(Number(figure(side).style.zIndex));
-      expect(surface - parseFloat(figure(side).style.bottom)).toBeGreaterThanOrEqual(15);
+    await advance(3000 + FRAME); // the charge
+    const poses: string[] = [];
+    for (let i = 0; i < 4; i++) {
+      poses.push(drawn());
+      await advance(300);
+      expect(drawn(), `phase ${i}`).toBe(poses.at(-1));
+      await advance(450);
     }
+    expect(new Set(poses).size).toBeGreaterThanOrEqual(3);
+    expect(beatText()).toBe("Fictional beat 3.");
   });
 
-  it.each([
-    ["shallow_water", "40%", 1], ["shallow_water", "40%", 20], ["deep_water", "68%", 1], ["deep_water", "68%", 20],
-  ] as const)("anchors a crocodile to the %s surface with a size-independent offset (mass x%s)", async (env, surface, factor) => {
-    const croc: Animal[] = [{ ...animals[0]!, name: "Nile crocodile", mass_kg: 500 }, { ...animals[1]!, mass_kg: 500 * factor }];
-    animalReply = async () => jsonResponse(croc);
+  async function toBoutOn(env: string, red = "Lion", blue = "Grizzly bear") {
     mountHome();
     await advance();
-    selectAnimals("Nile crocodile", "Grizzly bear");
+    selectAnimals(red, blue);
     fireEvent.click(screen.getByTestId(`button-terrain-${env}`));
     fireEvent.click(startButton());
     await advance();
     fireEvent.click(screen.getByRole("button", { name: "Ring the bell" }));
     await advance();
-    expect(figure("red").dataset.submerged).toBe("true");
-    expect(figure("red").style.bottom).toBe(surface);
-    if (env === "deep_water") {
-      expect(screen.getByTestId("floor-ocean").style.height).toBe("68%");
-      expect(screen.getByTestId("floor-ocean-veil").style.height).toBe("68%");
+  }
+
+  it("puts semi-transparent shallow water above the figures, covering their legs", async () => {
+    await toBoutOn("shallow_water");
+    const water = screen.getByTestId("rig-water");
+    const scene = [...screen.getByTestId("rig-scene").children];
+    for (const side of ["red", "blue"] as const) {
+      expect(scene.indexOf(water)).toBeGreaterThan(scene.indexOf(stage().querySelector(`[data-side="${side}"]`)!));
     }
-    expect(screen.getByTestId("croc-offset-red").style.transform).toBe("translateY(34%)");
-    expect(figure("red").dataset.scale).toBe(Math.cbrt(1 / factor).toFixed(3));
-    expect(figure("blue").dataset.submerged).toBe("false");
-    expect(screen.queryByTestId("croc-offset-blue")).not.toBeInTheDocument();
+    expect(Number(water.querySelector("rect")!.getAttribute("opacity"))).toBeLessThan(1);
+    const ground = Number(stage().querySelector("[data-shadow]")!.getAttribute("cy"));
+    expect(ground - Number(water.getAttribute("data-surface"))).toBeGreaterThanOrEqual(8);
   });
 
-  it("keeps the croc offset static under reduced motion and leaves a land croc low with its tail group", async () => {
+  /** The share of a figure's painted height that is under the surface. */
+  const sunk = (side: "red" | "blue") => {
+    const ys = renderedPolygons(stage(), side).flat().map((p) => p[1]);
+    const top = Math.min(...ys), bottom = Math.max(...ys);
+    return Math.max(0, bottom - Number(screen.getByTestId("rig-water").getAttribute("data-surface"))) / (bottom - top);
+  };
+
+  it.each([
+    ["shallow_water", 1], ["shallow_water", 20], ["deep_water", 1], ["deep_water", 20],
+  ] as const)("sinks a crocodile into the %s surface by a size-independent share of its height (mass x%s)", async (env, factor) => {
+    animalReply = async () => jsonResponse([{ ...animals[0]!, name: "Saltwater crocodile", mass_kg: 500 }, { ...animals[1]!, mass_kg: 500 * factor }]);
+    await toBoutOn(env, "Saltwater crocodile");
+    expect(sunk("red")).toBeGreaterThan(0.3);
+    expect(sunk("red")).toBeLessThan(0.8);
+    // The cube-root mass rule sizes it against the bear whatever the surface.
+    expect(paintedSize("red", "Saltwater crocodile") / paintedSize("blue", "Grizzly bear")).toBeCloseTo(Math.cbrt(1 / factor), 1);
+  });
+
+  it("draws a land crocodile standing dry on the sand, and a wading one under reduced motion, with the water over it", async () => {
     vi.stubGlobal("matchMedia", (query: string) => ({
       matches: query.includes("reduce"), media: query, addEventListener: () => {}, removeEventListener: () => {},
     }));
-    animalReply = async () => jsonResponse([{ ...animals[0]!, name: "Nile crocodile" }, animals[1]!]);
-    mountHome();
-    await advance();
-    selectAnimals("Nile crocodile", "Grizzly bear");
-    fireEvent.click(screen.getByTestId("button-terrain-shallow_water"));
-    fireEvent.click(startButton());
-    await advance();
-    fireEvent.click(screen.getByRole("button", { name: "Ring the bell" }));
-    await advance();
-    expect(figure("red").style.transform).toBe("");
-    expect(screen.getByTestId("croc-offset-red").style.transform).toBe("translateY(34%)");
+    animalReply = async () => jsonResponse([{ ...animals[0]!, name: "Saltwater crocodile" }, animals[1]!]);
+    await toBoutOn("shallow_water", "Saltwater crocodile");
+    expect(stage()).toHaveAttribute("data-motion", "reduced");
+    expect(sunk("red")).toBeGreaterThan(0.3);
   });
 });
 
@@ -1093,7 +1151,7 @@ describe("Your call on the verdict", () => {
     fireEvent.click(screen.getByRole("button", { name: "In shallows" }));
     await advance();
     fireEvent.click(screen.getByRole("button", { name: "Ring the bell" }));
-    await advance(16500);
+    await advance(BOUT_MS);
     expect(callLine()).not.toBeInTheDocument();
   });
 
@@ -1126,7 +1184,7 @@ describe("Your call on the verdict", () => {
     await advance();
     fightReply = async () => jsonResponse(responseFixture({ kind: "favored", animal: "Lion" }));
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-    await advance(16500);
+    await advance(BOUT_MS);
     expect(callLine()!.textContent).toBe("Your call: Lion ✓");
   });
 });
@@ -1185,8 +1243,7 @@ describe("Figure scale", () => {
     expect(screen.getByTestId("vs-figure-blue").dataset.scale).toBe(expected);
     fireEvent.click(screen.getByRole("button", { name: "Ring the bell" }));
     await advance();
-    expect(figure("red").dataset.scale).toBe("1.000");
-    expect(figure("blue").dataset.scale).toBe(expected);
+    expect(paintedSize("red", "Hippopotamus") / paintedSize("blue", "Lion")).toBeCloseTo(1 / Number(expected), 1);
     expect(1 / Number(expected)).toBeCloseTo(1.99, 1);
   });
 });
