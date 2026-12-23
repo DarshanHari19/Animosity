@@ -63,6 +63,34 @@ describe("one load for every page that asks", () => {
     claims.forEach((c) => c.release());
   });
 
+  it("shares what is already done with a claim that joins part-way, as the arena does when the bell is rung at once", async () => {
+    const alone = await cold();
+    const only = alone.claimBout(["Lion", "Tiger"], "sand");
+    await settle();
+    await vi.runAllTimersAsync();
+    await only.ready;
+    const single = alone.sampled();
+
+    const joined = await cold();
+    let tick = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => (tick += 4));
+    const vs = joined.claimBout(["Lion", "Tiger"], "sand");
+    await settle();
+    await vi.advanceTimersToNextTimerAsync();
+    const partway = joined.sampled();
+    expect(partway).toBeGreaterThan(0);
+    expect(partway).toBeLessThan(single);
+    // The VS screen is left and the arena's claim made in the same moment: the work goes on from where it was, once.
+    const arena = joined.claimBout(["Lion", "Tiger"], "sand");
+    vs.release();
+    expect(arena.ready).toBe(vs.ready);
+    expect(vi.getTimerCount()).toBe(1);
+    await vi.runAllTimersAsync();
+    await arena.ready;
+    expect(joined.sampled()).toBe(single);
+    vi.restoreAllMocks();
+  });
+
   it("is not ready until the measuring is done, so a stage mounted on it samples nothing", async () => {
     const bout = await cold();
     const claim = bout.claimBout(["Hippopotamus", "Grizzly bear"], "sand");

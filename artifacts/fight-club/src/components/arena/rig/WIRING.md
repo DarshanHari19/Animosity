@@ -71,13 +71,18 @@ None of these affects how a rig is authored, and each has to be measured in the 
   screen, so the first paint of the arena is not the first paint of the stage.
   *Measured at wiring* (production build, real page, 390×844, 4× CPU, system Chrome, fight answered by a stub): the
   bell after a VS screen that preloaded drew the stage 215 ms after the click with long tasks of 169 and 53 ms; with
-  the reach warmed during the VS screen it draws it at 57 ms with one long task of 51 ms (target 50). A shared link
-  straight to a bout has no VS screen to hide behind: page boot, load and mount, stage at about 700 ms, long tasks
-  of about 560+150 ms. Not improved; the picker or the VS screen is the only place to preload.
+  the measuring done ahead during the VS screen it draws it at 59 ms with one long task of 52 ms (target 50). The bell rung
+  the moment the VS screen is up, before anything has arrived, draws it about 210 ms after the click with one 52 to 54 ms task.
+  A shared link straight to a bout has no VS screen to hide behind. Against main (old figures), five runs each, medians: first
+  beat on screen 528 ms on main and 589 ms on the branch; the picture 511 ms on main and 882 ms on the branch; main's longest
+  task 0 ms (one run 51 ms), the branch's 57 ms (53 to 64 ms; one task in each run, two in two runs). So the rigs cost a shared
+  link about 370 ms before the picture and a task a few ms over the limit; the 150 ms task an earlier version of this note
+  reported ("560+150", where 560 was the start time) is gone, because the stage now waits, behind the stand-in, for the measuring
+  to be done in slices before it mounts.
 - **Seek, step or restart into a beat that isn't solved yet** drains every earlier beat synchronously:
   85 to 362 ms. Keep it on the sliced path and paint the latest requested time when it is ready, rather than
-  finishing the solving first. *Measured at wiring* (same setup): step to the end and back, then replay, 14 to 33 ms
-  from click to the second frame; five steps the moment the clock runs, 18 to 34 ms; no long tasks.
+  finishing the solving first. *Measured at wiring* (same setup): step to the end and back, then replay, 16 to 33 ms
+  from click to the second frame; five steps the moment the clock runs, 22 to 33 ms; no long tasks.
 - **Resize in the middle of a bout:** one 352 ms task. `onReady` now fires once for each bout, not again after a
   resize or a rotation (`announced` in `rig-stage.tsx`; `stage-loading.test.tsx`). *Measured at wiring*: resizing a
   running bout to 768×1024, 1280×800, 640×360, 360×640 and 390×844 leaves no long task.
@@ -121,19 +126,43 @@ Neither side may be favoured when neither wins the beat, whatever the pair.
   statically imported by bout-stage.tsx`: that is this, and is accepted.
 - `pages/home.tsx` imports `BoutStage` eagerly, so whatever `BoutStage` imports statically lands in the
   entry chunk: `bout.ts`, the clock, and the `actionLine` text. The stage, the solver, the clips and the animals stay lazy.
-- `home.tsx` calls `loadBout([red, blue])` as the VS screen goes up (and `BoutStage` calls it again on mount, which is
-  free once it has resolved), so the chunks are there before the bout is. `loadBout` also warms the animals' reach
-  (`warm` in `scene.ts`): the first layout of a pair would otherwise find each one's tallest pose by sampling every
-  clip, about 150 ms at 4x CPU. `warm` does it a clip at a time behind a timer, in slices of at most 8 ms, after the fetch
-  resolves and without making the caller wait.
+- **One shared load, held by claims (`preload.ts`, `work.ts`).** `claimBout([red, blue], terrain)` returns `{ ready, release }`.
+  The VS screen (`home.tsx`), the arena (`BoutStage`, from mount, while the fight is still being scored) and the stage inside it
+  (`LazyRigStage`) each hold a claim, for the bout's own floor, and all of them share one attempt: the stage, the solver, the
+  clock chunk, the two animals, and the measuring a first layout asks for (`measurements(names, terrain)` in `scene.ts`: each
+  animal's reach, and the float reach where it floats, which is every animal in the ocean and swimmers in the shallows). `ready` resolves
+  when all of it is done, so a stage mounted on it samples nothing in its first layout, on direct entry too.
+  - The measuring is a job for each thing measured, keyed by name, run a clip at a time in slices of at most 8 ms behind one
+    timer, only while some claim holds it. When the last claim is released the timer is cleared and the job keeps its place; the
+    next claim carries on from there. Finished jobs stay finished. `release` is safe to call twice.
+  - A claim's release never takes work away from the others. Home releases when the selection changes or the VS screen is left,
+    `BoutStage` and `LazyRigStage` on a change or an unmount.
+  - A rejected load rejects every claim that shared it, once (one internal `catch` per attempt). The attempt is then forgotten,
+    so the next claim made after it is a new attempt: the VS screen again, a new bout, a remount. Nothing retries by itself.
+  - `loadBout(names, terrain)` is one claim that lets go when it settles, for callers that only want to wait.
 - **Required:** the live bout must not start the clock before `onReady`. It is called once, when the first
   frame is painted; until then the stage shows the two standing. Starting on mount would run the beat ahead
   of the picture. The lab does not wait, and is not the pattern to copy.
-- If the fetch fails, `LazyRigStage` shows `still` (by default a line naming the two) and calls `onError`.
-  No `onReady` follows, so `onError` must carry the bout on to its verdict. A rejected `loadBout` at the VS
-  screen needs a `catch` too. `BoutStage` does both: its `still` is `StageStill` (the two names and the banner,
-  including "The verdict is in"), and `onError` starts the clock the same way `onReady` does. A species the registry does not know
-  fails the same way.
+- **One way to the fallback.** A load that rejects, a load that never ends, a stage that mounts and never says it is ready, a
+  stage that throws while it draws, and a failure while it solves in the background (`RigStage` throws it from render, so it is
+  caught as the others are) all end the same way, once for each bout: `LazyRigStage` shows `still` in place of the stage (by default
+  a line naming the two) and calls `onError`, and nothing the stage says after that is passed on (a late `onReady` is ignored).
+  - The time allowed is `READY_TIMEOUT_MS`, 8 s, from the moment a bout is on show to `onReady`: fetching the stage, the solver
+    and the two animals is about 35 kB gzip, a second or two on a poor connection with the first beat solved on top, so eight seconds
+    is patience, and it is half of the 16.5 s a bout takes, so a visitor who is stuck still sees most of the captions and the
+    verdict come on their own. It is cancelled on ready, on a replaced bout (the time starts again) and on unmount.
+  - The stage sits inside a stage-local error boundary, so a render error never reaches the route's boundary and the page's own
+    controls and verdict stay.
+  - `BoutStage` carries the bout on without it: its `still` is `StageStill` (the two names and the banner, including "The verdict is
+    in"), and `onError` starts the clock the same way `onReady` does, unless the visitor has paused or already skipped.
+- **The verdict is given once for each clock** (`bout-stage.tsx`). Each clock has one owner that gives the verdict (the hold ending,
+  Skip, See the verdict) once, ignores readiness from a clock that was replaced or has already given it, and is opened again only by a real
+  Replay. A new bout has a new clock. A superseded clock's `onDone` calls nothing.
+- **Accessibility.** The fallback's `role="img"` holds only the two names; its banner is outside it. One status region
+  (`stage-status`) is always in the page and its text changes to "The verdict is in" during the hold; the banners' own words are
+  `aria-hidden`. The picture is labelled "Lion and Grizzly bear on the Open Savannah floor", the floor included.
+- **A strike from neither corner is neutral.** In a mirror match the impact accent is upright and the shake only goes up and down
+  (`dir` 0 in `timeline.ts` and `shakeAt`).
 - `RigFigure` needs `loadRigs([...])` to have finished for its animal.
 
 ## Preparation
@@ -160,14 +189,16 @@ commit before it:
   The stage is larger than the 26.2 kB of an earlier measure because the rig has grown since, not because of the clock.
 - Motion 15 had doubled what `animateValue` costs (7.8 kB under 12, 16.4 kB under 15, same bundler); that is gone, and
   `framer-motion` is no longer a dependency of the app (the mockup sandbox still has it).
-- It is still worth calling `loadBout` as early as the VS screen, for the stage and the animals.
-- At wiring (step 2), against the commit before it: entry chunk 154,191 B → 155,553 B gzip (+1.4 kB: `BoutStage`, `bout.ts`,
-  the clock and the loading shells). The lazy stage is now two chunks, `rig-stage` 14.2 kB and `scene` 16.4 kB (30.6 kB between
-  them, from 29.0 kB; `scene` is imported on its own by `loadBout` to warm it), and the animals are 2.2 to 2.8 kB each.
-  Nothing from `rig/` except the clock is in the entry chunk, and the dev fixture (`lib/dev-fixture.ts`) is not in the
-  production bundle.
-- The screenshots reach the live bout and the verdict through `/?fixture=bout` (development only; it answers
-  the fight from a canned one and never posts).
+- It is still worth claiming the bout as early as the VS screen, for the stage, the animals and the measuring.
+- At wiring (step 2), against the commit it was branched from (e45be3a): entry chunk 154,191 B → 156,536 B gzip (+2.3 kB: `BoutStage`,
+  `bout.ts`, the clock, the loading shells, the claims in `preload.ts`, `work.ts`, the boundary and the fallback). Main has since
+  merged dependency updates, so its own entry chunk (151,286 B) is not comparable with this branch's until it is rebased. The lazy stage is two chunks,
+  `rig-stage` 14.3 kB and `scene` 16.5 kB (30.8 kB between them, from 29.0 kB; `scene` is imported on its own to measure it),
+  and the animals are 2.2 to 2.8 kB each. Nothing from `rig/` except the clock and the small `work`/`preload` modules is in the entry
+  chunk, and the dev fixture (`lib/dev-fixture.ts`, which imports the engine and `traits.json`) is not in the production bundle.
+- The screenshots reach the live bout and the verdict through `/?fixture=bout` (development only; it scores the pair with the real
+  engine and the real traits, as the lab does, and tells a canned story; it never posts). `pnpm screenshots` fails if the fixture answers
+  and the bout, the clock or the verdict can't be reached, and also shoots an ocean bout.
 
 ## Contact rules a new rig has to meet
 
