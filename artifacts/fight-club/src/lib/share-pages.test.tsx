@@ -85,14 +85,55 @@ describe("og tags point at the page's own poster", () => {
   });
 });
 
+describe("graded verdicts in the share previews", () => {
+  const cases: [string, string, string][] = [
+    ["orca-vs-african-bush-elephant-deep_water.html", "Orca narrowly favored", "Orca is narrowly favored on the scored factors."],
+    ["lion-vs-komodo-dragon-land.html", "Lion favored", "Lion is favored on the scored factors."],
+    ["komodo-dragon-vs-lion-land.html", "Lion favored", "Lion is favored on the scored factors."],
+    ["hippopotamus-vs-gorilla-land.html", "Hippopotamus clearly favored", "Hippopotamus is clearly favored on the scored factors."],
+    ["gorilla-vs-hippopotamus-land.html", "Hippopotamus clearly favored", "Hippopotamus is clearly favored on the scored factors."],
+    ["african-bush-elephant-vs-komodo-dragon-land.html", "African bush elephant clearly favored", "African bush elephant is clearly favored on the scored factors."],
+  ];
+  it("puts the grade in the poster headline, the Open Graph and Twitter descriptions and the alt text", () => {
+    for (const [file, headline, sentence] of cases) {
+      const e = byFile.get(file)!;
+      expect(e.poster!.copy.headline, file).toBe(headline);
+      expect(e.poster!.copy.detail, file).toContain(sentence);
+      for (const tag of ["og:description", "twitter:description"]) {
+        expect(meta(e.html, tag), `${file} ${tag}`).toMatch(new RegExp(`^${headline}\\. ${sentence.replace(/\./g, "\\.")}`));
+      }
+      for (const tag of ["og:image:alt", "twitter:image:alt"]) expect(meta(e.html, tag), `${file} ${tag}`).toContain(`${headline}.`);
+    }
+  });
+
+  it("keeps a terrain-gated favorite plain, in the poster and in both descriptions", () => {
+    const e = byFile.get("great-white-shark-vs-lion-land.html")!;
+    expect(e.poster!.copy.headline).toBe("Lion favored");
+    // The tag is HTML: the apostrophe is escaped.
+    expect(meta(e.html, "og:description")).toMatch(/^Lion favored\. Lion is favored because the other animal can(?:'|&#39;)t function on land/);
+    expect(e.html).not.toMatch(/narrowly|clearly/);
+  });
+
+  it("every page's headline is the real engine's graded title", () => {
+    expect.hasAssertions();
+    for (const e of entries) {
+      if (e.kind !== "bout" || e.poster === null) continue;
+      const { red, blue, floor } = e.poster;
+      const mode = e.file.endsWith("-wild.html") ? "realistic" : "forced_fight";
+      const result = scoreMatchup(roster.find((x) => x.name === red.name)!, roster.find((x) => x.name === blue.name)!, { environment: floor, mode, encounter: "face_off" });
+      expect(e.poster.copy.headline, e.file).toBe(outcomeTitle(result));
+    }
+  });
+});
+
 describe("Arena and wild pages", () => {
   it("carry their own verdict where the engine differs", () => {
     const arena = byFile.get("great-white-shark-vs-lion-deep_water.html")!;
     const wild = byFile.get("great-white-shark-vs-lion-deep_water-wild.html")!;
     const result = (mode: "forced_fight" | "realistic") =>
       scoreMatchup(roster.find((x) => x.name === "Great white shark")!, roster.find((x) => x.name === "Lion")!, { environment: "deep_water", mode, encounter: "face_off" });
-    expect(arena.poster!.copy.headline).toBe(outcomeTitle(result("forced_fight").outcome));
-    expect(wild.poster!.copy.headline).toBe(outcomeTitle(result("realistic").outcome));
+    expect(arena.poster!.copy.headline).toBe(outcomeTitle(result("forced_fight")));
+    expect(wild.poster!.copy.headline).toBe(outcomeTitle(result("realistic")));
     expect(arena.poster!.copy.headline).not.toBe(wild.poster!.copy.headline);
     expect(meta(arena.html, "og:image:alt")).not.toBe(meta(wild.html, "og:image:alt"));
     expect(meta(arena.html, "og:description")).not.toBe(meta(wild.html, "og:description"));
@@ -148,7 +189,8 @@ describe("daily share pages", () => {
       const find = (name: string) => roster.find((x) => x.name === name)!;
       const result = scoreMatchup(find(bout.a), find(bout.b), { environment: bout.environment, mode: bout.mode, encounter: "face_off" });
       const verdictWords = [
-        outcomeTitle(result.outcome), `${bout.a} favored`, `${bout.b} favored`, "Too close to call", "is favored", "outweighs",
+        outcomeTitle(result), `${bout.a} favored`, `${bout.b} favored`, "Too close to call", "is favored", "outweighs",
+        "narrowly favored", "clearly favored", `${bout.a} narrowly favored`, `${bout.b} clearly favored`,
         ...result.factors.map((f) => f.reason),
       ];
       const everything = [e.html, ...Object.values(e.poster!.copy)].join("\n");

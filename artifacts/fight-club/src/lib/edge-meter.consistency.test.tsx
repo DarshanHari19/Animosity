@@ -5,7 +5,8 @@ import { EdgeMeter } from "@/components/arena/edge-meter";
 import { scoreMatchup } from "../../../api-server/server/engine";
 import traits from "../../../api-server/server/traits.json";
 import { edgeAt, edgeLean } from "./edge-meter";
-import { ENVIRONMENTS, MODES } from "./arena";
+import type { MatchupResult } from "@workspace/api-client-react";
+import { ENVIRONMENTS, MODES, outcomeTitle } from "./arena";
 
 type EngineAnimal = Parameters<typeof scoreMatchup>[0];
 const roster = traits as unknown as EngineAnimal[];
@@ -44,6 +45,34 @@ describe("the edge meter never contradicts the engine (every ordered pair, floor
       }
       seen[edgeLean(score)] += 1;
     }
+  });
+
+  it("the final meter and the graded verdict name the same animal, and the grade never moves the meter's own lean", () => {
+    expect.hasAssertions();
+    let graded = 0;
+    for (const a of roster) for (const b of roster) for (const environment of ENVIRONMENTS) for (const mode of MODES) {
+      const result = scoreMatchup(a, b, { environment, mode, encounter: "face_off" }) as unknown as MatchupResult;
+      if (result.outcome.kind !== "favored" || result.advantage_score === null) continue;
+      const where = `${a.name} vs ${b.name}, ${environment}, ${mode}`;
+      const final = edgeAt(result.factors, 5, 4);
+      // The meter ends on the engine's score; its lean (still +-0.5, no tier markers) is the verdict's animal.
+      expect(final.sum, where).toBe(result.advantage_score);
+      expect(edgeLean(final.sum), where).toBe(result.outcome.animal === a.name ? "red" : "blue");
+      // The grade is a function of that same final score's size: it can neither flip the animal nor disagree with the meter.
+      const title = outcomeTitle(result);
+      expect(title.startsWith(`${result.outcome.animal} `), where).toBe(true);
+      const size = Math.abs(final.sum);
+      expect(title.endsWith(size >= 2.4 ? "clearly favored" : size >= 1.2 ? "favored" : "narrowly favored"), where).toBe(true);
+      graded += 1;
+    }
+    expect(graded).toBeGreaterThan(0);
+  });
+
+  it("shows no tier marker on the meter: only the engine's own +-0.5 lean is drawn", () => {
+    const result = scoreMatchup(roster.find((x) => x.name === "Hippopotamus")!, roster.find((x) => x.name === "Gorilla")!,
+      { environment: "land", mode: "forced_fight", encounter: "face_off" });
+    const { container } = render(<EdgeMeter result={result as never} red="Hippopotamus" blue="Gorilla" env="land" beatCount={3} beatIndex={2} reducedMotion={false} />);
+    expect(container.textContent ?? "").not.toMatch(/narrowly|clearly|1\.2|2\.4/i);
   });
 
   it("renders the fill toward the verdict's animal for real pairs (red label is on the left)", () => {

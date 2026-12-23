@@ -6,6 +6,7 @@ import { MathDrawer } from "./math-drawer";
 import { explain } from "@/lib/explanations";
 import { dailyShareTitle, fightTitle, shareFightUrl } from "@/lib/site-metadata";
 import { dailyShareUrl } from "@/lib/daily";
+import { favoredPhrase } from "../../../../api-server/server/verdict-grade";
 import {
   buildSources, callLabel, ENVIRONMENTS, MODE_COPY, MODES, scoreCall, splitFinish, type Call, ENCOUNTER_LABEL, EVIDENCE_LABEL, findFactor, NARRATION_REASON, outcomeTitle, TERRAINS, type Selection,
 } from "@/lib/arena";
@@ -20,7 +21,7 @@ function verdictSentence(response: FightResponse, red: Animal, blue: Animal, sel
     return `${outcome.animal} is favored: ${other} can't fight ${TERRAINS[sel.environment].short.toLowerCase()}.`;
   }
   const size = findFactor(response.result, "Size");
-  return `${outcome.animal} is favored on the scored factors.${size ? ` ${size.reason}` : ""}`;
+  return `${outcome.animal} is ${favoredPhrase(response.result)} on the scored factors.${size ? ` ${size.reason}` : ""}`;
 }
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
@@ -84,7 +85,7 @@ export function VerdictStage({ sel, red, blue, response, call, daily = null, str
         <section className="enter" style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 12, textAlign: "center" }}>
           <div className="eyebrow" style={{ letterSpacing: ".22em" }} data-testid="text-kicker">THE JUDGES' CARD</div>
           <h1 className="display slam" style={{ margin: 0, fontSize: "clamp(34px, 6vw, 52px)", fontWeight: 700, letterSpacing: ".04em", lineHeight: 1.1 }} data-testid="text-outcome">
-            {outcomeTitle(result.outcome)}
+            {outcomeTitle(result)}
           </h1>
           {sentence && <p style={{ margin: 0, maxWidth: 680, fontSize: 18, lineHeight: 1.45, color: "var(--text-2)" }} data-testid="text-explanation">{sentence}</p>}
           {plain.map((e) => (

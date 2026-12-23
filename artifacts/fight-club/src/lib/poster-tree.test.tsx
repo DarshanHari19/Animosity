@@ -46,7 +46,7 @@ describe("poster tree", () => {
     const all = texts(boutTree());
     for (const t of all) {
       expect(t).not.toContain("%");
-      if (t !== "Hippopotamus outweighs Lion about 7.2 to 1." && !t.startsWith("Hippopotamus is favored")) expect(t).not.toMatch(/\d/);
+      if (t !== "Hippopotamus outweighs Lion about 7.2 to 1." && !t.startsWith("Hippopotamus is clearly favored")) expect(t).not.toMatch(/\d/);
     }
   });
 

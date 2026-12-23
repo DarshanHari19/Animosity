@@ -1,9 +1,15 @@
 // @vitest-environment node
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import satori from "satori";
+import { Resvg } from "@resvg/resvg-wasm";
 import { describe, expect, it } from "vitest";
 import traits from "../../../api-server/server/traits.json";
+import { scoreMatchup } from "../../../api-server/server/engine";
 import type { Animal, MatchupResult } from "@workspace/api-client-react";
 import { createPosterRenderer, figureDataUri } from "../../poster";
 import { boutPosterCopy, dailyPosterCopy } from "./poster-copy";
+import { POSTER_WIDTH, posterTree, type PosterNode } from "./poster-tree";
 
 const roster = traits as unknown as Animal[];
 const find = (name: string) => roster.find((x) => x.name === name)!;
@@ -49,4 +55,49 @@ describe("poster renderer", () => {
     expect(Buffer.compare(Buffer.from(a), Buffer.from(b))).not.toBe(0);
     expect(Buffer.compare(Buffer.from(a), Buffer.from(d))).not.toBe(0);
   });
+});
+
+describe("poster headline layout", () => {
+  // Phase 8: a graded headline is longer ("African bush elephant narrowly favored"). It has to stay on one line
+  // inside the poster's text column, at the size posterTree really picks, or the sentence below it is pushed off the card.
+  const COLUMN = POSTER_WIDTH - 160;
+
+  it("fits every real bout headline on one line inside the text column", async () => {
+    await createPosterRenderer(); // starts the wasm once
+    const require = createRequire(import.meta.url);
+    const fonts = [{ name: "Cinzel", data: readFileSync(require.resolve("@fontsource/cinzel/files/cinzel-latin-700-normal.woff")), weight: 700 as const, style: "normal" as const }];
+    const widest = { text: "", width: 0, size: 0 };
+    const seen = new Set<string>();
+    for (const a of roster) for (const b of roster) {
+      if (a.name === b.name) continue;
+      for (const environment of ["land", "shallow_water", "deep_water"] as const) for (const mode of ["forced_fight", "realistic"] as const) {
+        const result = scoreMatchup(a as never, b as never, { environment, mode, encounter: "face_off" }) as unknown as MatchupResult;
+        const copy = boutPosterCopy(a, b, { a: a.name, b: b.name, environment, mode }, result);
+        if (seen.has(copy.headline)) continue;
+        seen.add(copy.headline);
+        // The size posterTree really uses for this headline.
+        const tree = posterTree(copy, { red: a, blue: b, figures: { red: "data:,", blue: "data:," }, environment });
+        let style: Record<string, string | number> | undefined;
+        const find = (n: PosterNode | string): void => {
+          if (typeof n === "string") return;
+          if (n.props.children === copy.headline) style = n.props.style;
+          const kids = n.props.children;
+          if (Array.isArray(kids)) kids.forEach(find); else if (kids && typeof kids !== "string") find(kids);
+        };
+        find(tree);
+        expect(style, copy.headline).toBeDefined();
+        const probe = { type: "div", props: { style: { display: "flex", whiteSpace: "nowrap", fontFamily: "Cinzel", fontWeight: 700, fontSize: style!.fontSize, letterSpacing: style!.letterSpacing }, children: copy.headline } };
+        const svg = await satori(probe as never, { width: 4000, height: 200, fonts });
+        const resvg = new Resvg(svg);
+        const box = resvg.getBBox();
+        resvg.free();
+        expect(box, copy.headline).toBeDefined();
+        if (box!.width > widest.width) Object.assign(widest, { text: copy.headline, width: box!.width, size: Number(style!.fontSize) });
+        expect(box!.width, `${copy.headline} at ${style!.fontSize}px is ${Math.round(box!.width)}px wide`).toBeLessThanOrEqual(COLUMN);
+      }
+    }
+    // The widest is a long name with a grade word, so this test is looking at the case that matters.
+    expect(widest.text).toMatch(/African bush elephant|Saltwater crocodile/);
+    expect(widest.text).toMatch(/narrowly|clearly/);
+  }, 60_000);
 });
