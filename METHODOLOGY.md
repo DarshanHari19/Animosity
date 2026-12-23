@@ -37,9 +37,11 @@ UI default: Arena (forced_fight). In the wild (realistic) is optional.
 | Advantage score | number, or null for gated outcomes |
 | Factors | list of {name, value, reason} |
 
-UI labels: "[Animal] favored", "Too close to call", "No fight: [Animal] backs off" / "No fight: both animals back off", "Indeterminate", "No contest". Evidence: "Mostly higher-tier sources", "Mixed sources", "Mostly lower-tier or unknown sources".
+UI labels: "[Animal] narrowly favored", "[Animal] favored", "[Animal] clearly favored" (scored favorites, graded by the rule after Step 4), plain "[Animal] favored" for a terrain-gated favorite (no numeric margin), "Too close to call", "No fight: [Animal] backs off" / "No fight: both animals back off", "Indeterminate", "No contest". Evidence: "Mostly higher-tier sources", "Mixed sources", "Mostly lower-tier or unknown sources".
 Even explanation: "Scored factors (body mass, comparable bite force, environment) don't separate these two." Result-card scope: "v1 scores body mass, environment, and, where comparable, bite force."
 When a scored Environment factor is present, favored verdicts add "and the {Other} is hampered in {environment}" if the other animal is hampered, or "despite being hampered in {environment}" if the favored animal is hampered. These are descriptions of the existing factor, not changes to scoring.
+
+The engine's verdict sentence, appended by the server to the narrated finish beat, names the same grade: "The {Animal} is narrowly favored: ...", "The {Animal} is favored: ..." or "The {Animal} is clearly favored: ...", followed by the same scored explanation as before. A terrain-gated finish stays "The {Animal} is favored: the {Other} can't function {environment}." The model never writes or sees the grade; narration prompts and checks are unchanged, except that the wrong-animal check also recognises the qualifiers "narrowly" and "clearly" (for example "the Lion is narrowly favored" when the Orca is). The narration cache key carries a finish-format revision, so an entry written with an older verdict sentence is never read, even when a deployment reuses a build ID.
 
 Narration (5 to 8 beats) only for favored and even. Other outcomes return a one-line explanation, no LLM call.
 
@@ -116,6 +118,20 @@ Differences of logs are used instead of log of a ratio to avoid overflow.
 
 **Step 4: Decide.** advantage_score = sum of factors. 0.5 or more favors A; −0.5 or less favors B; otherwise even (no decisive advantage on the scored factors). With bite excluded, an animal needs about a **1.54x mass advantage** to be favored, since 0.8 × log2(1.54) ≈ 0.5.
 
+**Verdict grades (presentation only; added Dec 22, 2026).** The outcome, the favored animal and the 0.5 cutoff above are unchanged. A favored result whose deciding factor is fighting_ability is labelled by the size of its final, unrounded advantage_score, whichever corner the animal is in:
+
+| Label | \|advantage_score\| | Size-only equivalent |
+|---|---|---|
+| [Animal] narrowly favored | 0.50 up to (not including) 1.20 | about 1.54x mass |
+| [Animal] favored | 1.20 up to (not including) 2.40 | about 2.83x mass (1.5 doublings) |
+| [Animal] clearly favored | 2.40 or more | 8x mass (3 doublings) |
+
+- Each lower bound is inclusive. The size-only equivalent is what the mass factor alone would need (0.8 × log2 of the ratio), with no bite or environment factor; it explains the bands and is not how the label is chosen.
+- A terrain-gated favorite (deciding_factor environmental_advantage) has no numeric margin, so it stays plain "[Animal] favored" with its terrain explanation. Even stays "Too close to call"; gated outcomes are unchanged.
+- The label describes the score. It is not a probability, and no poster, preview or narration states a mass equivalent or a threshold: those appear only here and on How it works.
+- The animated edge meter keeps its ±0.5 lean and shows no tier marks; its final position is the same score. The short announcer call stays generic. A daily's page, poster and share preview stay spoiler-free (no verdict, so no grade).
+- One pure function, `verdictGrade` / `favoredPhrase` in `artifacts/api-server/server/verdict-grade.ts`, reads `outcome`, `advantage_score` and `deciding_factor` for the server's finish sentence, the frontend and the static share build. There is no new API field. Over the 12-animal roster (both corner orders, three floors, both modes) 418 of 792 results are scored favorites: 88 narrowly favored, 166 favored, 164 clearly favored (min 0.557, median 2.03, max 6.01).
+
 **Step 5: Evidence quality.** Tiers of every field consulted: environment level always; temperament and fighting_style when the behavior check ran; mass when factors ran; bite force when compared. Null counts as lower tier. Share of tier 1 or 2 at 2/3 or more: mostly_higher_tier. 1/3 or less: mostly_lower_tier_or_unknown. Otherwise mixed.
 
 **Step 6: Encounter label.** Always hypothetical in v1.
@@ -125,6 +141,7 @@ Differences of logs are used instead of log of a ratio to avoid overflow.
 - 15 matchup expectations (see REPLIT_BUILD_LOG.md and engine.test.ts). These are requested design expectations, not verified scientific findings.
 - Swap-order tests for all 15: scores and factor values reverse sign; the outcome stays the same.
 - Validation tests for step 0.
+- Verdict grade tests: just below, at and just above 0.50, 1.20 and 2.40 for positive and negative scores; both corner orders for real pairs at the measured boundaries (Lion over Komodo dragon on land about 1.208, Hippopotamus over Gorilla on land about 2.409, Orca over African bush elephant in deep water about 0.557); the roster distribution (88 / 166 / 164); terrain-gated, even and unscored results never graded. The server finish wording, evidence citations, rejection of an opposite-animal or even claim (including the qualifiers "narrowly" and "clearly"), the route fallback with the unrounded score on the wire, and a legacy cache entry missing are tested on the server; the verdict page, narration-unavailable fallback, finish splitting, poster and share-preview copy, long-name poster headline fit and the final meter naming the same animal are tested on the frontend.
 - If a test fails, the rule or expectation changes only by an explicit, logged decision.
 
 ## Known limitations and open questions
@@ -145,6 +162,7 @@ Differences of logs are used instead of log of a ratio to avoid overflow.
 
 | Date | Change | Reason |
 |---|---|---|
+| Dec 22, 2026 | Added narrowly favored, favored, and clearly favored labels to scored verdicts, share posters, and narrated finishes | Show how far the scored factors separate the animals while preserving the existing outcome cutoff and terrain gates |
 | Oct 25, 2026 | Added tiger, polar bear, African bush elephant, orca, Komodo dragon; grizzly hampered in deep water | Grow to 12 animals; consistency for strong swimmers |
 | Oct 23, 2026 | Source upgrade (6 masses to tier 1 or 2; lion bite corrected from an unsupported 5500 N); bite force compared only at the same bite point | Better provenance; avoid comparing different teeth. |
 | Oct 22, 2026 | Environment levels (full, hampered, cannot) replace functions_in; environment handicap factor of 0.8 | A lion in shallow water can fight, but not at full strength; on/off gates couldn't express that |

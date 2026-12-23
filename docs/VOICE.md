@@ -25,7 +25,8 @@ A claim people actually repeat, plus what the cited source says. One sentence ea
 ## Do and don't
 
 - Do: "In the red corner, weighing in at 1,354 kg, the Hippopotamus!" (a number from the tape, framing only).
-- Do: "The judges' card is in: Hippopotamus favored." (reuses the engine's verdict).
+- Do: "The judges' card is in: Hippopotamus clearly favored." (reuses the engine's verdict, grade included: narrowly favored, favored or clearly favored).
+- Don't: "Hippopotamus is favored by a wide margin." or any mass equivalent or probability for a grade (the thresholds live in METHODOLOGY.md and How it works only).
 - Don't: "The lion's speed wins it." (speed is not scored).
 - Don't: "Its teeth decide the fight." (an unscored reason).
 - Don't: "Wins about 7 times out of 10." (a percentage-style claim the engine never made).
