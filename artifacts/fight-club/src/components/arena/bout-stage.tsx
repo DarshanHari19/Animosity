@@ -24,8 +24,12 @@ function useClock<T>(head: Playhead | null, pick: (s: Snapshot) => T, idle: T): 
 }
 
 /** The arena's place while there is nothing to draw: the same size as the stage, so nothing moves when it arrives. */
-function StageShell({ busy }: { busy: boolean }) {
-  return <div className="stage stage-shell" data-testid="stage-loading" aria-busy={busy || undefined} />;
+function StageShell({ red, blue, busy }: { red: string; blue: string; busy: boolean }) {
+  return (
+    <div className="stage stage-shell" data-testid="stage-loading" aria-busy={busy || undefined}>
+      <p><span className="red">{red}</span> against <span className="blue">{blue}</span></p>
+    </div>
+  );
 }
 
 /** What shows if the stage can't be fetched: the two names, the last action and the hold, so the bout still plays to its verdict. */
@@ -141,8 +145,8 @@ export function BoutStage({ sel, red, blue, response, error, onRetry, reducedMot
           {bout && playhead
             ? <LazyRigStage red={{ name: red.name as Species, mass_kg: red.mass_kg }} blue={{ name: blue.name as Species, mass_kg: blue.mass_kg }}
                 bout={bout} playhead={playhead} reducedMotion={reducedMotion} onReady={begin} onError={begin}
-                fallback={<StageShell busy />} still={<StageStill red={red.name} blue={blue.name} beat={beat} holding={holding} />} />
-            : <StageShell busy={!error && !response} />}
+                fallback={<StageShell red={red.name} blue={blue.name} busy />} still={<StageStill red={red.name} blue={blue.name} beat={beat} holding={holding} />} />
+            : <StageShell red={red.name} blue={blue.name} busy={!error && !response} />}
         </div>
         {response && beats.length > 0 && !unavailable && (
           <EdgeMeter result={response.result} red={red.name} blue={blue.name} env={sel.environment}

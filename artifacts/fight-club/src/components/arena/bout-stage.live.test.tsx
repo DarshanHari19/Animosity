@@ -89,9 +89,16 @@ describe("what the stage is given", () => {
     expect(playhead().beats).toBe(5);
   });
 
-  it("shows the stage's own fallback while it is on its way", () => {
-    mount();
-    expect(screen.getByTestId("stage-loading")).toBeInTheDocument();
+  it("shows a stand-in that names the two while the stage is on its way, or the fight is pending or has failed", () => {
+    const { rerender } = mount();
+    expect(screen.getByTestId("stage-loading")).toHaveTextContent("Lion against Grizzly bear");
+    expect(screen.getByTestId("stage-loading")).toHaveAttribute("aria-busy", "true");
+    rerender(<BoutStage {...props({ response: null })} />);
+    expect(screen.getByTestId("stage-loading")).toHaveTextContent("Lion against Grizzly bear");
+    expect(screen.getByTestId("stage-loading")).toHaveAttribute("aria-busy", "true");
+    rerender(<BoutStage {...props({ response: null, error: "Boom" })} />);
+    expect(screen.getByTestId("stage-loading")).toHaveTextContent("Lion against Grizzly bear");
+    expect(screen.getByTestId("stage-loading")).not.toHaveAttribute("aria-busy");
   });
 });
 
