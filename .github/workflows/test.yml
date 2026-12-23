@@ -63,6 +63,13 @@ jobs:
         run: pnpm --filter @workspace/fight-club test
       - name: Type checks
         run: pnpm typecheck
+      # The backend tests run the source through tsx. This builds the API bundle that ships and starts it, so a broken
+      # dist/index.mjs (or a broken pino worker in it) fails here. The smoke script gives the server its own synthetic
+      # environment (dummy database URL, no keys), so this job's variables do not reach it.
+      - name: Build the API bundle
+        run: pnpm --filter @workspace/api-server run build
+      - name: API bundle smoke test (request log, no secrets)
+        run: node scripts/smoke-api-logging.mjs
 
   # The heavy rig tests, in full, on every pull request and every push to main (open a draft pull request for work in progress). They
   # need no database and no secret. Each job runs a whole tier on shard k of n of the animal pairs (RIG_SHARD=k/n), so that each job
