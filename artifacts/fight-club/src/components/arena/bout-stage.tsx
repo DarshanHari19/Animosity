@@ -62,9 +62,25 @@ export function BoutStage({ sel, red, blue, response, error, onRetry, reducedMot
   const bout = useMemo(() => (response && beats.length > 0
     ? buildBout({ beats, outcome: response.result.outcome, mode: sel.mode, environment: sel.environment, red: red.name, blue: blue.name })
     : null), [response, beats, sel.mode, sel.environment, red.name, blue.name]);
-  // One clock for the bout. Whatever ends it (the last hold, a skip, a replay, leaving) goes through it, so only one verdict is ever given.
-  const playhead = useMemo(() => (bout ? createPlayhead(beats.length, { onDone: () => onVerdictRef.current() }) : null), [bout, beats.length]);
-  useEffect(() => () => playhead?.pause(), [playhead]);
+  // One clock for the bout, with one owner. Whatever ends it (the last hold, a skip, leaving) goes through `deliver`, which
+  // gives the verdict once for the run and never for a clock that has been replaced or left behind; only a real replay opens it again.
+  const owner = useMemo(() => {
+    if (!bout) return null;
+    const own = { active: true, delivered: false, playhead: null as unknown as Playhead };
+    own.playhead = createPlayhead(beats.length, { onDone: () => deliver(own) });
+    return own;
+    function deliver(o: typeof own) {
+      if (!o.active || o.delivered) return;
+      o.delivered = true;
+      onVerdictRef.current();
+    }
+  }, [bout, beats.length]);
+  const playhead = owner?.playhead ?? null;
+  useEffect(() => {
+    if (!owner) return;
+    owner.active = true;
+    return () => { owner.active = false; owner.playhead.pause(); };
+  }, [owner]);
 
   // The clock starts when the stage has painted its first frame (or can't come), never on mount: a bout that started
   // before the picture would be a beat ahead of it. A visitor who pauses meanwhile keeps it paused.
@@ -72,11 +88,12 @@ export function BoutStage({ sel, red, blue, response, error, onRetry, reducedMot
   const mine = run.head === playhead ? run : { head: playhead, ready: false, held: false };
   const runRef = useRef(mine);
   runRef.current = mine;
+  // A report of readiness counts only from the clock it was made for, and only while that clock is the live one and has not given its verdict.
   const begin = () => {
     const now = runRef.current;
-    if (!playhead || now.ready) return;
+    if (!owner || !owner.active || owner.delivered || now.head !== owner.playhead || now.ready) return;
     setRun({ ...now, ready: true });
-    if (!now.held) playhead.play();
+    if (!now.held) owner.playhead.play();
   };
 
   const index = useClock(playhead, (s) => s.beat, 0);
@@ -93,12 +110,19 @@ export function BoutStage({ sel, red, blue, response, error, onRetry, reducedMot
     else playhead.play();
   };
   const replay = () => {
-    if (!playhead) return;
+    if (!playhead || !owner) return;
+    owner.delivered = false;
     if (mine.ready) return playhead.restart();
     setRun({ ...mine, held: false });
     playhead.seek(0);
   };
-  const finish = () => { playhead?.pause(); onVerdict(); };
+  const finish = () => {
+    if (!owner) return onVerdict();
+    owner.playhead.pause();
+    if (owner.delivered) return;
+    owner.delivered = true;
+    onVerdict();
+  };
 
   const beat = beats[index] ?? null;
   const unavailable = response?.narration_status === "unavailable";

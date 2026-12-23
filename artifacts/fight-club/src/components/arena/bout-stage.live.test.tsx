@@ -323,6 +323,88 @@ describe("the verdict's owner", () => {
   });
 });
 
+describe("one verdict for each bout, however the callbacks arrive", () => {
+  it("gives no second verdict when the stage reports ready after a skip, with the page still mounted", () => {
+    const onVerdict = vi.fn();
+    mount({ onVerdict });
+    click("button-skip");
+    expect(onVerdict).toHaveBeenCalledTimes(1);
+    ready();
+    advance(TOTAL);
+    expect(onVerdict).toHaveBeenCalledTimes(1);
+    expect(playhead().read().playing).toBe(false);
+    expect(clock.running).toBe(0);
+  });
+
+  it("gives none after the verdict was given by hand, whatever the stage says next", () => {
+    const onVerdict = vi.fn();
+    mount({ onVerdict });
+    ready();
+    click("button-play-pause");
+    for (let i = 0; i < 4; i++) click("button-next");
+    click("button-see-verdict");
+    ready();
+    act(() => seam.stage!.fail());
+    advance(TOTAL);
+    expect(onVerdict).toHaveBeenCalledTimes(1);
+  });
+
+  it("ignores a superseded stage's ready: the old clock does not start and the new callback is not called", () => {
+    const first = vi.fn(), second = vi.fn();
+    const { rerender } = mount({ onVerdict: first });
+    const old = seam.stage!;
+    const oldHead = old.playhead;
+    rerender(<BoutStage {...props({ response: { ...fixture, beats: fixture.beats.slice(0, 2) }, onVerdict: second })} />);
+    expect(playhead()).not.toBe(oldHead);
+    act(() => old.onReady!());
+    advance(TOTAL);
+    expect(oldHead.read().playing).toBe(false);
+    expect(oldHead.read().ms).toBe(0);
+    expect(playhead().read()).toMatchObject({ ms: 0, playing: false });
+    expect(first).not.toHaveBeenCalled();
+    expect(second).not.toHaveBeenCalled();
+    ready();
+    advance(totalMs(2));
+    expect(second).toHaveBeenCalledTimes(1);
+    expect(first).not.toHaveBeenCalled();
+  });
+
+  it("gives a superseded clock no voice even if something starts it", () => {
+    const first = vi.fn(), second = vi.fn();
+    const { rerender } = mount({ onVerdict: first });
+    const oldHead = playhead();
+    ready();
+    rerender(<BoutStage {...props({ response: { ...fixture, beats: fixture.beats.slice(0, 2) }, onVerdict: second })} />);
+    act(() => oldHead.play());
+    advance(TOTAL);
+    expect(first).not.toHaveBeenCalled();
+    expect(second).not.toHaveBeenCalled();
+  });
+
+  it("lets a real replay earn a verdict again, and the old callback is not asked twice for one run", () => {
+    const onVerdict = vi.fn();
+    mount({ onVerdict });
+    ready();
+    advance(TOTAL);
+    expect(onVerdict).toHaveBeenCalledTimes(1);
+    click("button-replay");
+    advance(TOTAL - 1);
+    expect(onVerdict).toHaveBeenCalledTimes(1);
+    advance(1);
+    expect(onVerdict).toHaveBeenCalledTimes(2);
+  });
+
+  it("gives a new bout its own verdict after the last one was skipped", () => {
+    const onVerdict = vi.fn();
+    const { rerender } = mount({ onVerdict });
+    click("button-skip");
+    rerender(<BoutStage {...props({ response: { ...fixture, beats: fixture.beats.slice(0, 2) }, onVerdict })} />);
+    ready();
+    advance(totalMs(2));
+    expect(onVerdict).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe("transport and captions", () => {
   it("steps to a paused contact moment, and to a beat's start when playing", () => {
     mount();
