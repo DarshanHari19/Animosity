@@ -61,13 +61,16 @@ export function BoutStage({ sel, red, blue, response, error, onRetry, reducedMot
   const last = beats.length - 1;
 
   // Fetch the two animals and the stage now, while the fight is still being scored (the VS screen has usually asked already: this joins
-  // that load). Let go of it on a change or an exit; the stage holds its own claim once there is a bout to show.
+  // that load). It is held only until there is a bout to show: from then on the stage holds its own claim, and when the stage gives up
+  // that claim goes with it, so a load that comes late is wanted by nobody.
   const floor = TERRAINS[sel.environment].floor;
+  const scoring = !response || beats.length === 0;
   useEffect(() => {
+    if (!scoring) return;
     const claim = claimBout([red.name as Species, blue.name as Species], floor);
     claim.ready.catch(() => {});
     return claim.release;
-  }, [red.name, blue.name, floor]);
+  }, [red.name, blue.name, floor, scoring]);
 
   const bout = useMemo(() => (response && beats.length > 0
     ? buildBout({ beats, outcome: response.result.outcome, mode: sel.mode, environment: sel.environment, red: red.name, blue: blue.name })

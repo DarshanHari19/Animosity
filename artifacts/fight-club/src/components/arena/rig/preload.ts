@@ -23,7 +23,7 @@ export type Claim = {
   release(): void;
 };
 
-type Attempt = { owners: number; ready: Promise<Loaded>; wake(): void; sleep(): void };
+type Attempt = { owners: number; failed: boolean; ready: Promise<Loaded>; wake(): void; sleep(): void };
 const attempts = new Map<string, Attempt>();
 
 function begin(key: string, names: readonly Species[], terrain: Terrain): Attempt {
@@ -31,8 +31,10 @@ function begin(key: string, names: readonly Species[], terrain: Terrain): Attemp
   let jobs: ReturnType<typeof job>[] | null = null;
   const attempt: Attempt = {
     owners: 0,
-    wake() { if (jobs && !releases.length && attempt.owners > 0) releases = jobs.map((j) => j.retain()); },
-    sleep() { if (attempt.owners === 0) { releases.forEach((release) => release()); releases = []; } },
+    failed: false,
+    // Work is held while somebody holds a claim on an attempt that has not failed.
+    wake() { if (jobs && !releases.length && attempt.owners > 0 && !attempt.failed) releases = jobs.map((j) => j.retain()); },
+    sleep() { if (attempt.owners === 0 || attempt.failed) { releases.forEach((release) => release()); releases = []; } },
     ready: undefined as unknown as Promise<Loaded>,
   };
   attempt.ready = (async () => {
@@ -43,8 +45,9 @@ function begin(key: string, names: readonly Species[], terrain: Terrain): Attemp
     return { RigStage: stage.RigStage, createPlayhead: clock.createPlayhead };
   })();
   // Handled here, once, however many claims share the attempt; and the next claim starts afresh.
+  // The count of who holds a claim is for their releases to bring down: a failure only stops the work.
   attempt.ready.catch(() => {
-    attempt.owners = 0;
+    attempt.failed = true;
     attempt.sleep();
     if (attempts.get(key) === attempt) attempts.delete(key);
   });
@@ -65,7 +68,7 @@ export function claimBout(names: readonly Species[], terrain: Terrain = "sand"):
     release() {
       if (!held) return;
       held = false;
-      mine.owners--;
+      mine.owners = Math.max(0, mine.owners - 1);
       mine.sleep();
     },
   };

@@ -6,7 +6,7 @@
  * ends the same way, once: `still` is shown in place of the stage and `onError` is called, so the owner can carry the bout on
  * without it. Nothing the stage says after that is passed on.
  */
-import { Component, useCallback, useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
+import { Component, useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import type { RigStage } from "./rig-stage";
 import { claimBout } from "./preload";
 import type { Species } from "./types";
@@ -30,64 +30,85 @@ type Props = ComponentProps<typeof RigStage> & {
   onError?: () => void;
 };
 
-/** Catches what the stage throws while it draws, so that it can't take the page's own controls and verdict with it. */
-class Boundary extends Component<{ onCrash: () => void; children: ReactNode }, { crashed: boolean }> {
+/**
+ * Catches what the stage throws while it draws, so that it can't take the page's own controls and verdict with it. It lets go of
+ * what it caught when `resetKey` changes (the next bout), so a bout that follows a crashed one gets a stage of its own.
+ */
+class Boundary extends Component<{ onCrash: () => void; resetKey: unknown; children: ReactNode }, { crashed: boolean }> {
   state = { crashed: false };
   static getDerivedStateFromError() { return { crashed: true }; }
   componentDidCatch() { this.props.onCrash(); }
+  componentDidUpdate(before: { resetKey: unknown }) {
+    if (this.state.crashed && before.resetKey !== this.props.resetKey) this.setState({ crashed: false });
+  }
   render() { return this.state.crashed ? null : this.props.children; }
 }
+
+/**
+ * Everything known about one bout on show, made when the bout (or its floor, or its pair) changes. The callbacks it hands out belong
+ * to it alone: once it is replaced they say nothing, whoever kept hold of them. It also holds the one claim it made and the time allowed.
+ */
+type Show = {
+  bout: object; key: string; ready: boolean; failed: boolean; dead: boolean;
+  timer?: ReturnType<typeof setTimeout>; letGo?: () => void;
+  onReady(): void;
+};
 
 export function LazyRigStage({ fallback = null, still, onError, onReady, ...props }: Props) {
   const red = props.red.name as Species, blue = props.blue.name as Species;
   const { bout } = props;
   const terrain = bout.terrain;
-  const pair = `${red}|${blue}`;
-  const [fetched, setFetched] = useState<{ Stage: typeof RigStage; pair: string } | null>(null);
-  const [gaveUp, setGaveUp] = useState<typeof bout | null>(null);
+  // What a load is for: the two animals on a floor. A stage that was fetched for another key is not this one's.
+  const key = `${red}|${blue}/${terrain}`;
+  const [fetched, setFetched] = useState<{ Stage: typeof RigStage; key: string } | null>(null);
+  const [gaveUp, setGaveUp] = useState<Show | null>(null);
   const latest = useRef({ onError, onReady });
   latest.current = { onError, onReady };
 
-  // What is known of the bout on show: whether the stage has said it is ready, whether it has been given up on, and the time allowed.
-  const shown = useRef<{ bout: typeof bout; ready: boolean; failed: boolean; timer?: ReturnType<typeof setTimeout> } | null>(null);
-  const giveUp = useCallback((forBout: typeof bout) => {
-    const now = shown.current;
-    if (!now || now.bout !== forBout || now.failed) return;
+  const show = useMemo<Show>(() => {
+    const now: Show = {
+      bout, key, ready: false, failed: false, dead: false,
+      onReady() {
+        if (now.dead || now.failed || now.ready) return;
+        now.ready = true;
+        clearTimeout(now.timer);
+        latest.current.onReady?.();
+      },
+    };
+    return now;
+    // A bout replaced by another of the same animals and floor is a new show on the same, already fetched, stage.
+  }, [bout, key]);
+
+  // The one way out: the time ran out, the load failed, or the stage crashed. The claim is let go of, so that a load that comes
+  // late is held by nobody; the owner is told once.
+  const giveUp = useCallback((now: Show) => {
+    if (now.dead || now.failed) return;
     now.failed = true;
     clearTimeout(now.timer);
-    setGaveUp(forBout);
+    now.letGo?.();
+    setGaveUp(now);
     latest.current.onError?.();
   }, []);
-  const ready = useCallback(() => {
-    const now = shown.current;
-    if (!now || now.failed || now.ready) return;
-    now.ready = true;
-    clearTimeout(now.timer);
-    latest.current.onReady?.();
-  }, []);
 
+  // One claim for as long as the bout is on show: shared with the page that preloaded it, and let go of on a change, a give-up or an exit.
   useEffect(() => {
-    const now: NonNullable<typeof shown.current> = { bout, ready: false, failed: false };
-    now.timer = setTimeout(() => giveUp(bout), READY_TIMEOUT_MS);
-    shown.current = now;
-    return () => {
-      clearTimeout(now.timer);
-      if (shown.current === now) shown.current = null;
-    };
-  }, [bout, giveUp]);
-
-  // One claim on the bout for as long as it is on show: shared with the page that preloaded it, and let go of on a change or an exit.
-  useEffect(() => {
-    let live = true;
+    show.dead = false;
+    if (!show.ready) show.timer = setTimeout(() => giveUp(show), READY_TIMEOUT_MS);
     const claim = claimBout([red, blue], terrain);
+    let held = true;
+    show.letGo = () => { if (held) { held = false; claim.release(); } };
     claim.ready.then(
-      (loaded) => { if (live) setFetched((was) => (was?.pair === pair ? was : { Stage: loaded.RigStage, pair })); },
-      () => { if (live) giveUp(bout); },
+      (loaded) => { if (!show.dead && !show.failed) setFetched((was) => (was?.key === key ? was : { Stage: loaded.RigStage, key })); },
+      () => giveUp(show),
     );
-    return () => { live = false; claim.release(); };
-  }, [red, blue, pair, terrain, bout, giveUp]);
+    return () => {
+      show.dead = true;
+      clearTimeout(show.timer);
+      show.letGo?.();
+    };
+  }, [show, red, blue, terrain, key, giveUp]);
 
-  if (gaveUp === bout) return still ?? <p data-testid="rig-static">{red} against {blue}</p>;
-  if (fetched?.pair !== pair) return fallback;
-  return <Boundary key={pair} onCrash={() => giveUp(bout)}><fetched.Stage {...props} onReady={ready} /></Boundary>;
+  if (gaveUp === show) return still ?? <p data-testid="rig-static">{red} against {blue}</p>;
+  if (fetched?.key !== key) return fallback;
+  return <Boundary resetKey={show} onCrash={() => giveUp(show)}><fetched.Stage {...props} onReady={show.onReady} /></Boundary>;
 }

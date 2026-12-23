@@ -214,6 +214,30 @@ describe("a load that fails", () => {
   });
 });
 
+describe("claims on an attempt that failed", () => {
+  it("are let go of in any order, and more than once, without harm; the next claim starts afresh and does its work", async () => {
+    const bout = await cold();
+    const claims = [1, 2].map(() => bout.claimBout(["Lion", "Dodo" as Species], "sand"));
+    await Promise.all(claims.map((c) => c.ready.catch(() => {})));
+    claims[1]!.release(); claims[0]!.release(); claims[0]!.release(); claims[1]!.release();
+    expect(vi.getTimerCount()).toBe(0);
+    const again = bout.claimBout(["Lion", "Dodo" as Species], "sand");
+    expect(again.ready).not.toBe(claims[0]!.ready);
+    await again.ready.catch(() => {});
+    again.release();
+
+    // A different pair is not touched by any of it: it is held, measured and let go of as usual.
+    const fine = bout.claimBout(["Lion", "Tiger"], "sand");
+    await settle();
+    expect(vi.getTimerCount()).toBe(1);
+    await vi.runAllTimersAsync();
+    await expect(fine.ready).resolves.toBeTruthy();
+    expect(bout.sampled()).toBeGreaterThan(0);
+    fine.release();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
 describe("loadBout", () => {
   it("is one claim that lets go when it is done, and resolves with the stage and the clock", async () => {
     const bout = await cold();

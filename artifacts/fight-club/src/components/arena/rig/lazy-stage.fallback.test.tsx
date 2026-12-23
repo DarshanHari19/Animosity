@@ -188,6 +188,86 @@ describe("the one way to the fallback", () => {
   });
 });
 
+describe("a bout that replaced another", () => {
+  it("is not made ready by the old stage's retained onReady, and still gives up when its own time is up", async () => {
+    const onError = vi.fn(), onReady = vi.fn();
+    const { rerender } = render(<LazyRigStage {...props({ onError, onReady })} />);
+    await arrive();
+    const retained = seam.stage!.onReady!;
+    rerender(<LazyRigStage {...props({ onError, onReady, bout: another, playhead: createPlayhead(1) })} />);
+    act(() => retained());
+    expect(onReady).not.toHaveBeenCalled();
+    await act(async () => { await vi.advanceTimersByTimeAsync(READY_TIMEOUT_MS); });
+    expect(onError).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("still")).toBeInTheDocument();
+  });
+
+  it("is made ready by its own stage, once, whatever the old one says before or after", async () => {
+    const onReady = vi.fn();
+    const { rerender } = render(<LazyRigStage {...props({ onReady })} />);
+    await arrive();
+    const retained = seam.stage!.onReady!;
+    rerender(<LazyRigStage {...props({ onReady, bout: another, playhead: createPlayhead(1) })} />);
+    act(() => seam.stage!.onReady!());
+    act(() => retained());
+    expect(onReady).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not show the stage of the old floor for the new one: the fallback shows until the new floor's load arrives", async () => {
+    const { rerender } = render(<LazyRigStage {...props()} />);
+    await arrive();
+    expect(screen.getByTestId("fake-stage")).toBeInTheDocument();
+    rerender(<LazyRigStage {...props({ bout: soloBout("bite", "red", "ocean"), playhead: createPlayhead(1) })} />);
+    expect(screen.queryByTestId("fake-stage")).toBeNull();
+    expect(screen.getByTestId("fallback")).toBeInTheDocument();
+    await arrive();
+    expect(screen.getByTestId("fake-stage")).toBeInTheDocument();
+  });
+
+  it("ignores a load for the old floor that arrives after the floor changed", async () => {
+    const { rerender } = render(<LazyRigStage {...props()} />);
+    const old = claim();
+    rerender(<LazyRigStage {...props({ bout: soloBout("bite", "red", "ocean"), playhead: createPlayhead(1) })} />);
+    await act(async () => { old.resolve(loaded); await Promise.resolve(); });
+    expect(screen.queryByTestId("fake-stage")).toBeNull();
+    expect(screen.getByTestId("fallback")).toBeInTheDocument();
+  });
+});
+
+describe("work nobody is waiting for", () => {
+  it("lets go of its claim when it gives up on the time, so a late load finds nobody wanting it", async () => {
+    render(<LazyRigStage {...props()} />);
+    const mine = claim();
+    await act(async () => { await vi.advanceTimersByTimeAsync(READY_TIMEOUT_MS); });
+    expect(screen.getByTestId("still")).toBeInTheDocument();
+    expect(mine.released).toBe(1);
+  });
+
+  it("lets go of its claim when the load fails, when the stage throws, and not twice on unmount", async () => {
+    const failing = render(<LazyRigStage {...props()} />);
+    const failed = claim();
+    await act(async () => { failed.reject(new Error("Fictional network failure")); await Promise.resolve(); });
+    expect(failed.released).toBe(1);
+    failing.unmount();
+    expect(failed.released).toBe(1);
+
+    seam.mode = "throws";
+    const crashing = render(<LazyRigStage {...props()} />);
+    const crashed = claim();
+    await act(async () => { crashed.resolve(loaded); await Promise.resolve(); });
+    expect(crashed.released).toBe(1);
+    crashing.unmount();
+    expect(crashed.released).toBe(1);
+  });
+
+  it("keeps its claim while the stage is on show and ready", async () => {
+    render(<LazyRigStage {...props()} />);
+    await arrive();
+    ready();
+    expect(claim().released).toBe(0);
+  });
+});
+
 describe("the time allowed", () => {
   it("is long enough for a poor connection to fetch the stage and the two animals, and short enough to be well inside one bout", () => {
     // About 35 kB gzip to fetch (stage, solver, two animals), and the first beat to solve: a second or two on a bad
