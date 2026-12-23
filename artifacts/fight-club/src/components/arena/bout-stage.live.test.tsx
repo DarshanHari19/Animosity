@@ -17,7 +17,7 @@ type StageProps = ComponentProps<typeof LazyRigStage>;
 const seam = vi.hoisted(() => ({
   clock: null as null | Driver,
   stage: null as null | (StageProps & { fail(): void }),
-  loads: [] as string[][],
+  loads: [] as { names: string[]; terrain: string; released: number }[],
 }));
 
 vi.mock("./rig/playhead", async (original) => {
@@ -25,7 +25,11 @@ vi.mock("./rig/playhead", async (original) => {
   return { ...real, createPlayhead: (beats: number, options = {}) => real.createPlayhead(beats, { ...options, driver: seam.clock! }) };
 });
 vi.mock("./rig/lazy-stage", () => ({
-  loadBout: (names: string[]) => { seam.loads.push([...names]); return Promise.resolve({}); },
+  claimBout: (names: string[], terrain: string) => {
+    const claim = { names: [...names], terrain, released: 0 };
+    seam.loads.push(claim);
+    return { ready: Promise.resolve({}), release: () => { claim.released++; } };
+  },
   LazyRigStage: function Stand(props: StageProps) {
     const [failed, setFailed] = useState(false);
     seam.stage = { ...props, fail: () => { setFailed(true); props.onError?.(); } };
@@ -55,9 +59,18 @@ beforeEach(() => { clock = crank(); seam.clock = clock.driver; seam.stage = null
 afterEach(cleanup);
 
 describe("what the stage is given", () => {
-  it("loads the two animals and the stage at once, without waiting for the fight", () => {
-    mount({ response: null });
-    expect(seam.loads).toContainEqual(["Lion", "Grizzly bear"]);
+  it("asks for the two animals and the stage at once, on the bout's floor, without waiting for the fight", () => {
+    mount({ response: null, sel: { ...sel, environment: "deep_water" } });
+    expect(seam.loads).toEqual([{ names: ["Lion", "Grizzly bear"], terrain: "ocean", released: 0 }]);
+  });
+
+  it("lets go of what it asked for when the pair or the floor changes, and when it leaves", () => {
+    const { rerender, unmount } = mount({ response: null });
+    expect(seam.loads.map((c) => c.released)).toEqual([0]);
+    rerender(<BoutStage {...props({ response: null, sel: { ...sel, environment: "deep_water" } })} />);
+    expect(seam.loads.map((c) => [c.terrain, c.released])).toEqual([["sand", 1], ["ocean", 0]]);
+    unmount();
+    expect(seam.loads.map((c) => c.released)).toEqual([1, 1]);
   });
 
   it("hands the stage the two fighters, the narrated bout and the clock the buttons drive", () => {

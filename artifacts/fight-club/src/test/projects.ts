@@ -15,7 +15,7 @@
  */
 export const RIG = "src/components/arena/rig";
 
-const RIG_NEEDS_DOM = ["lab", "lazy-stage", "lifecycle", "rig-stage", "stage-loading", "water"].map((name) => `${RIG}/${name}.test.tsx`);
+const RIG_NEEDS_DOM = ["lab", "lazy-stage", "lazy-stage.fallback", "lifecycle", "rig-stage", "stage-loading", "water"].map((name) => `${RIG}/${name}.test.tsx`);
 const BOUTS = [`${RIG}/{bout,timeline}.test.tsx`];
 const SWEEP = [`${RIG}/acceptance-*.test.tsx`];
 const DENSE = [`${RIG}/{contact-dense-*,framing-*,footing}.test.tsx`];

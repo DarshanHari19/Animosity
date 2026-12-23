@@ -5,7 +5,7 @@ import type { Animal, FightInputEnvironment, FightInputMode, FightResponse } fro
 import Home from "./home";
 import { slug } from "@/components/arena/fighter-card";
 import { animals, deferred, jsonResponse, responseFixture } from "../test/fixtures";
-import { loadBout } from "@/components/arena/rig/lazy-stage";
+import { claimBout } from "@/components/arena/rig/lazy-stage";
 import { renderedPolygons } from "@/components/arena/rig/dom";
 import { rigExtent } from "@/components/arena/rig/pose";
 import { RIGS } from "@/components/arena/rig/rigs/registry";
@@ -19,10 +19,19 @@ vi.mock("@/content/daily", () => ({
   DAILY_BOUTS: [{ a: "Fixture only A", b: "Fixture only B", environment: "land", mode: "forced_fight" }],
 }));
 
-// The real stage loader, watched: what the pages ask it to fetch, and when.
+// The real stage loader, watched: what the pages ask it to fetch, when, and when they let go of it.
+const claimed = vi.hoisted(() => ({ releases: [] as ReturnType<typeof vi.fn>[] }));
 vi.mock("@/components/arena/rig/lazy-stage", async (original) => {
   const real = await original<typeof import("@/components/arena/rig/lazy-stage")>();
-  return { ...real, loadBout: vi.fn(real.loadBout) };
+  return {
+    ...real,
+    claimBout: vi.fn((...args: Parameters<typeof real.claimBout>) => {
+      const claim = real.claimBout(...args);
+      const release = vi.fn(claim.release);
+      claimed.releases.push(release);
+      return { ...claim, release };
+    }),
+  };
 });
 
 // Exercise the real generated hooks and JSON transport, but forbid live requests.
@@ -79,12 +88,14 @@ function selectAnimals(a = "Lion", b = "Grizzly bear") {
 
 const startButton = () => screen.getByRole("button", { name: "To the ring" });
 
-async function toVs() {
-  mountHome();
+async function toVs(environment?: string) {
+  const view = mountHome();
   await advance();
   selectAnimals();
+  if (environment) fireEvent.click(screen.getByTestId(`button-terrain-${environment}`));
   fireEvent.click(startButton());
   await advance();
+  return view;
 }
 
 async function toBout() {
@@ -120,6 +131,7 @@ function heavyAnimals(): Animal[] {
 }
 
 beforeEach(() => {
+  claimed.releases.length = 0;
   vi.useFakeTimers();
   window.history.replaceState(null, "", "/");
   clients = [];
@@ -544,14 +556,31 @@ describe("Loading the bout", () => {
     await toVs();
     expect(screen.getByTestId("stage-vs")).toBeInTheDocument();
     expect(screen.queryByTestId("stage-bout")).not.toBeInTheDocument();
-    expect(loadBout).toHaveBeenCalledWith(["Lion", "Grizzly bear"]);
+    expect(claimBout).toHaveBeenCalledWith(["Lion", "Grizzly bear"], "sand");
+  });
+
+  it("asks for the bout's own floor, so that the water is measured ahead for a bout in water", async () => {
+    await toVs("deep_water");
+    expect(claimBout).toHaveBeenCalledWith(["Lion", "Grizzly bear"], "ocean");
   });
 
   it("starts nothing for a picker visitor", async () => {
     mountHome();
     await advance();
     selectAnimals();
-    expect(loadBout).not.toHaveBeenCalled();
+    expect(claimBout).not.toHaveBeenCalled();
+  });
+
+  it("lets go of what it asked for when the VS screen is left, and again for everything when the page goes", async () => {
+    const { unmount } = await toVs();
+    const onVs = claimed.releases.length;
+    expect(onVs).toBeGreaterThan(0);
+    for (const release of claimed.releases) expect(release).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Ring the bell" }));
+    await advance();
+    expect(claimed.releases[0]).toHaveBeenCalledTimes(1);
+    unmount();
+    for (const release of claimed.releases) expect(release).toHaveBeenCalledTimes(1);
   });
 
   it("plays to the verdict, on a still view of the two, when an animal can't be fetched", async () => {
@@ -562,7 +591,7 @@ describe("Loading the bout", () => {
     selectAnimals("Nile crocodile", "Grizzly bear");
     fireEvent.click(startButton());
     await advance();
-    expect(loadBout).toHaveBeenCalledWith(["Nile crocodile", "Grizzly bear"]);
+    expect(claimBout).toHaveBeenCalledWith(["Nile crocodile", "Grizzly bear"], "sand");
     fireEvent.click(screen.getByRole("button", { name: "Ring the bell" }));
     await advance(2000);
     expect(screen.getByTestId("stage-fallback")).toHaveTextContent("Nile crocodile against Grizzly bear");

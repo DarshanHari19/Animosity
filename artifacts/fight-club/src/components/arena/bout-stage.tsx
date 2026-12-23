@@ -9,7 +9,7 @@ import { ringCall } from "@/lib/announcer";
 import { readAnnouncerMuted, writeAnnouncerMuted } from "@/lib/announcer-storage";
 import { TurnIndicator } from "./turn-indicator";
 import { buildBout } from "./rig/bout";
-import { LazyRigStage, loadBout } from "./rig/lazy-stage";
+import { claimBout, LazyRigStage } from "./rig/lazy-stage";
 import { createPlayhead, type Playhead, type Snapshot } from "./rig/playhead";
 import type { Species } from "./rig/types";
 import { actionLine, actionTag, MODE_COPY, NARRATION_REASON, TERRAINS, type Selection } from "@/lib/arena";
@@ -56,8 +56,14 @@ export function BoutStage({ sel, red, blue, response, error, onRetry, reducedMot
   onVerdictRef.current = onVerdict;
   const last = beats.length - 1;
 
-  // Fetch the two animals and the stage now, while the fight is still being scored (the VS screen has usually done it already).
-  useEffect(() => { loadBout([red.name as Species, blue.name as Species]).catch(() => {}); }, [red.name, blue.name]);
+  // Fetch the two animals and the stage now, while the fight is still being scored (the VS screen has usually asked already: this joins
+  // that load). Let go of it on a change or an exit; the stage holds its own claim once there is a bout to show.
+  const floor = TERRAINS[sel.environment].floor;
+  useEffect(() => {
+    const claim = claimBout([red.name as Species, blue.name as Species], floor);
+    claim.ready.catch(() => {});
+    return claim.release;
+  }, [red.name, blue.name, floor]);
 
   const bout = useMemo(() => (response && beats.length > 0
     ? buildBout({ beats, outcome: response.result.outcome, mode: sel.mode, environment: sel.environment, red: red.name, blue: blue.name })

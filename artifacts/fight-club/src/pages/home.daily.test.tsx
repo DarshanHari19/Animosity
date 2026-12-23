@@ -4,12 +4,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Home from "./home";
 import { DAILY_STORAGE_KEY } from "@/lib/daily-storage";
 import { animals, jsonResponse, responseFixture } from "../test/fixtures";
-import { loadBout } from "@/components/arena/rig/lazy-stage";
+import { claimBout } from "@/components/arena/rig/lazy-stage";
 
 // The real stage loader, watched.
 vi.mock("@/components/arena/rig/lazy-stage", async (original) => {
   const real = await original<typeof import("@/components/arena/rig/lazy-stage")>();
-  return { ...real, loadBout: vi.fn(real.loadBout) };
+  return { ...real, claimBout: vi.fn(real.claimBout) };
 });
 
 // A small, known schedule so these tests do not depend on the curated list. Day 0 is 2026-12-15.
@@ -106,8 +106,8 @@ describe("Daily entry: VS first, never the verdict", () => {
 
   it("fetches the day's two animals and the stage while the VS screen shows", async () => {
     await openDaily(0);
-    expect(loadBout).toHaveBeenCalledTimes(1);
-    expect(loadBout).toHaveBeenCalledWith(["Lion", "Grizzly bear"]);
+    expect(claimBout).toHaveBeenCalledTimes(1);
+    expect(claimBout).toHaveBeenCalledWith(["Lion", "Grizzly bear"], "sand");
   });
 
   it("sends the fight POST once, with the entry's pair, floor and rules, and nothing else", async () => {

@@ -151,20 +151,27 @@ function floatReach(species: Species, floor: boolean): number {
   return found;
 }
 
+/** One piece of measuring a first layout would otherwise do for itself, to be run a step at a time by whoever schedules it. */
+export type Measure = { key: string; steps: () => Generator<void, void> };
+
 /**
- * Finds ahead of time what the first layout of these animals would find out for itself, one clip per step, so that
- * the caller can spread the work out and keep the page responsive. Same answers as `layoutScene` would reach.
- * The rigs must already be loaded.
+ * Everything a first `layoutScene` of these animals on this terrain asks for and does not have yet: how tall each stands in
+ * its tallest pose, and, where an animal floats (every animal in the ocean, swimmers in the shallows), how tall it floats.
+ * Same answers the layout would reach itself, one clip per step. The rigs must already be loaded.
  */
-export function* warm(names: readonly Species[]): Generator<void, void> {
+export function measurements(names: readonly Species[], terrain: Terrain): Measure[] {
+  const found: Measure[] = [];
   for (const species of new Set(names)) {
-    if (!reaches.has(species)) reaches.set(species, yield* reaching(species));
-    if (!RIGS[species].float.swimmer) continue;
-    for (const floor of [true, false]) {
-      const key = `${species}/${floor}`;
-      if (!floatReaches.has(key)) floatReaches.set(key, yield* floatReaching(species, floor));
+    if (!reaches.has(species)) {
+      found.push({ key: `reach/${species}`, steps: function* () { if (!reaches.has(species)) reaches.set(species, yield* reaching(species)); } });
+    }
+    if (!floats(species, terrain)) continue;
+    const floor = terrain === "shallows", key = `${species}/${floor}`;
+    if (!floatReaches.has(key)) {
+      found.push({ key: `float/${key}`, steps: function* () { if (!floatReaches.has(key)) floatReaches.set(key, yield* floatReaching(species, floor)); } });
     }
   }
+  return found;
 }
 
 export function layoutScene(

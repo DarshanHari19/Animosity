@@ -193,6 +193,9 @@ export function RigStage({ red, blue, bout, playhead, reducedMotion, onReady }: 
   const [beat, setBeat] = useState(() => playhead.read().beat);
   // The hold after the last beat: the banner keeps naming the last action and says the verdict is in.
   const [holding, setHolding] = useState(() => playhead.read().phase === "hold");
+  // What went wrong while solving in the background, thrown from render so that whatever is above this stage (its error
+  // boundary) decides what to do, not an unhandled error in a timer.
+  const [broken, setBroken] = useState<{ error: unknown } | null>(null);
 
   useLayoutEffect(() => {
     const el = box.current!;
@@ -245,11 +248,15 @@ export function RigStage({ red, blue, bout, playhead, reducedMotion, onReady }: 
     const slice = () => {
       const until = performance.now() + SLICE_MS;
       let done = false;
-      do done = !!work.next().done;
-      while (!done && !(waiting && solved()) && performance.now() < until);
-      if (waiting && solved()) {
-        waiting = false;
-        arrive();
+      try {
+        do done = !!work.next().done;
+        while (!done && !(waiting && solved()) && performance.now() < until);
+        if (waiting && solved()) {
+          waiting = false;
+          arrive();
+        }
+      } catch (error) {
+        return setBroken({ error });
       }
       if (!done) timer = setTimeout(slice, 0);
     };
@@ -259,6 +266,8 @@ export function RigStage({ red, blue, bout, playhead, reducedMotion, onReady }: 
       unsubscribe();
     };
   }, [timeline, bout, reducedMotion, playhead]);
+
+  if (broken) throw broken.error;
 
   const segment = timeline?.segments[Math.min(beat, timeline.segments.length - 1)];
   const label = scene && segment ? bannerFor(scene, segment) : null;
