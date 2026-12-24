@@ -87,10 +87,13 @@ function paint(nodes: Nodes, scene: Scene, frame: Frame) {
   }
   // The single accent: a cream slash along the striking edge.
   const a = fx.accent;
-  write(nodes.accent, "points", a ? points([
-    [a.x - a.dir * a.r * 0.5, a.y - a.r * 1.35], [a.x + a.dir * a.r * 0.18, a.y - a.r * 0.1],
-    [a.x + a.dir * a.r * 0.45, a.y + a.r * 1.2], [a.x - a.dir * a.r * 0.14, a.y + a.r * 0.08],
-  ]) : "");
+  write(nodes.accent, "points", a ? points(a.dir === 0
+    // Upright and even, for a strike that came from neither corner.
+    ? [[a.x, a.y - a.r * 1.35], [a.x + a.r * 0.3, a.y + a.r * 0.05], [a.x, a.y + a.r * 1.2], [a.x - a.r * 0.3, a.y + a.r * 0.05]]
+    : [
+      [a.x - a.dir * a.r * 0.5, a.y - a.r * 1.35], [a.x + a.dir * a.r * 0.18, a.y - a.r * 0.1],
+      [a.x + a.dir * a.r * 0.45, a.y + a.r * 1.2], [a.x - a.dir * a.r * 0.14, a.y + a.r * 0.08],
+    ]) : "");
 
   nodes.dash.forEach((el, i) => {
     const d = fx.dashes[i];
@@ -177,8 +180,10 @@ function bannerFor(scene: Scene, segment: Segment): string {
   return actionLine({ animal: scene[actor].species, action: segment.action, text: "", facts_used: [] });
 }
 
-export function RigStage({ red, blue, bout, playhead, reducedMotion, onReady }: {
+export function RigStage({ red, blue, bout, playhead, reducedMotion, onReady, label }: {
   red: StageFighter; blue: StageFighter; bout: Bout; playhead: Playhead; reducedMotion: boolean;
+  /** What the picture is called to a screen reader; by default the two animals. Say the floor here, as the page knows its name. */
+  label?: string;
   /** Called once the bout's first frame is painted, once for each bout (not again after a resize): the moment to start the clock. */
   onReady?: () => void;
 }) {
@@ -191,6 +196,11 @@ export function RigStage({ red, blue, bout, playhead, reducedMotion, onReady }: 
   // The bout whose first frame has been announced: a resize or a rotation solves it again for the new size, and says nothing.
   const announced = useRef<Bout | null>(null);
   const [beat, setBeat] = useState(() => playhead.read().beat);
+  // The hold after the last beat: the banner keeps naming the last action and says the verdict is in.
+  const [holding, setHolding] = useState(() => playhead.read().phase === "hold");
+  // What went wrong while solving in the background, thrown from render so that whatever is above this stage (its error
+  // boundary) decides what to do, not an unhandled error in a timer.
+  const [broken, setBroken] = useState<{ error: unknown } | null>(null);
 
   useLayoutEffect(() => {
     const el = box.current!;
@@ -217,17 +227,30 @@ export function RigStage({ red, blue, bout, playhead, reducedMotion, onReady }: 
   useLayoutEffect(() => {
     if (!timeline) return;
     const nodes = collectNodes(svg.current!);
-    const show = ({ beat, marksThrough }: Snapshot, frame: Frame) => {
+    const show = ({ beat, marksThrough, phase }: Snapshot, frame: Frame) => {
       paint(nodes, timeline.scene, frame);
       const marks = marksAt(bout, marksThrough);
       for (const side of SIDES) paintMarks(nodes.marks[side], marks[side]);
       setBeat(beat);
+      setHolding(phase === "hold");
     };
-    const draw = (at: Snapshot) => show(at, reducedMotion ? heldFrame(timeline, at.ms) : frameAt(timeline, at.ms));
+    // A frame that can't be drawn is the stage's failure, told once and thrown from render (see `broken`); it is never the clock's, which
+    // keeps counting and keeps telling everyone else.
+    let failed = false;
+    const fail = (error: unknown) => {
+      if (failed) return;
+      failed = true;
+      setBroken({ error });
+    };
+    const draw = (at: Snapshot) => {
+      if (failed) return;
+      try { show(at, reducedMotion ? heldFrame(timeline, at.ms) : frameAt(timeline, at.ms)); } catch (error) { fail(error); }
+    };
     const solved = () => preparedBeats(timeline) > Math.min(playhead.read().beat, timeline.segments.length - 1);
     const arrive = () => {
       draw(playhead.read());
-      if (announced.current === bout) return;
+      // A first frame that could not be drawn is not a stage that is ready.
+      if (failed || announced.current === bout) return;
       announced.current = bout;
       ready.current?.();
     };
@@ -242,11 +265,15 @@ export function RigStage({ red, blue, bout, playhead, reducedMotion, onReady }: 
     const slice = () => {
       const until = performance.now() + SLICE_MS;
       let done = false;
-      do done = !!work.next().done;
-      while (!done && !(waiting && solved()) && performance.now() < until);
-      if (waiting && solved()) {
-        waiting = false;
-        arrive();
+      try {
+        do done = !!work.next().done;
+        while (!done && !(waiting && solved()) && performance.now() < until);
+        if (waiting && solved()) {
+          waiting = false;
+          arrive();
+        }
+      } catch (error) {
+        return fail(error);
       }
       if (!done) timer = setTimeout(slice, 0);
     };
@@ -257,12 +284,14 @@ export function RigStage({ red, blue, bout, playhead, reducedMotion, onReady }: 
     };
   }, [timeline, bout, reducedMotion, playhead]);
 
+  if (broken) throw broken.error;
+
   const segment = timeline?.segments[Math.min(beat, timeline.segments.length - 1)];
-  const label = scene && segment ? bannerFor(scene, segment) : null;
+  const line = scene && segment ? bannerFor(scene, segment) : null;
 
   return (
     <div ref={box} className="rl-stage" data-testid="rig-stage" data-motion={reducedMotion ? "reduced" : "full"} data-action={segment?.action}>
-      {size && scene && <svg ref={svg} viewBox={`0 0 ${size.width} ${size.height}`} width="100%" height="100%" role="img" aria-label={`${red.name} against ${blue.name}`}>
+      {size && scene && <svg ref={svg} viewBox={`0 0 ${size.width} ${size.height}`} width="100%" height="100%" role="img" aria-label={label ?? `${red.name} against ${blue.name}`}>
         <g data-testid="rig-scene">
           <ArenaBackdrop width={size.width} height={size.height} groundY={scene.groundY} flooded={scene.terrain === "ocean"} />
           <Fighters scene={scene} />
@@ -271,7 +300,11 @@ export function RigStage({ red, blue, bout, playhead, reducedMotion, onReady }: 
         </g>
       </svg>}
       {/* Outside the shaking layer: interface never moves. */}
-      {label && <div className="rl-banner" data-testid="rig-banner">{label}</div>}
+      {line && <div className="rl-banner" data-testid="rig-banner">
+        {line}
+        {/* For the eye: the page's own status region announces it. */}
+        {holding && <span className="rl-hold" aria-hidden="true" data-testid="text-verdict-hold">The verdict is in</span>}
+      </div>}
     </div>
   );
 }

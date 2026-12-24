@@ -113,6 +113,20 @@ describe("RigStage", () => {
     expect(onDone).toHaveBeenCalledTimes(1);
   });
 
+  it("says the verdict is in during the hold, on the banner that keeps naming the last action", () => {
+    const { playhead } = mount();
+    const banner = () => screen.getByTestId("rig-banner");
+    act(() => playhead.seek(BEAT_MS - 100));
+    expect(screen.queryByTestId("text-verdict-hold")).toBeNull();
+    act(() => playhead.seek(BEAT_MS + 100));
+    expect(screen.getByTestId("text-verdict-hold").textContent).toBe("The verdict is in");
+    expect(banner().contains(screen.getByTestId("text-verdict-hold"))).toBe(true);
+    expect(banner().textContent).toContain("LION BITES");
+    act(() => playhead.seek(0));
+    expect(screen.queryByTestId("text-verdict-hold")).toBeNull();
+    expect(banner().textContent).toContain("LION BITES");
+  });
+
   it("marks a figure from the contact of the beat that hit it, using the live rule", () => {
     const clock = crank();
     const playhead = createPlayhead(2, { driver: clock.driver });
