@@ -69,7 +69,7 @@
     "react-dom": "catalog:",
     "react-hook-form": "^7.94.0",
     "react-icons": "^5.4.0",
-    "react-resizable-panels": "^2.1.7",
+    "react-resizable-panels": "^4.27.7",
     "recharts": "^2.15.2",
     "satori": "^0.67.1",
     "sonner": "^2.0.7",
