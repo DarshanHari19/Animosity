@@ -1,6 +1,7 @@
 import type { Animal } from "@workspace/api-client-react";
 import { ArcadeBand } from "./arcade-band";
-import { AnimalFigure, FIGURE_REFERENCE, figureSize } from "./animal-figure";
+import { StillFigure } from "./still-figure";
+import { STILL_REFERENCE, stillSize } from "./still-fit";
 import { cornerLine } from "@/lib/announcer";
 import { callLabel, cubeRootScale, fitFigureScales, formatMass, LEVELS, MODE_COPY, STYLE_LABEL, TERRAINS, type Call, type Selection } from "@/lib/arena";
 
@@ -13,7 +14,7 @@ function Fighter({ animal, side, scale, fit, sel }: { animal: Animal; side: "red
       <div className="vs-figbox">
         <div className="vs-figure" data-testid={`vs-figure-${side}`} data-scale={scale.toFixed(3)}
           style={{ width: `${Math.round(100 * fit)}%`, maxWidth: Math.round(430 * fit) }}>
-          <AnimalFigure animal={animal} facing={side === "red" ? "right" : "left"} />
+          <StillFigure animal={animal} facing={side === "red" ? "right" : "left"} />
         </div>
       </div>
       <div aria-hidden="true" className="vs-plank" />
@@ -39,7 +40,7 @@ export function VsStage({ sel, red, blue, call, daily = null, onCall, onRing, on
   onRing: () => void; onChange: () => void;
 }) {
   const [rs, bs] = cubeRootScale(red.mass_kg, blue.mass_kg);
-  const [rf, bf] = fitFigureScales([rs, bs], [figureSize(red), figureSize(blue)], FIGURE_REFERENCE);
+  const [rf, bf] = fitFigureScales([rs, bs], [stillSize(red), stillSize(blue)], STILL_REFERENCE);
   return (
     <div className="page" data-testid="stage-vs">
       <div className="vs-band"><ArcadeBand height={150} viewH={200} /></div>

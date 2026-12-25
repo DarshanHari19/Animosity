@@ -1,6 +1,6 @@
 import { useRef } from "react";
 import type { Animal } from "@workspace/api-client-react";
-import { AnimalFigure } from "./animal-figure";
+import { StillFigure } from "./still-figure";
 import { LEVELS, STYLE_LABEL, formatMass, type Corner, type Env } from "@/lib/arena";
 
 /**
@@ -22,7 +22,7 @@ export function CornerSlot({ side, animal, active, disabled, environment, onActi
         <span className={`slot-label ${color}`}><span aria-hidden="true" className={`dot dot-${color}`} />{label}</span>{" "}
         {animal && (
           <span aria-hidden="true" className="slot-figure" data-testid={`slot-figure-${side}`}>
-            <AnimalFigure animal={animal} facing={side === "a" ? "right" : "left"} />
+            <StillFigure animal={animal} facing={side === "a" ? "right" : "left"} />
           </span>
         )}
         <span className={`slot-name${animal ? "" : " slot-empty"}`} data-testid={`slot-name-${side}`}>
