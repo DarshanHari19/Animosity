@@ -5,14 +5,13 @@ import traits from "../../../../api-server/server/traits.json";
 import { cubeRootScale, fitFigureScales, type Selection } from "@/lib/arena";
 import { VsStage } from "./vs-stage";
 import { forgetStills } from "./still-load";
-import { loadRigs } from "./rig/rigs/registry";
 import { rigFigureExtent } from "./rig/rig-figure";
-import * as kit from "./rig/still-kit";
+import * as kit from "./rig/rigs/registry";
 import type { Species } from "./rig/types";
 
 const actual = vi.hoisted(() => ({ loadRigs: null as null | ((names: readonly string[]) => Promise<void>) }));
-vi.mock("./rig/still-kit", async (original) => {
-  const real = await original<typeof import("./rig/still-kit")>();
+vi.mock("./rig/rigs/registry", async (original) => {
+  const real = await original<typeof import("./rig/rigs/registry")>();
   actual.loadRigs = real.loadRigs;
   return { ...real, loadRigs: vi.fn(real.loadRigs) };
 });
@@ -26,7 +25,7 @@ const fig = (side: "red" | "blue") => screen.getByTestId(`vs-figure-${side}`);
 
 /** The width fraction each fighter should get: the larger painted size is the larger animal, by the cube root of mass. */
 async function expectedFit(a: string, b: string) {
-  await loadRigs([a, b] as Species[]);
+  await actual.loadRigs!([a, b]);
   const size = (name: string) => { const [w, h] = rigFigureExtent(name as Species); return Math.sqrt(w * h); };
   const scales = cubeRootScale(find(a).mass_kg, find(b).mass_kg);
   return { scales, fit: fitFigureScales(scales, [size(a), size(b)], 1000), sizes: [size(a), size(b)] as const };

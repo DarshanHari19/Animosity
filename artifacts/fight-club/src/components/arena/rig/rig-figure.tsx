@@ -4,16 +4,18 @@
 import { bounds, GROUND, neutralPose, posedPolygons } from "./pose";
 import { OUTLINE, RigArt } from "./rig-art";
 import { RIGS } from "./rigs/registry";
-import type { Pose, Species } from "./types";
+import type { Pose, Rig, Species } from "./types";
 
 const WIDTH = 240, HEIGHT = 140;
+
+const fits = new WeakMap<Rig, ReturnType<typeof measure>>();
 
 /**
  * How the standing drawing sits in the frame with its outline on: shrunk about its feet and slid in only as
  * far as it has to be. The stage places rigs itself and doesn't use this.
  */
-function fit(species: Species) {
-  const b = bounds(posedPolygons(RIGS[species], neutralPose()).flat());
+function measure(rig: Rig) {
+  const b = bounds(posedPolygons(rig, neutralPose()).flat());
   const w = b.maxX - b.minX, h = b.maxY - b.minY;
   const s = Math.min(1, (WIDTH - OUTLINE) / w, (HEIGHT - OUTLINE) / h);
   const slide = (from: number, lo: number, hi: number, size: number) =>
@@ -22,6 +24,14 @@ function fit(species: Species) {
     s, size: [s * w + OUTLINE, s * h + OUTLINE] as const,
     x: slide((1 - s) * (WIDTH / 2), b.minX, b.maxX, WIDTH), y: slide((1 - s) * GROUND, b.minY, b.maxY, HEIGHT),
   };
+}
+
+/** Measured once for each rig: a page redraws its figures whenever anything on it changes. */
+function fit(species: Species) {
+  const rig = RIGS[species];
+  let found = fits.get(rig);
+  if (!found) fits.set(rig, (found = measure(rig)));
+  return found;
 }
 
 /** Painted [width, height] of the figure in viewBox units, outline included. */

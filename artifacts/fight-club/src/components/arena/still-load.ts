@@ -1,8 +1,10 @@
 /**
  * Getting the rigs a still needs, shared by every figure on the page. The drawing (the kit) is one lazy import; each animal is
- * fetched when a figure first asks for it and stays loaded. A failed load is forgotten, so the next figure to mount tries again;
- * nothing retries by itself. This file is in the page's chunk: it must not import the kit or any rig, only ask for them.
+ * fetched when a figure first asks for it and stays loaded, and the two are asked for together, not one after the other. A failed
+ * load is forgotten, so the next figure to mount tries again; nothing retries by itself. This file is in the page's chunk: it imports
+ * the registry (small: it only knows how to fetch each animal, and the bout's preload has it in the chunk already), never the kit or a rig.
  */
+import { loadRigs } from "./rig/rigs/registry";
 import type { Species } from "./rig/types";
 
 type Kit = typeof import("./rig/still-kit");
@@ -23,8 +25,7 @@ export function loadStill(species: Species): Promise<void> {
   let load = loading.get(species);
   if (!load) {
     load = (async () => {
-      const k = await (kitLoad ??= import("./rig/still-kit"));
-      await k.loadRigs([species]);
+      const [k] = await Promise.all([kitLoad ??= import("./rig/still-kit"), loadRigs([species])]);
       kit = k;
       loaded.add(species);
     })();

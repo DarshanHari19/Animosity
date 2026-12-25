@@ -67,6 +67,10 @@ describe("rig figures on posters", () => {
     expect(lowest - highest, JSON.stringify(bottoms)).toBeLessThanOrEqual(2);
   });
 
+  it("measures each drawing once, however often it is drawn", () => {
+    for (const species of SPECIES) expect(rigFigureExtent(species)).toBe(rigFigureExtent(species));
+  });
+
   it("mirrors the blue corner", () => {
     for (const species of SPECIES) {
       const right = painted(species, "right"), left = painted(species, "left");

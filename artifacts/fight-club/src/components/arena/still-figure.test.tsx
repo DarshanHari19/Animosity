@@ -5,14 +5,22 @@ import { render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { StillFigure } from "./still-figure";
 import { forgetStills } from "./still-load";
-import * as kit from "./rig/still-kit";
+import * as kit from "./rig/rigs/registry";
+import * as drawing from "./rig/still-kit";
 
 // The real kit, watched: which animals the figures ask it for, and made to fail on demand.
 const actual = vi.hoisted(() => ({ loadRigs: null as null | ((names: readonly string[]) => Promise<void>) }));
-vi.mock("./rig/still-kit", async (original) => {
-  const real = await original<typeof import("./rig/still-kit")>();
+const actualDrawing = vi.hoisted(() => ({ RigFigure: null as unknown as typeof import("./rig/still-kit").RigFigure }));
+vi.mock("./rig/rigs/registry", async (original) => {
+  const real = await original<typeof import("./rig/rigs/registry")>();
   actual.loadRigs = real.loadRigs;
   return { ...real, loadRigs: vi.fn(real.loadRigs) };
+});
+// ...and the drawing, to count how often a figure is drawn again.
+vi.mock("./rig/still-kit", async (original) => {
+  const real = await original<typeof import("./rig/still-kit")>();
+  actualDrawing.RigFigure = real.RigFigure;
+  return { ...real, RigFigure: vi.fn(real.RigFigure) };
 });
 
 const lion = { name: "Lion", primary_weapon: "bite" as const };
@@ -26,6 +34,7 @@ const FRAME = 'viewBox="0 0 240 140"';
 beforeEach(() => {
   forgetStills();
   vi.mocked(kit.loadRigs).mockImplementation(actual.loadRigs!);
+  vi.mocked(drawing.RigFigure).mockImplementation(actualDrawing.RigFigure!);
 });
 
 describe("StillFigure", () => {
@@ -42,6 +51,23 @@ describe("StillFigure", () => {
     expect(rig.getAttribute("style")).toBe(style);
     expect(rig.querySelectorAll("polygon").length).toBeGreaterThan(10);
     expect(placeholder.querySelectorAll("polygon")).toHaveLength(0);
+  });
+
+  it("is not drawn again when its page redraws with the same animal", async () => {
+    const { container, rerender } = render(<StillFigure animal={lion} />);
+    await waitFor(() => expect(state(container)).toBe("rig"), { timeout: 8000 });
+    vi.mocked(drawing.RigFigure).mockClear();
+    rerender(<StillFigure animal={lion} />);
+    rerender(<StillFigure animal={lion} />);
+    expect(drawing.RigFigure).not.toHaveBeenCalled();
+    rerender(<StillFigure animal={lion} facing="left" />);
+    expect(drawing.RigFigure).toHaveBeenCalledTimes(1);
+  });
+
+  it("starts the animal's download with the drawing's, not after it", async () => {
+    render(<StillFigure animal={lion} />);
+    // Asked for in the same breath as the first render's effects, before the kit has had a chance to arrive.
+    expect(kit.loadRigs).toHaveBeenCalledWith(["Lion"]);
   });
 
   it("asks for the animal it shows and no other", async () => {
@@ -141,10 +167,10 @@ function reachable(entry: string, seen = new Set<string>()) {
 describe("what the pages carry", () => {
   const names = (entry: string) => [...reachable(resolve(HERE, entry))].map((f) => f.slice(SRC.length + 1));
 
-  it("keeps the rigs, their art and their moves out of the page's own chunk", () => {
+  it("keeps the rigs, their art and their moves out of the page's own chunk: only the registry that fetches them", () => {
     const carried = names("still-figure.tsx");
     expect(carried).toContain("components/arena/still-load.ts");
-    expect(carried.filter((f) => f.includes("/rig/"))).toEqual([]);
+    expect(carried.filter((f) => f.includes("/rig/"))).toEqual(["components/arena/rig/rigs/registry.ts"]);
   });
 
   it("puts the drawing, the registry and the animals behind one lazy import", () => {

@@ -1,4 +1,4 @@
-import { useEffect, useReducer, useState } from "react";
+import { memo, useEffect, useReducer, useState } from "react";
 import type { Animal } from "@workspace/api-client-react";
 import { AnimalFigure } from "./animal-figure";
 import { stillSpecies } from "./still-fit";
@@ -24,7 +24,7 @@ function Placeholder({ name }: { name: string }) {
  * The rig is fetched on first sight and the figure holds its place until then (`data-still` says which it is showing:
  * "loading", "rig", or "fallback"). If the rig cannot be loaded, or the animal has none yet, the old drawing is shown, so a page is never blank.
  */
-export function StillFigure({ animal, facing = "right" }: Props) {
+export const StillFigure = memo(function StillFigure({ animal, facing = "right" }: Props) {
   const species = stillSpecies(animal);
   const [, redraw] = useReducer((n: number) => n + 1, 0);
   const [failed, setFailed] = useState<string | null>(null);
@@ -44,4 +44,4 @@ export function StillFigure({ animal, facing = "right" }: Props) {
     return <span data-still="fallback" style={{ display: "block" }}><AnimalFigure animal={animal} facing={facing} /></span>;
   }
   return <span data-still="loading" style={{ display: "block" }}><Placeholder name={animal.name} /></span>;
-}
+});

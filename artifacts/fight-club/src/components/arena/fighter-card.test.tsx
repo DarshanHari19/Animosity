@@ -5,11 +5,11 @@ import { FighterCard } from "./fighter-card";
 import { animals } from "../../test/fixtures";
 import { parseGridTracks } from "../../test/css";
 import { forgetStills } from "./still-load";
-import * as kit from "./rig/still-kit";
+import * as kit from "./rig/rigs/registry";
 
 const actual = vi.hoisted(() => ({ loadRigs: null as null | ((names: readonly string[]) => Promise<void>) }));
-vi.mock("./rig/still-kit", async (original) => {
-  const real = await original<typeof import("./rig/still-kit")>();
+vi.mock("./rig/rigs/registry", async (original) => {
+  const real = await original<typeof import("./rig/rigs/registry")>();
   actual.loadRigs = real.loadRigs;
   return { ...real, loadRigs: vi.fn(real.loadRigs) };
 });
