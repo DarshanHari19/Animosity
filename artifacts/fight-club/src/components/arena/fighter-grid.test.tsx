@@ -1,9 +1,9 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Animal } from "@workspace/api-client-react";
 import traits from "../../../../api-server/server/traits.json";
 import { FighterGrid } from "./fighter-grid";
-import { forgetStills } from "./still-load";
+import { DRAWS_PER_FRAME, forgetStills } from "./still-load";
 import * as kit from "./rig/rigs/registry";
 
 const actual = vi.hoisted(() => ({ loadRigs: null as null | ((names: readonly string[]) => Promise<void>) }));
@@ -32,6 +32,24 @@ describe("FighterGrid stills", () => {
     await waitFor(() => expect(states()).toEqual(Array(12).fill("rig")), { timeout: 15000 });
     expect(art().map((el) => el.querySelector("svg")!.getAttribute("viewBox"))).toEqual(frames);
     expect(new Set(frames)).toEqual(new Set(["0 0 240 140"]));
+  });
+
+  it("draws the twelve rigs a few at a time, from the first tile on, never all in one frame", async () => {
+    vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame"] });
+    try {
+      render(<FighterGrid list={roster} a="" b="" onPick={() => {}} />);
+      // Let every download land (the drawing's own imports follow the first), then count what each frame draws.
+      for (let i = 0; i < 3; i++) await act(async () => { await vi.dynamicImportSettled(); });
+      expect(states()).toEqual(Array(12).fill("loading"));
+      const counts: number[] = [];
+      for (let i = 0; i < 4; i++) {
+        await act(async () => { await vi.advanceTimersByTimeAsync(16); });
+        counts.push(states().filter((x) => x === "rig").length);
+      }
+      expect(counts).toEqual(Array.from({ length: 4 }, (_, i) => Math.min(DRAWS_PER_FRAME * (i + 1), 12)));
+      // In tile order: the first of them are the first on the page.
+      expect(states().slice(0, DRAWS_PER_FRAME)).toEqual(Array(DRAWS_PER_FRAME).fill("rig"));
+    } finally { vi.useRealTimers(); }
   });
 
   it("asks for each animal it shows exactly once, and nothing else", async () => {

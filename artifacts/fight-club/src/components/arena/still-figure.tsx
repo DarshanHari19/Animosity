@@ -2,7 +2,7 @@ import { memo, useEffect, useReducer, useState } from "react";
 import type { Animal } from "@workspace/api-client-react";
 import { AnimalFigure } from "./animal-figure";
 import { stillSpecies } from "./still-fit";
-import { loadStill, stillKit, stillReady } from "./still-load";
+import { drawTurn, loadStill, stillKit, stillReady } from "./still-load";
 
 type Facing = "left" | "right";
 type Props = { animal: Pick<Animal, "name" | "primary_weapon">; facing?: Facing };
@@ -32,7 +32,7 @@ export const StillFigure = memo(function StillFigure({ animal, facing = "right" 
   useEffect(() => {
     if (species === null || ready) return;
     let live = true;
-    loadStill(species).then(() => { if (live) redraw(); }, () => { if (live) setFailed(species); });
+    loadStill(species).then(drawTurn).then(() => { if (live) redraw(); }, () => { if (live) setFailed(species); });
     return () => { live = false; setFailed(null); };
   }, [species, ready]);
 
