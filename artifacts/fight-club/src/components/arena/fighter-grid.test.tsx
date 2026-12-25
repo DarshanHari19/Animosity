@@ -31,7 +31,7 @@ describe("FighterGrid stills", () => {
     const frames = art().map((el) => el.querySelector("svg")!.getAttribute("viewBox"));
     await waitFor(() => expect(states()).toEqual(Array(12).fill("rig")), { timeout: 15000 });
     expect(art().map((el) => el.querySelector("svg")!.getAttribute("viewBox"))).toEqual(frames);
-    expect(new Set(frames)).toEqual(new Set(["0 0 240 140"]));
+    expect(new Set(frames)).toEqual(new Set(["0 -2.25 240 140"]));
   });
 
   it("draws the twelve rigs a few at a time, from the first tile on, never all in one frame", async () => {

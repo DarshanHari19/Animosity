@@ -9,11 +9,17 @@ type Props = { animal: Pick<Animal, "name" | "primary_weapon">; facing?: Facing 
 
 /** Same box rules as the rig and the old drawing (240 x 140, as wide as its parent), so the figure never moves what is around it. */
 const BOX = { display: "block", width: "100%", height: "auto", overflow: "visible" } as const;
+/**
+ * The same 240 x 140, with the view shifted down 2.25 units: the rig's frame keeps that much under the feet for its outline, but the outline is
+ * 2.25 px wide at any size, so a bigger figure would stand higher above its floor than a smaller one. Shifted, the feet stand on the bottom
+ * edge of the box at every size, and two figures of different sizes on one plank stand level.
+ */
+const VIEW_BOX = "0 -2.25 240 140";
 
 /** Holds the figure's place, and its name, while the rig loads: a faint ground shadow, nothing that could be mistaken for the animal. */
 function Placeholder({ name }: { name: string }) {
   return (
-    <svg role="img" aria-label={name} viewBox="0 0 240 140" style={BOX}>
+    <svg role="img" aria-label={name} viewBox={VIEW_BOX} style={BOX}>
       <ellipse cx="120" cy="132" rx="84" ry="5" fill="currentColor" opacity="0.1" />
     </svg>
   );
@@ -38,7 +44,7 @@ export const StillFigure = memo(function StillFigure({ animal, facing = "right" 
 
   const kit = stillKit();
   if (species !== null && ready && kit) {
-    return <span data-still="rig" style={{ display: "block" }}><kit.RigFigure species={species} facing={facing} /></span>;
+    return <span data-still="rig" style={{ display: "block" }}><kit.RigFigure species={species} facing={facing} viewBox={VIEW_BOX} /></span>;
   }
   if (species === null || failed === species) {
     return <span data-still="fallback" style={{ display: "block" }}><AnimalFigure animal={animal} facing={facing} /></span>;

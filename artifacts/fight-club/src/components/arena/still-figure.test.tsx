@@ -29,7 +29,11 @@ const hyena = { name: "Spotted hyena", primary_weapon: "bite" as const };
 
 const state = (c: HTMLElement) => c.querySelector("[data-still]")?.getAttribute("data-still");
 const asked = () => vi.mocked(kit.loadRigs).mock.calls.flatMap(([names]) => [...names]);
-const FRAME = 'viewBox="0 0 240 140"';
+// The rig's frame keeps 2.25 units under the feet for the outline, which is drawn 2.25 px wide at any size: the figure's view is shifted down by
+// that much so its feet stand on the bottom edge of its box, and two figures of different sizes stand level on one floor.
+const STILL_BOX = "0 -2.25 240 140";
+/** The width and height a view box lays out, whatever its origin. */
+const boxSize = (html: string) => html.match(/viewBox="\S+ \S+ (\S+) ([^"]+)"/)!.slice(1).join("x");
 
 beforeEach(() => {
   forgetStills();
@@ -42,12 +46,12 @@ describe("StillFigure", () => {
     const { container } = render(<StillFigure animal={lion} />);
     expect(state(container)).toBe("loading");
     const placeholder = screen.getByRole("img", { name: "Lion" });
-    expect(placeholder.getAttribute("viewBox")).toBe("0 0 240 140");
+    expect(placeholder.getAttribute("viewBox")).toBe(STILL_BOX);
     const style = placeholder.getAttribute("style");
     await waitFor(() => expect(state(container)).toBe("rig"), { timeout: 8000 });
     const rig = screen.getByRole("img", { name: "Lion" });
     // Same frame, same box rules: nothing around it moves when the drawing arrives.
-    expect(rig.getAttribute("viewBox")).toBe("0 0 240 140");
+    expect(rig.getAttribute("viewBox")).toBe(STILL_BOX);
     expect(rig.getAttribute("style")).toBe(style);
     expect(rig.querySelectorAll("polygon").length).toBeGreaterThan(10);
     expect(placeholder.querySelectorAll("polygon")).toHaveLength(0);
@@ -137,15 +141,16 @@ describe("StillFigure", () => {
 
   it("frames the three states alike", async () => {
     const frames: string[] = [];
+    const size = (c: HTMLElement) => boxSize(c.innerHTML);
     vi.mocked(kit.loadRigs).mockRejectedValueOnce(new Error("offline"));
     const failing = render(<StillFigure animal={lion} />);
-    frames.push(failing.container.innerHTML.match(/viewBox="[^"]+"/)![0]);
+    frames.push(size(failing.container));
     await waitFor(() => expect(state(failing.container)).toBe("fallback"), { timeout: 8000 });
-    frames.push(failing.container.innerHTML.match(/viewBox="[^"]+"/)![0]);
+    frames.push(size(failing.container));
     const ok = render(<StillFigure animal={tiger} />);
     await waitFor(() => expect(state(ok.container)).toBe("rig"), { timeout: 8000 });
-    frames.push(ok.container.innerHTML.match(/viewBox="[^"]+"/)![0]);
-    expect(frames).toEqual([FRAME, FRAME, FRAME]);
+    frames.push(size(ok.container));
+    expect(frames).toEqual(["240x140", "240x140", "240x140"]);
   });
 });
 

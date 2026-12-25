@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DailyCard } from "./daily-card";
@@ -67,5 +70,20 @@ describe("DailyCard", () => {
     render(<DailyCard list={todaysList()} onOpen={() => {}} />);
     await waitFor(() => expect(document.querySelectorAll('[data-still="fallback"]')).toHaveLength(2), { timeout: 8000 });
     expect(screen.getByTestId("button-daily")).toBeEnabled();
+  });
+
+  // jsdom does no layout, so the rule that keeps the two figures level is read from the stylesheet; the real check is the
+  // screenshot run. (A name that wraps to two lines used to lift its own figure a line above the other's feet.)
+  it("lays the duel out so a wrapped name cannot move a figure: both figures in one row, both names in the next", () => {
+    const css = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "../../index.css"), "utf8");
+    const rule = (selector: string) => {
+      const start = css.indexOf(`\n${selector} {`);
+      return start < 0 ? "" : css.slice(start, css.indexOf("}", start));
+    };
+    expect(rule(".daily-card-duel")).toContain("grid-template-rows: auto auto");
+    expect(rule(".daily-card-fighter")).toContain("display: contents");
+    expect(rule(".daily-card-figure")).toContain("grid-row: 1");
+    expect(rule(".daily-card-name")).toContain("grid-row: 2");
+    expect(rule(".daily-card-vs")).toContain("grid-row: 1");
   });
 });
