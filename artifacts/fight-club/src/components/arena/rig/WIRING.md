@@ -1,8 +1,8 @@
 # Wiring the rigs into the live bout
 
-Notes for the step that replaces the current figures. Step 2 (the live bout plays on the rigs, `BoutStage`) is done; what it
-decided and measured is marked below. The picker, the VS screen and the card stills (step 3) and the posters and the
-deletion of `ArenaStage` and `AnimalFigure` (step 4) are still to do.
+Notes for the step that replaces the current figures. Step 2 (the live bout plays on the rigs, `BoutStage`) and step 3 (the
+picker tiles, the corners, the VS screen, the daily card and the fighter cards draw rig stills, `StillFigure`) are done; what they
+decided and measured is marked below. The posters and the deletion of `ArenaStage` and `AnimalFigure` (step 4) are still to do.
 
 ## Decided
 
@@ -31,7 +31,7 @@ deletion of `ArenaStage` and `AnimalFigure` (step 4) are still to do.
   So a completion listener that seeks to the end still gets its verdict.
   Time in the foreground is counted in full (a slow frame advances the bout by as long as it took); time spent in a hidden tab is
   not counted, so the bout resumes where it left off. A seek or timestamp that is not a finite number is ignored.
-- Load the rigs a picker figure needs (`loadRigs([...])`) before rendering the `RigFigure`s of the picker.
+- ~~Load the rigs a picker figure needs (`loadRigs([...])`) before rendering the `RigFigure`s of the picker.~~ Done: see "Stills" below.
 - Populate the rig registry before rendering a poster, and size it with `rigFigureExtent`.
 
 ## Left for the rollout (fifth review)
@@ -185,6 +185,47 @@ Neither side may be favoured when neither wins the beat, whatever the pair.
   (`dir` 0 in `timeline.ts` and `shakeAt`).
 - `RigFigure` needs `loadRigs([...])` to have finished for its animal.
 
+## Stills (step 3)
+
+Pages draw an animal's picture with `StillFigure` (`arena/still-figure.tsx`), never `RigFigure` directly. It draws the rig standing neutral
+(`neutralPose`, the pose the rig is authored in: every body type stands, the swimmers rest on their lowest fin) on the 240 x 140 frame the
+old drawing used. `AnimalFigure` stays: it is the fallback, and the posters still use it until step 4.
+
+- **Load before render, lazily.** The page's chunk holds only `still-figure.tsx`, `still-load.ts`, `still-fit.ts` and the registry (the bout's
+  preload already carries it). The drawing (`RigFigure`, the posing and the art) is one lazy import, `rig/still-kit.ts`; each animal is fetched
+  through `loadRigs([name])` the first time a figure of it mounts, together with the kit and not after it. Figures of the same animal share
+  one load. `still-figure.test.tsx` follows the imports and fails if anything under `rig/` but the registry lands in the page's chunk.
+- **One state at a time, always the same box.** `data-still` on the figure's wrapper is `loading` (a named placeholder, a faint ground shadow),
+  `rig`, or `fallback` (the old drawing). All three lay out as 240 x 140, as wide as their parent, so nothing moves when a rig arrives. The
+  accessible name (`role="img"`, `aria-label` the animal's name) is the same in all three; the wrappers that hid the old art from assistive
+  tech still do.
+- **Failure and unknown animals.** A load that fails shows the old drawing for as long as that figure is mounted; the failed attempt is
+  forgotten, so the next figure to mount tries again (nothing retries by itself). An animal with no rig yet (a roster batch before its rigs are
+  authored) shows the old drawing at once and loads nothing, and is sized by its old extent.
+- **Mass fitting.** `still-fit.ts` carries each rig's painted size (`STILL_EXTENT`, what `rigFigureExtent` measures) so the VS screen can size
+  its figures before the rigs have arrived; `figure-fit.test.tsx` checks every row against the rig itself, so a redrawn rig fails there until
+  its new numbers are copied in. The fit is the one it always was (the geometric mean of width and height, divided into the cube-root mass
+  scale), on the new extents: the larger of the two fills the surface's width cap and the visible ratio is the cube root of the mass ratio.
+  The other surfaces (tiles, corners, daily card, fighter cards) have one size each, as before.
+- **Feet on the edge of the box.** A rig's frame keeps room under the feet for its outline, and the outline is 2.25 px wide at any size, so
+  with the frame as it is the bigger of two figures stands higher above the same plank. A still shifts its view down by the rig's own bottom
+  (`rigFigureBottom`: today 136 for all twelve), which puts the feet on the bottom edge of the box at every size.
+- **Drawn four to a frame.** The twelve rigs of the picker arrive together and drew as one task of about 45 ms of script and 15 ms of layout at
+  4x CPU. A figure that was loaded after it mounted now waits for its turn (`drawTurn`, `DRAWS_PER_FRAME` = 4, in the order they asked, so the
+  daily card and the first tiles come first): about 19 ms of script in each frame. A figure that was already loaded when it mounts draws with
+  the page. `StillFigure` is memoized and `rig-figure.tsx` measures each rig once, so picking a tile doesn't redraw or re-measure the grid.
+- **Daily card.** The duel is a two-row grid (figures in the first row, names in the second): a name that wraps to two lines no longer lifts its
+  own figure a line above the other's feet. The card is spoiler-free by construction: `StillFigure` has no pose prop, so both stand, eyes open.
+- **The picker loads all twelve at once.** The grid shows every animal within two screens on a phone, a tile without its picture is hard to
+  choose from, and the whole set is 28 kB gzip, fetched in parallel; fetching by visibility would save the below-the-fold tiles and add
+  scroll-time pop-in and an observer. What costs the main thread is drawing, which is sliced as above.
+- **Checked on the real page** (production build served from `/tmp`, system Chrome, nothing sent anywhere: `/api/animals` answered from
+  `traits.json`, every other `/api` request aborted): every animal as a tile, in each corner, as a fighter card, as each side of the daily bout
+  (walking the calendar until all 24 sides had come up) and in all 144 ordered pairs on the VS screen, at 360, 390, 768 and 1280 wide. For each
+  figure the ink's real extent (the polygons plus the 2.25 px of outline) stayed inside its box, its column and the screen; no page scrolled
+  sideways; tiles and cards of a row, the two daily figures and the two VS figures stood on one baseline (the VS feet within 1 px of each
+  other); and the painted VS sizes (outline taken off) followed the cube root of the mass ratio within 8%. The script is not kept in the repo.
+
 ## Preparation
 
 - A timeline solves a beat only when it is first needed. The stage solves the first one and then the rest in
@@ -216,6 +257,13 @@ commit before it:
   `rig-stage` 14.3 kB and `scene` 16.5 kB (30.8 kB between them, from 29.0 kB; `scene` is imported on its own to measure it),
   and the animals are 2.2 to 2.8 kB each. Nothing from `rig/` except the clock and the small `work`/`preload` modules is in the entry
   chunk, and the dev fixture (`lib/dev-fixture.ts`, which imports the engine and `traits.json`) is not in the production bundle.
+- At wiring (step 3), against main (`aacbc5f`, before the stills): entry chunk 156,740 B → 157,420 B gzip (+0.7 kB: `StillFigure`, the loader, the
+  extents). What the picker downloads on first view (JS and CSS, gzip) went from 174.7 kB to 208.7 kB (+34.0 kB, +19%): the twelve animals 28.0 kB,
+  the shared drawing code (`rig-art`: the posing and the art) 4.1 kB, the kit 0.6 kB, two shared helpers 0.5 kB, the entry 0.7 kB. `scene` shrank by
+  the 4.1 kB that is now the shared chunk, so fetching the stage costs 0.2 kB more. At 4x CPU on a 390 x 844 phone (7 runs, medians, two
+  alternations): first paint unchanged (280 ms before, 284 after); every tile and the daily figures drawn: 380 ms before (the old art came with the
+  page), 545 ms after (+165 ms: the fetch of 14 small chunks and four figures to a frame); no long task over 50 ms in either (the only ones are the
+  page's own boot, 50 to 55 ms in both).
 - The screenshots reach the live bout and the verdict through `/?fixture=bout` (development only; it scores the pair with the real
   engine and the real traits, as the lab does, and tells a canned story; it never posts). `pnpm screenshots` fails if the fixture answers
   and the bout, the clock or the verdict can't be reached, and also shoots an ocean bout.
