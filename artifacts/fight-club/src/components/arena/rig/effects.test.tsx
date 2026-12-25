@@ -29,6 +29,18 @@ describe("shake", () => {
     expect(Math.sign(shakeAt(3, 0, 1).x)).toBe(1);
     expect(Math.sign(shakeAt(3, 0, -1).x)).toBe(-1);
   });
+
+  it("with nobody to blame (0) never jolts sideways, and still jolts up and down", () => {
+    let up = 0;
+    for (let seed = 1; seed < 40; seed++) {
+      for (let age = 0; age < 140; age += 4) {
+        const s = shakeAt(seed, age, 0);
+        expect(Object.is(s.x, 0)).toBe(true);
+        up = Math.max(up, Math.abs(s.y));
+      }
+    }
+    expect(up).toBeGreaterThan(0.3);
+  });
 });
 
 describe("speed dashes", () => {

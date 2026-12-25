@@ -1,5 +1,6 @@
 // Getting a bout on screen: what is solved, when the owner may start it, and what shows if it can't come.
 import { act, render, screen } from "@testing-library/react";
+import { Component, type ReactNode } from "react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { soloBout } from "./bout";
 import { LazyRigStage, loadBout } from "./lazy-stage";
@@ -13,7 +14,7 @@ import type { Species } from "./types";
 vi.mock("./rig.css", () => ({}));
 vi.mock("./timeline", async (original) => {
   const real = await original<typeof import("./timeline")>();
-  return { ...real, buildTimeline: vi.fn(real.buildTimeline) };
+  return { ...real, buildTimeline: vi.fn(real.buildTimeline), preparing: vi.fn(real.preparing) };
 });
 
 const red = { name: "Lion" as Species, mass_kg: 188 }, blue = { name: "Saltwater crocodile" as Species, mass_kg: 408 };
@@ -51,6 +52,29 @@ describe("a stage getting ready", () => {
     act(() => { vi.runAllTimers(); });
     expect(timeline.preparedBeats(onStage()[0]!)).toBe(bout.segments.length);
     expect(onReady).toHaveBeenCalledTimes(1);
+  });
+});
+
+/** Stands in for whatever is above the stage: shows what is thrown at it. */
+class Catch extends Component<{ children: ReactNode }, { error: unknown }> {
+  state = { error: null as unknown };
+  static getDerivedStateFromError(error: unknown) { return { error }; }
+  render() { return this.state.error ? <p data-testid="caught">{String(this.state.error)}</p> : this.props.children; }
+}
+
+describe("a stage that can't solve its bout", () => {
+  it("throws what failed while it solved to whatever is above it, and never says it is ready", () => {
+    vi.useFakeTimers();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    size(358, 340);
+    vi.mocked(timeline.preparing).mockImplementationOnce(function* () { throw new Error("Fictional solving failure"); } as never);
+    const onReady = vi.fn();
+    render(<Catch>{stage({ onReady })}</Catch>);
+    expect(screen.queryByTestId("caught")).toBeNull();
+    act(() => { vi.runAllTimers(); });
+    expect(screen.getByTestId("caught")).toHaveTextContent("Fictional solving failure");
+    expect(onReady).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
   });
 });
 

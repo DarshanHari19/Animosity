@@ -17,14 +17,14 @@ export type Offset = { x: number; y: number };
 /** The most a shake moves the stage, sideways and up, in px. */
 export const SHAKE_MAX = { x: 4, y: 1.4 };
 
-/** A directional jolt of 2 to 4 px that dies away within 90 to 140 ms. */
-export function shakeAt(seed: number, age: number, dir: 1 | -1): Offset {
+/** A directional jolt of 2 to 4 px that dies away within 90 to 140 ms. With no direction (`0`: nobody struck) it only jolts up and down. */
+export function shakeAt(seed: number, age: number, dir: 1 | -1 | 0): Offset {
   const r = rng(seed);
   const amp = 2 + r() * 2;
   const life = 90 + r() * 50;
   if (age < 0 || age >= life) return { x: 0, y: 0 };
   const mag = amp * (1 - age / life) ** 1.3;
-  return { x: dir * mag * Math.cos(age * 0.1), y: mag * 0.35 * Math.sin(age * 0.13) };
+  return { x: dir === 0 ? 0 : dir * mag * Math.cos(age * 0.1), y: mag * 0.35 * Math.sin(age * 0.13) };
 }
 
 export type Line = { x1: number; y1: number; x2: number; y2: number; width: number; opacity: number };

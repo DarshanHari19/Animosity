@@ -41,8 +41,8 @@ export const GROUND_LINE = 0.83;
  */
 export const SOLE_INK = OUTLINE / 2;
 /** The surface of the open ocean, and the most the shallows may cover, as shares of the stage height. */
-const OCEAN_LINE = 0.56;
-const SHALLOW_MAX = 0.2;
+export const OCEAN_LINE = 0.56;
+export const SHALLOW_MAX = 0.2;
 
 export const floats = (species: Species, terrain: Terrain): boolean =>
   terrain === "ocean" || (terrain === "shallows" && RIGS[species].float.swimmer);
@@ -92,19 +92,32 @@ const SHAKE_UP = SHAKE_MAX.y;
 
 const reaches = new Map<Species, number>();
 
-/** How high above the floor an animal gets in the tallest pose any of its clips strikes, in art units. */
+/** Runs a measurement to its end, for whoever needs the answer now. */
+function finish(measuring: Generator<void, number>): number {
+  let step = measuring.next();
+  while (!step.done) step = measuring.next();
+  return step.value;
+}
+
+/** How high above the floor an animal gets in the tallest pose any of its clips strikes, in art units. One yield per clip. */
+function* reaching(species: Species): Generator<void, number> {
+  const rig = RIGS[species];
+  let found = 0;
+  for (const action of ACTIONS) {
+    const clip = getClip(species, action);
+    for (let t = 0; t <= clip.duration; t += 20) {
+      const pose = samplePose(clip, t);
+      found = Math.max(found, GROUND - bounds(posedPolygons(rig, pose).flat()).minY);
+    }
+    yield;
+  }
+  return found;
+}
+
 function reach(species: Species): number {
   let found = reaches.get(species);
   if (found === undefined) {
-    const rig = RIGS[species];
-    found = 0;
-    for (const action of ACTIONS) {
-      const clip = getClip(species, action);
-      for (let t = 0; t <= clip.duration; t += 20) {
-        const pose = samplePose(clip, t);
-        found = Math.max(found, GROUND - bounds(posedPolygons(rig, pose).flat()).minY);
-      }
-    }
+    found = finish(reaching(species));
     reaches.set(species, found);
   }
   return found;
@@ -112,22 +125,51 @@ function reach(species: Species): number {
 
 const floatReaches = new Map<string, number>();
 
-/** How high above the surface it floats an animal gets in the tallest pose any of its clips strikes, in art units. */
+/** How high above the surface it floats an animal gets in the tallest pose any of its clips strikes, in art units. One yield per clip. */
+function* floatReaching(species: Species, floor: boolean): Generator<void, number> {
+  const rig = RIGS[species];
+  const afloat = { y: rig.float.draft, floor };
+  let found = 0;
+  for (const action of ACTIONS) {
+    const clip = getClip(species, action, "actor", true);
+    for (let t = 0; t <= clip.duration; t += 20) {
+      const pose = samplePose(clip, t);
+      found = Math.max(found, -bounds(posedPolygons(rig, pose, jointMatrices(rig, pose, afloat)).flat()).minY);
+    }
+    yield;
+  }
+  return found;
+}
+
 function floatReach(species: Species, floor: boolean): number {
   const key = `${species}/${floor}`;
   let found = floatReaches.get(key);
   if (found === undefined) {
-    const rig = RIGS[species];
-    const afloat = { y: rig.float.draft, floor };
-    found = 0;
-    for (const action of ACTIONS) {
-      const clip = getClip(species, action, "actor", true);
-      for (let t = 0; t <= clip.duration; t += 20) {
-        const pose = samplePose(clip, t);
-        found = Math.max(found, -bounds(posedPolygons(rig, pose, jointMatrices(rig, pose, afloat)).flat()).minY);
-      }
-    }
+    found = finish(floatReaching(species, floor));
     floatReaches.set(key, found);
+  }
+  return found;
+}
+
+/** One piece of measuring a first layout would otherwise do for itself, to be run a step at a time by whoever schedules it. */
+export type Measure = { key: string; steps: () => Generator<void, void> };
+
+/**
+ * Everything a first `layoutScene` of these animals on this terrain asks for and does not have yet: how tall each stands in
+ * its tallest pose, and, where an animal floats (every animal in the ocean, swimmers in the shallows), how tall it floats.
+ * Same answers the layout would reach itself, one clip per step. The rigs must already be loaded.
+ */
+export function measurements(names: readonly Species[], terrain: Terrain): Measure[] {
+  const found: Measure[] = [];
+  for (const species of new Set(names)) {
+    if (!reaches.has(species)) {
+      found.push({ key: `reach/${species}`, steps: function* () { if (!reaches.has(species)) reaches.set(species, yield* reaching(species)); } });
+    }
+    if (!floats(species, terrain)) continue;
+    const floor = terrain === "shallows", key = `${species}/${floor}`;
+    if (!floatReaches.has(key)) {
+      found.push({ key: `float/${key}`, steps: function* () { if (!floatReaches.has(key)) floatReaches.set(key, yield* floatReaching(species, floor)); } });
+    }
   }
   return found;
 }

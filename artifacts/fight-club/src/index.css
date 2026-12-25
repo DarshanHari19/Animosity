@@ -218,6 +218,13 @@ a:hover { color: var(--bronze-hi); }
 .stage.paused *, .stage.paused { animation-play-state: paused !important; }
 .stage.paused .fighter { transition: none; }
 .banner-hold { border-color: var(--bronze-hi); color: var(--bronze-hi); letter-spacing: .2em; }
+.banner-sub { display: block; margin-top: 2px; font-size: .75em; letter-spacing: .2em; text-transform: uppercase; color: var(--bronze-hi); }
+/* The live bout's arena: the frame reserves the rig stage's height (340, then 460 from 768 px), and the shell stands in for the stage
+   while it is fetched, or if it can't be, so nothing moves when it arrives. */
+.stage-frame { min-height: 340px; }
+.stage-shell { height: 340px; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 24px; }
+.stage-shell p { margin: 0; font-family: var(--display); font-size: 15px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+@media (min-width: 768px) { .stage-frame { min-height: 460px; } .stage-shell { height: 460px; } }
 .row-label { padding: 3px 10px; border-radius: 999px; font-size: 11px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; border: 1px solid var(--line-3); }
 .row-label-scored { color: var(--bg); background: var(--full); border-color: var(--full); }
 .row-label-context { color: var(--text-2); }

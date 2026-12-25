@@ -4,11 +4,13 @@ import type { Animal, FightResponse } from "@workspace/api-client-react";
 import { PickerStage } from "@/components/arena/picker-stage";
 import { VsStage } from "@/components/arena/vs-stage";
 import { BoutStage } from "@/components/arena/bout-stage";
+import { claimBout } from "@/components/arena/rig/lazy-stage";
+import type { Species } from "@/components/arena/rig/types";
 import { VerdictStage } from "@/components/arena/verdict-stage";
 import { useReducedMotion } from "@/hooks/use-reduced-motion";
 import { usePageMetadata } from "@/hooks/use-page-metadata";
 import { fightTitle, SITE_TITLE } from "@/lib/site-metadata";
-import { readSelectionFromUrl, scoreCall, selectionSearch, skipsBout, type Call, type Selection, type Stage } from "@/lib/arena";
+import { readSelectionFromUrl, scoreCall, selectionSearch, skipsBout, TERRAINS, type Call, type Selection, type Stage } from "@/lib/arena";
 import { boutForIndex, dailyIndex, dailyPath, localDateString, parseDailyPath } from "@/lib/daily";
 import { dailyStats, readDaily, recordDailyCall } from "@/lib/daily-storage";
 
@@ -17,6 +19,10 @@ function errorMessage(err: unknown): string {
   const msg = e?.data?.error ?? e?.message ?? "Unknown error";
   return e?.data?.code ? `${msg} (${e.data.code})` : msg;
 }
+
+// Development only: `?fixture=bout` answers the fight from a canned one (lib/dev-fixture.ts), for the screenshots, which block every
+// write. A production build sees DEV as false and drops this, the module and the check below.
+const devFixture = import.meta.env.DEV ? () => import("@/lib/dev-fixture") : null;
 
 /** A stage-independent snapshot: later picker edits never relabel a submitted bout. */
 type FightState = {
@@ -76,6 +82,15 @@ export default function Home() {
   stageRef.current = stage;
   const mutateRef = useRef(createFight.mutateAsync);
   mutateRef.current = createFight.mutateAsync;
+  // Read once: the picker rewrites the query string as it goes.
+  const fixtureRef = useRef(devFixture !== null && new URLSearchParams(window.location.search).get("fixture") === "bout");
+  // Tells a run that drives the page (the screenshots) that the fixture is answering, apart from anything the bout says. Development only.
+  useEffect(() => {
+    // The explicit guard is what lets a production build drop this whole effect.
+    if (!import.meta.env.DEV || !fixtureRef.current) return;
+    document.documentElement.dataset.devFixture = "bout";
+    return () => { delete document.documentElement.dataset.devFixture; };
+  }, []);
   const list = animals.data ?? [];
   const titleSelection = fight?.sel ?? sel;
   usePageMetadata(list.some(animal => animal.name === titleSelection.a) && list.some(animal => animal.name === titleSelection.b)
@@ -93,10 +108,11 @@ export default function Home() {
   const start = useCallback((snapshot: Selection, call: Call | null = null, daily: FightState["daily"] = null) => {
     const id = ++requestId.current;
     setFight({ id, sel: snapshot, status: "pending", response: null, error: null, call, daily });
-    mutateRef.current({ data: {
+    const data = {
       animalA: snapshot.a, animalB: snapshot.b, environment: snapshot.environment,
       mode: snapshot.mode, encounter: "face_off",
-    } }).then(
+    } as const;
+    (fixtureRef.current && devFixture ? devFixture().then((m) => m.fixtureFight(data)) : mutateRef.current({ data })).then(
       (response) => {
         if (id !== requestId.current) return;
         setFight((f) => (f && f.id === id ? { ...f, status: "done", response } : f));
@@ -234,6 +250,20 @@ export default function Home() {
   const byName = (n: string) => list.find((x) => x.name === n);
   const red = fight ? byName(fight.sel.a) : undefined;
   const blue = fight ? byName(fight.sel.b) : undefined;
+
+  // While the VS screen shows, hold a claim on what the bout will need (the stage, the clock, the two animals, and the measuring a
+  // first layout on this floor asks for), so the arena's first paint isn't the stage's cold start. The arena joins the same load; it is
+  // let go of when the selection changes or the screen is left. A failed fetch is no reason to hold anything back: the bout falls back
+  // on its own, and the next claim after a failure is a new attempt.
+  const vsRed = stage === "vs" ? red?.name : undefined;
+  const vsBlue = stage === "vs" ? blue?.name : undefined;
+  const vsFloor = stage === "vs" && fight ? TERRAINS[fight.sel.environment].floor : undefined;
+  useEffect(() => {
+    if (!vsRed || !vsBlue || !vsFloor) return;
+    const claim = claimBout([vsRed, vsBlue] as Species[], vsFloor);
+    claim.ready.catch(() => {});
+    return claim.release;
+  }, [vsRed, vsBlue, vsFloor]);
 
   if (stage !== "picker" && fight && red && blue) {
     const wrap = (node: ReactElement) => <main className={reducedMotion ? "reduced-motion" : undefined}>{node}</main>;

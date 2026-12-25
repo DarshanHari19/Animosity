@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { PHASES } from "../arena-stage";
 import { BEAT_MS as LIVE_BEAT_MS, HOLD_MS as LIVE_HOLD_MS, PHASE_MS as LIVE_PHASE_MS } from "../bout-stage";
 import { BEAT_MS, CLOCK_PHASES, HOLD_MS, PHASE_MS, readClock, totalMs } from "./clock";
@@ -483,5 +483,97 @@ describe("a seek that changes nothing", () => {
     again.clock.advance(totalMs(1));
     expect(again.onDone).not.toHaveBeenCalled();
     expect(again.head.read()).toMatchObject({ ms: 0, playing: true });
+  });
+});
+
+describe("a listener that throws", () => {
+  const boom = () => { throw new Error("Fictional listener failure"); };
+  const withBadListener = () => {
+    const clock = crank();
+    const onDone = vi.fn(), onListenerError = vi.fn();
+    const head = createPlayhead(2, { onDone, onListenerError, driver: clock.driver });
+    head.subscribe(boom);
+    const seen: Snapshot[] = [];
+    head.subscribe((s) => seen.push(s));
+    return { clock, head, onDone, onListenerError, seen };
+  };
+
+  it("does not stop the others from being told, and the failure is reported, not lost", () => {
+    const { clock, head, onListenerError, seen } = withBadListener();
+    head.play();
+    clock.advance(100);
+    expect(seen.length).toBeGreaterThan(1);
+    expect(onListenerError).toHaveBeenCalled();
+    expect(onListenerError.mock.calls[0]![0]).toEqual(new Error("Fictional listener failure"));
+  });
+
+  it("still gives the verdict on the last frame", () => {
+    const { clock, head, onDone, seen } = withBadListener();
+    head.play();
+    clock.advance(totalMs(2));
+    expect(onDone).toHaveBeenCalledTimes(1);
+    expect(seen.at(-1)).toMatchObject({ done: true, playing: false });
+    expect(clock.running).toBe(0);
+  });
+
+  it("still pauses when the pause is announced to it", () => {
+    const { clock, head } = withBadListener();
+    head.play();
+    clock.advance(500);
+    expect(() => head.pause()).not.toThrow();
+    expect(head.read().playing).toBe(false);
+    expect(clock.running).toBe(0);
+  });
+});
+
+describe("reporting a listener that throws", () => {
+  const boom = () => { throw new Error("Fictional listener failure"); };
+  afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); });
+
+  it("tells the console once for a listener that keeps throwing, not once for every frame, in development", () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const clock = crank();
+    const head = createPlayhead(2, { driver: clock.driver });
+    head.subscribe(boom);
+    head.play();
+    clock.advance(totalMs(2));
+    expect(log).toHaveBeenCalledTimes(1);
+  });
+
+  it("tells once for each listener that throws, and the reporter given is held to the same", () => {
+    const clock = crank();
+    const reporter = vi.fn();
+    const head = createPlayhead(2, { driver: clock.driver, onListenerError: reporter });
+    head.subscribe(() => boom());
+    head.subscribe(() => boom());
+    head.play();
+    clock.advance(1000);
+    expect(reporter).toHaveBeenCalledTimes(2);
+  });
+
+  it("says nothing to the console in production", () => {
+    vi.stubEnv("DEV", false);
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const clock = crank();
+    const onDone = vi.fn();
+    const head = createPlayhead(2, { driver: clock.driver, onDone });
+    head.subscribe(boom);
+    head.play();
+    clock.advance(totalMs(2));
+    expect(log).not.toHaveBeenCalled();
+    expect(onDone).toHaveBeenCalledTimes(1);
+  });
+
+  it("is not interrupted by a reporter that throws: the others are told and the verdict is given, on the last frame", () => {
+    const clock = crank();
+    const onDone = vi.fn();
+    const head = createPlayhead(2, { driver: clock.driver, onDone, onListenerError: () => { throw new Error("Fictional reporter failure"); } });
+    const seen: Snapshot[] = [];
+    head.subscribe(boom);
+    head.subscribe((s) => seen.push(s));
+    head.play();
+    expect(() => clock.advance(totalMs(2))).not.toThrow();
+    expect(seen.at(-1)).toMatchObject({ done: true, playing: false });
+    expect(onDone).toHaveBeenCalledTimes(1);
   });
 });

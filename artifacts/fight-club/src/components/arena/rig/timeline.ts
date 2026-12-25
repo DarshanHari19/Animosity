@@ -130,7 +130,8 @@ type Work<T> = Generator<void, T, void>;
 
 export type Fx = {
   burst: { x: number; y: number; r: number; age: number; points: Vec[]; inner: Vec[] } | null;
-  accent: { x: number; y: number; r: number; dir: 1 | -1 } | null;
+  /** `dir` is the way the slash leans: toward the striker's opponent, or `0` for an upright one when nobody struck (a mirror match). */
+  accent: { x: number; y: number; r: number; dir: 1 | -1 | 0 } | null;
   dashes: Line[];
   dust: Puff[];
   stars: { x: number; y: number; r: number }[];
@@ -861,7 +862,8 @@ export function frameAt(tl: Timeline, time: number): Frame {
   const fx = NO_FX();
   const age = wall - CONTACT_MS;
   const actor = seg.actor ?? "red";
-  const dir = tl.scene[actor].dir;
+  // Nobody struck, in a mirror match, so nothing leans or jolts toward one corner.
+  const dir = seg.actor ? tl.scene[actor].dir : 0;
 
   fx.burst = burstFor(tl, seg, age);
   if (seg.impact && age >= 0 && age < 110) fx.accent = { ...seg.impact, r: fx.burst!.r, dir };
