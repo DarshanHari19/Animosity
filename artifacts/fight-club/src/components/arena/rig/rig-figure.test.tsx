@@ -9,7 +9,7 @@ import type { Animal, MatchupResult } from "@workspace/api-client-react";
 import traits from "../../../../../api-server/server/traits.json";
 import { createPosterRenderer, figureDataUri, type PosterRenderer } from "../../../../poster";
 import { boutPosterCopy, type PosterAnimal } from "@/lib/poster-copy";
-import { RigFigure, rigFigureExtent } from "./rig-figure";
+import { RigFigure, rigFigureBottom, rigFigureExtent } from "./rig-figure";
 import { SPECIES } from "./rigs";
 import type { Species } from "./types";
 
@@ -65,6 +65,13 @@ describe("rig figures on posters", () => {
     const lowest = Math.max(...bottoms.map(([, y]) => y)), highest = Math.min(...bottoms.map(([, y]) => y));
     expect(bottoms.filter(([, y]) => y < 130 || y > 140), JSON.stringify(bottoms)).toEqual([]);
     expect(lowest - highest, JSON.stringify(bottoms)).toBeLessThanOrEqual(2);
+  });
+
+  it("reports where the feet stand, so a page can put them on the edge of a box", () => {
+    for (const species of SPECIES) {
+      // The painted box reaches the outline's half width (2.25 units at this scale) below the lowest polygon.
+      expect(Math.abs(painted(species, "right").maxY - 2.25 - rigFigureBottom(species)), species).toBeLessThan(1.5);
+    }
   });
 
   it("measures each drawing once, however often it is drawn", () => {

@@ -20,9 +20,12 @@ function measure(rig: Rig) {
   const s = Math.min(1, (WIDTH - OUTLINE) / w, (HEIGHT - OUTLINE) / h);
   const slide = (from: number, lo: number, hi: number, size: number) =>
     Math.min(size - OUTLINE / 2 - s * hi, Math.max(OUTLINE / 2 - s * lo, from));
+  const y = slide((1 - s) * GROUND, b.minY, b.maxY, HEIGHT);
   return {
     s, size: [s * w + OUTLINE, s * h + OUTLINE] as const,
-    x: slide((1 - s) * (WIDTH / 2), b.minX, b.maxX, WIDTH), y: slide((1 - s) * GROUND, b.minY, b.maxY, HEIGHT),
+    x: slide((1 - s) * (WIDTH / 2), b.minX, b.maxX, WIDTH), y,
+    /** Where the lowest point of the drawing is in the frame, outline not counted. */
+    bottom: y + s * b.maxY,
   };
 }
 
@@ -37,6 +40,14 @@ function fit(species: Species) {
 /** Painted [width, height] of the figure in viewBox units, outline included. */
 export function rigFigureExtent(species: Species): readonly [number, number] {
   return fit(species).size;
+}
+
+/**
+ * Where the feet stand in the frame, in viewBox units, outline not counted: the lowest point of the drawing. A shrunk drawing stands on the ground
+ * line, one that isn't on a little below it, so a page that wants every animal's feet on one edge has to ask.
+ */
+export function rigFigureBottom(species: Species): number {
+  return fit(species).bottom;
 }
 
 /** A still rig in the same 240 x 140, right-facing frame as AnimalFigure, so it can replace one later. */

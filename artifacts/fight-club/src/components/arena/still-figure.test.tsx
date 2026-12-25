@@ -7,6 +7,7 @@ import { StillFigure } from "./still-figure";
 import { forgetStills } from "./still-load";
 import * as kit from "./rig/rigs/registry";
 import * as drawing from "./rig/still-kit";
+import { rigFigureBottom } from "./rig/rig-figure";
 
 // The real kit, watched: which animals the figures ask it for, and made to fail on demand.
 const actual = vi.hoisted(() => ({ loadRigs: null as null | ((names: readonly string[]) => Promise<void>) }));
@@ -29,9 +30,10 @@ const hyena = { name: "Spotted hyena", primary_weapon: "bite" as const };
 
 const state = (c: HTMLElement) => c.querySelector("[data-still]")?.getAttribute("data-still");
 const asked = () => vi.mocked(kit.loadRigs).mock.calls.flatMap(([names]) => [...names]);
-// The rig's frame keeps 2.25 units under the feet for the outline, which is drawn 2.25 px wide at any size: the figure's view is shifted down by
-// that much so its feet stand on the bottom edge of its box, and two figures of different sizes stand level on one floor.
-const STILL_BOX = "0 -2.25 240 140";
+// A still's view is shifted so the lowest point of the rig stands on the bottom edge of its box: two figures of different sizes on one plank
+// then stand level (the frame keeps a few units under the feet for the outline, which is drawn 2.25 px wide at any size, and how many
+// depends on the animal). The placeholder has no feet; it only holds the same 240 x 140.
+const feetOn = (svg: Element) => Number(svg.getAttribute("viewBox")!.split(" ")[1]) + 140;
 /** The width and height a view box lays out, whatever its origin. */
 const boxSize = (html: string) => html.match(/viewBox="\S+ \S+ (\S+) ([^"]+)"/)!.slice(1).join("x");
 
@@ -46,12 +48,13 @@ describe("StillFigure", () => {
     const { container } = render(<StillFigure animal={lion} />);
     expect(state(container)).toBe("loading");
     const placeholder = screen.getByRole("img", { name: "Lion" });
-    expect(placeholder.getAttribute("viewBox")).toBe(STILL_BOX);
+    expect(boxSize(placeholder.outerHTML)).toBe("240x140");
     const style = placeholder.getAttribute("style");
     await waitFor(() => expect(state(container)).toBe("rig"), { timeout: 8000 });
     const rig = screen.getByRole("img", { name: "Lion" });
     // Same frame, same box rules: nothing around it moves when the drawing arrives.
-    expect(rig.getAttribute("viewBox")).toBe(STILL_BOX);
+    expect(boxSize(rig.outerHTML)).toBe("240x140");
+    expect(feetOn(rig)).toBeCloseTo(rigFigureBottom("Lion"), 6);
     expect(rig.getAttribute("style")).toBe(style);
     expect(rig.querySelectorAll("polygon").length).toBeGreaterThan(10);
     expect(placeholder.querySelectorAll("polygon")).toHaveLength(0);
@@ -72,6 +75,15 @@ describe("StillFigure", () => {
     render(<StillFigure animal={lion} />);
     // Asked for in the same breath as the first render's effects, before the kit has had a chance to arrive.
     expect(kit.loadRigs).toHaveBeenCalledWith(["Lion"]);
+  });
+
+  it("stands every animal's feet on the bottom edge of its box, whatever its frame keeps under them", async () => {
+    const species = ["Lion", "African bush elephant", "Orca", "Komodo dragon", "Gorilla"] as const;
+    const { container } = render(<>{species.map((name) => <StillFigure key={name} animal={{ name, primary_weapon: "bite" }} />)}</>);
+    await waitFor(() => expect(container.querySelectorAll('[data-still="rig"]')).toHaveLength(species.length), { timeout: 8000 });
+    for (const name of species) expect(feetOn(screen.getByRole("img", { name })), name).toBeCloseTo(rigFigureBottom(name), 6);
+    // Today every rig stands on the ground line (136), so the view is the same for all; the test follows each rig's own measure for the day one doesn't.
+    expect(feetOn(screen.getByRole("img", { name: "Lion" }))).toBeCloseTo(136, 6);
   });
 
   it("asks for the animal it shows and no other", async () => {
