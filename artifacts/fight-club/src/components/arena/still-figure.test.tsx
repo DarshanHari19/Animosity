@@ -1,0 +1,156 @@
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { render, screen, waitFor } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { StillFigure } from "./still-figure";
+import { forgetStills } from "./still-load";
+import * as kit from "./rig/still-kit";
+
+// The real kit, watched: which animals the figures ask it for, and made to fail on demand.
+const actual = vi.hoisted(() => ({ loadRigs: null as null | ((names: readonly string[]) => Promise<void>) }));
+vi.mock("./rig/still-kit", async (original) => {
+  const real = await original<typeof import("./rig/still-kit")>();
+  actual.loadRigs = real.loadRigs;
+  return { ...real, loadRigs: vi.fn(real.loadRigs) };
+});
+
+const lion = { name: "Lion", primary_weapon: "bite" as const };
+const tiger = { name: "Tiger", primary_weapon: "claws" as const };
+const hyena = { name: "Spotted hyena", primary_weapon: "bite" as const };
+
+const state = (c: HTMLElement) => c.querySelector("[data-still]")?.getAttribute("data-still");
+const asked = () => vi.mocked(kit.loadRigs).mock.calls.flatMap(([names]) => [...names]);
+const FRAME = 'viewBox="0 0 240 140"';
+
+beforeEach(() => {
+  forgetStills();
+  vi.mocked(kit.loadRigs).mockImplementation(actual.loadRigs!);
+});
+
+describe("StillFigure", () => {
+  it("holds the place with a named, same-size placeholder, then draws the rig", async () => {
+    const { container } = render(<StillFigure animal={lion} />);
+    expect(state(container)).toBe("loading");
+    const placeholder = screen.getByRole("img", { name: "Lion" });
+    expect(placeholder.getAttribute("viewBox")).toBe("0 0 240 140");
+    const style = placeholder.getAttribute("style");
+    await waitFor(() => expect(state(container)).toBe("rig"), { timeout: 8000 });
+    const rig = screen.getByRole("img", { name: "Lion" });
+    // Same frame, same box rules: nothing around it moves when the drawing arrives.
+    expect(rig.getAttribute("viewBox")).toBe("0 0 240 140");
+    expect(rig.getAttribute("style")).toBe(style);
+    expect(rig.querySelectorAll("polygon").length).toBeGreaterThan(10);
+    expect(placeholder.querySelectorAll("polygon")).toHaveLength(0);
+  });
+
+  it("asks for the animal it shows and no other", async () => {
+    const { container } = render(<StillFigure animal={tiger} />);
+    await waitFor(() => expect(state(container)).toBe("rig"), { timeout: 8000 });
+    expect(asked()).toEqual(["Tiger"]);
+  });
+
+  it("shares one load between figures of the same animal", async () => {
+    const { container } = render(<><StillFigure animal={lion} /><StillFigure animal={lion} facing="left" /></>);
+    await waitFor(() => expect(container.querySelectorAll('[data-still="rig"]')).toHaveLength(2), { timeout: 8000 });
+    expect(asked()).toEqual(["Lion"]);
+  });
+
+  it("draws at once what was already loaded", async () => {
+    const first = render(<StillFigure animal={lion} />);
+    await waitFor(() => expect(state(first.container)).toBe("rig"), { timeout: 8000 });
+    first.unmount();
+    vi.mocked(kit.loadRigs).mockClear();
+    const { container } = render(<StillFigure animal={lion} />);
+    expect(state(container)).toBe("rig");
+    expect(kit.loadRigs).not.toHaveBeenCalled();
+  });
+
+  it("mirrors for the blue corner", async () => {
+    const { container } = render(<StillFigure animal={lion} facing="left" />);
+    await waitFor(() => expect(state(container)).toBe("rig"), { timeout: 8000 });
+    expect(container.querySelector("svg > g")?.getAttribute("transform")).toBe("translate(240 0) scale(-1 1)");
+  });
+
+  it("follows the animal when it changes, through the placeholder", async () => {
+    const { container, rerender } = render(<StillFigure animal={lion} />);
+    await waitFor(() => expect(state(container)).toBe("rig"), { timeout: 8000 });
+    rerender(<StillFigure animal={tiger} />);
+    expect(state(container)).toBe("loading");
+    expect(screen.getByRole("img", { name: "Tiger" })).toBeInTheDocument();
+    await waitFor(() => expect(state(container)).toBe("rig"), { timeout: 8000 });
+    expect(screen.getByRole("img", { name: "Tiger" })).toBeInTheDocument();
+  });
+
+  it("falls back to the old drawing when the animals cannot be loaded, keeping its name and size", async () => {
+    vi.mocked(kit.loadRigs).mockRejectedValueOnce(new Error("offline"));
+    const { container } = render(<StillFigure animal={lion} />);
+    await waitFor(() => expect(state(container)).toBe("fallback"), { timeout: 8000 });
+    const old = screen.getByRole("img", { name: "Lion" });
+    expect(old.getAttribute("data-body")).toBe("cat");
+    expect(old.getAttribute("viewBox")).toBe("0 0 240 140");
+  });
+
+  it("falls back, facing the right way, and tries again on the next mount", async () => {
+    vi.mocked(kit.loadRigs).mockRejectedValueOnce(new Error("offline"));
+    const first = render(<StillFigure animal={lion} facing="left" />);
+    await waitFor(() => expect(state(first.container)).toBe("fallback"), { timeout: 8000 });
+    expect(first.container.querySelector("svg > g")?.getAttribute("transform")).toBe("translate(240 0) scale(-1 1)");
+    first.unmount();
+    const { container } = render(<StillFigure animal={lion} />);
+    expect(state(container)).toBe("loading");
+    await waitFor(() => expect(state(container)).toBe("rig"), { timeout: 8000 });
+  });
+
+  it("falls back at once for an animal that has no rig yet, and loads nothing", () => {
+    const { container } = render(<StillFigure animal={hyena} />);
+    expect(state(container)).toBe("fallback");
+    expect(screen.getByRole("img", { name: "Spotted hyena" })).toBeInTheDocument();
+    expect(kit.loadRigs).not.toHaveBeenCalled();
+  });
+
+  it("frames the three states alike", async () => {
+    const frames: string[] = [];
+    vi.mocked(kit.loadRigs).mockRejectedValueOnce(new Error("offline"));
+    const failing = render(<StillFigure animal={lion} />);
+    frames.push(failing.container.innerHTML.match(/viewBox="[^"]+"/)![0]);
+    await waitFor(() => expect(state(failing.container)).toBe("fallback"), { timeout: 8000 });
+    frames.push(failing.container.innerHTML.match(/viewBox="[^"]+"/)![0]);
+    const ok = render(<StillFigure animal={tiger} />);
+    await waitFor(() => expect(state(ok.container)).toBe("rig"), { timeout: 8000 });
+    frames.push(ok.container.innerHTML.match(/viewBox="[^"]+"/)![0]);
+    expect(frames).toEqual([FRAME, FRAME, FRAME]);
+  });
+});
+
+/** Every module a file pulls in at run time (a dynamic `import()` is not followed), through the app's own sources. */
+const HERE = dirname(fileURLToPath(import.meta.url));
+const SRC = resolve(HERE, "../..");
+function reachable(entry: string, seen = new Set<string>()) {
+  if (seen.has(entry)) return seen;
+  seen.add(entry);
+  for (const [statement, from] of readFileSync(entry, "utf8").matchAll(/^(?:import|export)\s[^;]*?\bfrom\s+"([^"]+)"|^import\s+"[^"]+"/gm)) {
+    if (!from || /^(import|export) type /.test(statement)) continue;
+    const base = from.startsWith("@/") ? resolve(SRC, from.slice(2)) : from.startsWith(".") ? resolve(dirname(entry), from) : null;
+    const file = base && [`${base}.ts`, `${base}.tsx`, `${base}/index.ts`].find(existsSync);
+    if (file) reachable(file, seen);
+  }
+  return seen;
+}
+
+describe("what the pages carry", () => {
+  const names = (entry: string) => [...reachable(resolve(HERE, entry))].map((f) => f.slice(SRC.length + 1));
+
+  it("keeps the rigs, their art and their moves out of the page's own chunk", () => {
+    const carried = names("still-figure.tsx");
+    expect(carried).toContain("components/arena/still-load.ts");
+    expect(carried.filter((f) => f.includes("/rig/"))).toEqual([]);
+  });
+
+  it("puts the drawing, the registry and the animals behind one lazy import", () => {
+    const behind = names("rig/still-kit.ts");
+    for (const file of ["rig/rig-figure.tsx", "rig/rig-art.tsx", "rig/rigs/registry.ts"]) expect(behind).toContain(`components/arena/${file}`);
+    for (const file of ["clock.ts", "playhead.ts", "timeline.ts", "clips.ts", "scene.ts", "rig-stage.tsx"]) expect(behind).not.toContain(`components/arena/rig/${file}`);
+    expect(readFileSync(resolve(HERE, "still-load.ts"), "utf8")).toMatch(/import\("\.\/rig\/still-kit"\)/);
+  });
+});

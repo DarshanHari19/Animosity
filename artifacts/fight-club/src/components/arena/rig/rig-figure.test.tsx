@@ -60,6 +60,13 @@ describe("rig figures on posters", () => {
     }
   });
 
+  it("stands every animal on one baseline, so a row of them sits level (swimmers on their lowest fin)", () => {
+    const bottoms = SPECIES.map((species) => [species, painted(species, "right").maxY] as const);
+    const lowest = Math.max(...bottoms.map(([, y]) => y)), highest = Math.min(...bottoms.map(([, y]) => y));
+    expect(bottoms.filter(([, y]) => y < 130 || y > 140), JSON.stringify(bottoms)).toEqual([]);
+    expect(lowest - highest, JSON.stringify(bottoms)).toBeLessThanOrEqual(2);
+  });
+
   it("mirrors the blue corner", () => {
     for (const species of SPECIES) {
       const right = painted(species, "right"), left = painted(species, "left");

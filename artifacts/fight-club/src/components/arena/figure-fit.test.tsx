@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { FIGURE_EXTENT, FIGURE_REFERENCE, figureKey, figureSize } from "./animal-figure";
 import { cubeRootScale, fitFigureScales } from "@/lib/arena";
+import traits from "../../../../api-server/server/traits.json";
+import { loadRigs, SPECIES } from "./rig/rigs/registry";
+import { rigFigureExtent } from "./rig/rig-figure";
+import { STILL_EXTENT, STILL_REFERENCE, stillSize, stillSpecies } from "./still-fit";
 
 const NAMES = [
   "Lion", "Grizzly bear", "Saltwater crocodile", "Gorilla", "Hippopotamus", "Great white shark",
@@ -32,5 +36,51 @@ describe("figure fit", () => {
       const visible = [fit[0] * figureSize(animal(a)), fit[1] * figureSize(animal(b))];
       expect(visible[0]! / visible[1]!).toBeCloseTo(scales[0] / scales[1], 8);
     }
+  });
+});
+
+const MASS = Object.fromEntries((traits as { name: string; mass_kg: number }[]).map((a) => [a.name, a.mass_kg]));
+
+describe("rig still fit", () => {
+  it("has the painted size of every rig, as the rig itself measures it", async () => {
+    await loadRigs(SPECIES);
+    expect(Object.keys(STILL_EXTENT).sort()).toEqual([...SPECIES].sort());
+    for (const species of SPECIES) {
+      const [w, h] = rigFigureExtent(species);
+      const [tw, th] = STILL_EXTENT[species];
+      // To a tenth of a unit; if a rig is redrawn, copy its new `rigFigureExtent` into STILL_EXTENT.
+      expect([species, tw, th]).toEqual([species, expect.closeTo(w, 1), expect.closeTo(h, 1)]);
+    }
+  });
+
+  it("knows which animals have a rig, by name", () => {
+    expect(stillSpecies({ name: "Lion" })).toBe("Lion");
+    expect(stillSpecies({ name: "Komodo dragon" })).toBe("Komodo dragon");
+    expect(stillSpecies({ name: "Spotted hyena" })).toBeNull();
+    expect(stillSpecies({ name: "constructor" })).toBeNull();
+    expect(stillSpecies({ name: "toString" })).toBeNull();
+  });
+
+  it("keeps the visible size ratio at the cube-root mass ratio for every pair, without outgrowing a surface's cap", () => {
+    for (const [i, a] of SPECIES.entries()) for (const b of SPECIES.slice(i + 1)) {
+      const scales = cubeRootScale(MASS[a]!, MASS[b]!);
+      const sizes: [number, number] = [stillSize({ name: a, primary_weapon: "bite" }), stillSize({ name: b, primary_weapon: "bite" })];
+      const fit = fitFigureScales(scales, sizes, STILL_REFERENCE);
+      expect([a, b, Math.max(...fit)]).toEqual([a, b, expect.closeTo(1, 10)]);
+      expect(Math.min(...fit)).toBeGreaterThan(0);
+      expect([a, b, (fit[0] * sizes[0]) / (fit[1] * sizes[1])]).toEqual([a, b, expect.closeTo(scales[0] / scales[1], 8)]);
+      // The larger painted figure is the larger animal: bigger animals look bigger.
+      expect(Math.sign(fit[0] * sizes[0] - fit[1] * sizes[1])).toBe(Math.sign(MASS[a]! - MASS[b]!));
+    }
+  });
+
+  it("never needs a reference below any drawing", () => {
+    for (const species of SPECIES) expect(stillSize({ name: species, primary_weapon: "bite" })).toBeLessThanOrEqual(STILL_REFERENCE);
+  });
+
+  it("sizes an animal without a rig by its old drawing, so a new one is never left out of the fit", () => {
+    const old = figureSize({ name: "Spotted hyena", primary_weapon: "bite" });
+    expect(stillSize({ name: "Spotted hyena", primary_weapon: "bite" })).toBe(old);
+    expect(STILL_REFERENCE).toBeGreaterThanOrEqual(FIGURE_REFERENCE);
   });
 });
