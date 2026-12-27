@@ -150,7 +150,7 @@ function declaredUp(tl: Timeline, time: number, side: Side, foot: Foot): boolean
 }
 
 /** How far each leg's own sole is below the ground, in pixels; nothing for swimmers. */
-function soles(scene: Scene, side: Side, fighter: Fighter): [Foot, number][] {
+export function soles(scene: Scene, side: Side, fighter: Fighter): [Foot, number][] {
   const p = scene[side];
   const rig = RIGS[p.species];
   if (p.afloat) return [];
