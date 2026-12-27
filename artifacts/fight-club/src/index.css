@@ -287,7 +287,9 @@ a:hover { color: var(--bronze-hi); }
 .vs-wrap { align-items: center; gap: 36px; padding-top: 32px; }
 .vs-row { width: 100%; display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: center; gap: 24px; }
 .vs-fighter { flex: 1 1 360px; display: flex; flex-direction: column; align-items: center; gap: 14px; }
-.vs-figbox { width: 100%; height: clamp(170px, 30vw, 270px); display: flex; align-items: flex-end; justify-content: center; }
+/* The figure's column. A scaled old drawing's transparent frame reaches past it (it scrolled the page sideways by up to 7 px at in-between widths), so
+   it is clipped sideways at the column; 6 px of slack each side (padding, taken back by the margin) keeps ink and outline that touch the column's edge. */
+.vs-figbox { box-sizing: border-box; width: calc(100% + 12px); margin-inline: -6px; padding-inline: 6px; overflow-x: clip; height: clamp(170px, 30vw, 270px); display: flex; align-items: flex-end; justify-content: center; }
 .vs-figure { min-width: 70px; }
 .vs-plank { width: 86%; height: 18px; border-radius: 4px; background: #BFA06E; }
 .vs-corner { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; letter-spacing: .16em; text-transform: uppercase; }

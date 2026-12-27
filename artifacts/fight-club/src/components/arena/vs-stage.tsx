@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import type { Animal } from "@workspace/api-client-react";
 import { ArcadeBand } from "./arcade-band";
 import { StillFigure } from "./still-figure";
@@ -48,7 +48,9 @@ export function VsStage({ sel, red, blue, call, daily = null, onCall, onRing, on
   const [standIn, setStandIn] = useState({ red: false, blue: false });
   const reduce = columnReduction([{ animal: red, fit: fr, standIn: standIn.red }, { animal: blue, fit: fb, standIn: standIn.blue }]);
   const [rf, bf] = [fr * reduce, fb * reduce];
-  const told = (side: "red" | "blue") => (v: boolean) => setStandIn((now) => (now[side] === v ? now : { ...now, [side]: v }));
+  // One callback to each corner for as long as the screen is up: a new one on every render would draw both figures again on every call picked.
+  const toldRed = useCallback((v: boolean) => setStandIn((now) => (now.red === v ? now : { ...now, red: v })), []);
+  const toldBlue = useCallback((v: boolean) => setStandIn((now) => (now.blue === v ? now : { ...now, blue: v })), []);
   return (
     <div className="page" data-testid="stage-vs">
       <div className="vs-band"><ArcadeBand height={150} viewH={200} /></div>
@@ -61,13 +63,13 @@ export function VsStage({ sel, red, blue, call, daily = null, onCall, onRing, on
           </div>
         </div>
         <div className="vs-row">
-          <Fighter animal={red} side="red" scale={rs} fit={rf} sel={sel} onStandIn={told("red")} />
+          <Fighter animal={red} side="red" scale={rs} fit={rf} sel={sel} onStandIn={toldRed} />
           <div aria-hidden="true" className="vs-divider">
             <div className="vs-rule" />
             <div className="display slam vs-text" style={{ animationDelay: ".35s" }}>VS</div>
             <div className="vs-rule" />
           </div>
-          <Fighter animal={blue} side="blue" scale={bs} fit={bf} sel={sel} onStandIn={told("blue")} />
+          <Fighter animal={blue} side="blue" scale={bs} fit={bf} sel={sel} onStandIn={toldBlue} />
         </div>
         {daily?.blurb && <p className="muted" style={{ margin: 0, fontSize: 15, textAlign: "center" }} data-testid="text-vs-blurb">{daily.blurb}</p>}
         <div className="dim" style={{ fontSize: 14, textAlign: "center" }}>Silhouettes drawn to scale by body mass.</div>

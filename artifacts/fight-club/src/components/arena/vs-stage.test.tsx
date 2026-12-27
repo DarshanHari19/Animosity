@@ -1,4 +1,7 @@
 import { render, screen, waitFor } from "@testing-library/react";
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Animal } from "@workspace/api-client-react";
 import traits from "../../../../api-server/server/traits.json";
@@ -8,6 +11,7 @@ import { forgetStills } from "./still-load";
 import { figureKey, figureSize } from "./animal-figure";
 import { FIGURE_SPAN, stillSize } from "./still-fit";
 import { rigFigureExtent } from "./rig/rig-figure";
+import * as drawing from "./rig/still-kit";
 import * as kit from "./rig/rigs/registry";
 import type { Species } from "./rig/types";
 
@@ -16,6 +20,12 @@ vi.mock("./rig/rigs/registry", async (original) => {
   const real = await original<typeof import("./rig/rigs/registry")>();
   actual.loadRigs = real.loadRigs;
   return { ...real, loadRigs: vi.fn(real.loadRigs) };
+});
+
+// The drawing, counted: how often a figure is drawn again.
+vi.mock("./rig/still-kit", async (original) => {
+  const real = await original<typeof import("./rig/still-kit")>();
+  return { ...real, RigFigure: vi.fn(real.RigFigure) };
 });
 
 const roster = traits as unknown as Animal[];
@@ -58,6 +68,33 @@ function inColumn(side: "red" | "blue", name: string) {
   const reach = shown.getAttribute("data-still") === "rig" ? 1 : ((scale ? Number(scale[1]) : 1) * Math.max(max - 120, 120 - min)) / 120;
   return (Number(fig(side).style.width.replace("%", "")) / 100) * reach;
 }
+
+describe("VsStage's figures", () => {
+  it("are not drawn again when the player picks a call: nothing about them has changed", async () => {
+    const view = mount("Hippopotamus", "Lion");
+    await waitFor(() => expect(document.querySelectorAll('[data-still="rig"]')).toHaveLength(2), { timeout: 8000 });
+    vi.mocked(drawing.RigFigure).mockClear();
+    const again = (call: "a" | "even" | "b" | null) => view.rerender(
+      <VsStage sel={sel("Hippopotamus", "Lion")} red={find("Hippopotamus")} blue={find("Lion")} call={call} onCall={() => {}} onRing={() => {}} onChange={() => {}} />);
+    again("a");
+    again("even");
+    again("b");
+    expect(drawing.RigFigure).not.toHaveBeenCalled();
+  });
+
+  // jsdom does no layout, so the rule is read from the stylesheet; the real check is the browser run over every pair at every width (in the PR).
+  it("hold the transparent margin of a scaled old drawing at the edge of their column, which would scroll the page sideways at in-between widths, with a little slack for ink and outline", () => {
+    const css = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "../../index.css"), "utf8");
+    const start = css.indexOf("\n.vs-figbox {");
+    const rule = css.slice(start, css.indexOf("}", start));
+    expect(rule).toContain("overflow-x: clip");
+    // The edge it clips at is a little outside the column (padding taken back by an equal margin), so ink that reaches the column's edge is not cut.
+    expect(rule).toMatch(/padding-inline: (\d+)px/);
+    const slack = Number(rule.match(/padding-inline: (\d+)px/)![1]);
+    expect(slack).toBeGreaterThanOrEqual(4);
+    expect(rule).toContain(`margin-inline: -${slack}px`);
+  });
+});
 
 describe("VsStage stills when the old drawings are wider than their columns", () => {
   const settled = async (n: number) => waitFor(() => expect(document.querySelectorAll('[data-still="fallback"]')).toHaveLength(n), { timeout: 8000 });
