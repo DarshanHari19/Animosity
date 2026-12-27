@@ -5,8 +5,8 @@ import traits from "../../../../api-server/server/traits.json";
 import { cubeRootScale, fitFigureScales, type Selection } from "@/lib/arena";
 import { VsStage } from "./vs-stage";
 import { forgetStills } from "./still-load";
-import { figureKey, figureSize, FIGURE_EXTENT } from "./animal-figure";
-import { stillSize } from "./still-fit";
+import { figureKey, figureSize } from "./animal-figure";
+import { FIGURE_SPAN, stillSize } from "./still-fit";
 import { rigFigureExtent } from "./rig/rig-figure";
 import * as kit from "./rig/rigs/registry";
 import type { Species } from "./rig/types";
@@ -50,12 +50,13 @@ function paintedRatio(a: string, b: string) {
   return (width("red") * size("red", a)) / (width("blue") * size("blue", b));
 }
 
-/** How much of its column a fighter's picture takes: its box's share of the column times how wide what is drawn in it is, of the box. */
+/** How far a fighter's picture reaches from the middle of its column, as a share of half the column: its box's share of the column times how far what is drawn in it reaches from the middle of the box. */
 function inColumn(side: "red" | "blue", name: string) {
   const shown = fig(side).querySelector("[data-still]")!;
   const scale = shown.querySelector<HTMLElement>(":scope > span")?.style.transform.match(/scale\(([\d.]+)\)/);
-  const wide = shown.getAttribute("data-still") === "rig" ? 1 : (FIGURE_EXTENT[figureKey({ name, primary_weapon: "bite" })][0] * (scale ? Number(scale[1]) : 1)) / 240;
-  return (Number(fig(side).style.width.replace("%", "")) / 100) * wide;
+  const [min, max] = FIGURE_SPAN[figureKey({ name, primary_weapon: "bite" })];
+  const reach = shown.getAttribute("data-still") === "rig" ? 1 : ((scale ? Number(scale[1]) : 1) * Math.max(max - 120, 120 - min)) / 120;
+  return (Number(fig(side).style.width.replace("%", "")) / 100) * reach;
 }
 
 describe("VsStage stills when the old drawings are wider than their columns", () => {

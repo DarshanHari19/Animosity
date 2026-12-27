@@ -1,5 +1,5 @@
 import type { Animal } from "@workspace/api-client-react";
-import { FIGURE_EXTENT, FIGURE_REFERENCE, figureKey, figureSize } from "./animal-figure";
+import { FIGURE_REFERENCE, figureKey, figureSize, type FigureKey } from "./animal-figure";
 import type { Species } from "./rig/types";
 
 /**
@@ -41,18 +41,32 @@ export const STILL_REFERENCE = Math.max(FIGURE_REFERENCE, ...Object.values(STILL
 export const fallbackScale = (animal: Pick<Animal, "name" | "primary_weapon">): number => stillSize(animal) / figureSize(animal);
 
 /**
- * How wide the old drawing stands in for a rig, as a fraction of the box it is drawn in (1 is as wide as the box): the painted width of the old
- * art, scaled by `fallbackScale`. A rig is never wider than its box; the Komodo dragon's old drawing, scaled up to its rig's size, is 1.24 times.
+ * Where the ink of each old drawing runs, left to right, in its 240-wide frame (facing right; measured in Chrome by drawing each one
+ * and finding its painted pixels, as `FIGURE_EXTENT` was: `figure-fit.test.tsx` checks the two agree). They are not centred, and the Komodo
+ * dragon's is small and to one side.
  */
-export const standInWidth = (animal: Pick<Animal, "name" | "primary_weapon">): number => (FIGURE_EXTENT[figureKey(animal)][0] * fallbackScale(animal)) / 240;
+export const FIGURE_SPAN: Record<FigureKey, readonly [number, number]> = {
+  cat: [10, 225], tiger: [10, 225], bear: [23, 236.5], polar_bear: [23, 236.5], ape: [60.75, 212], rhino: [3.25, 236], hippo: [1.25, 234],
+  reptile: [6, 236], shark: [4, 238], elephant: [11.5, 238.5], orca: [4, 238], komodo: [34.75, 223.5],
+};
+
+/**
+ * How far the old drawing reaches from the middle of its box when it stands in for a rig, as a share of half the box (1 is the box's own edge;
+ * a rig stays inside it): the far end of its ink from the middle, scaled by `fallbackScale` about the middle. Either way round, so it does
+ * not matter which way the figure faces. The Komodo dragon's, scaled up to its rig's size, is 1.36.
+ */
+export const standInReach = (animal: Pick<Animal, "name" | "primary_weapon">): number => {
+  const [min, max] = FIGURE_SPAN[figureKey(animal)];
+  return (fallbackScale(animal) * Math.max(max - 120, 120 - min)) / 120;
+};
 
 /**
  * The one reduction to give every figure of a pair, so that none of the old drawings standing in for a rig is wider than its column (a box
- * at `fit` is `fit` of the column): at most 1, and the same for both so the mass ratio between them holds. Figures that are drawn from their
+ * at `fit` is `fit` of the column, centred in it): at most 1, and the same for both so the mass ratio between them holds. Figures that are drawn from their
  * rigs are not counted, only reduced with the rest.
  */
 export function columnReduction(fighters: readonly { animal: Pick<Animal, "name" | "primary_weapon">; fit: number; standIn: boolean }[]): number {
   let r = 1;
-  for (const { animal, fit, standIn } of fighters) if (standIn) r = Math.min(r, 1 / (fit * standInWidth(animal)));
+  for (const { animal, fit, standIn } of fighters) if (standIn) r = Math.min(r, 1 / (fit * standInReach(animal)));
   return r;
 }
