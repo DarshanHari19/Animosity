@@ -5,7 +5,7 @@ import traits from "../../../../api-server/server/traits.json";
 import { cubeRootScale, fitFigureScales, type Selection } from "@/lib/arena";
 import { VsStage } from "./vs-stage";
 import { forgetStills } from "./still-load";
-import { figureSize } from "./animal-figure";
+import { figureKey, figureSize, FIGURE_EXTENT } from "./animal-figure";
 import { stillSize } from "./still-fit";
 import { rigFigureExtent } from "./rig/rig-figure";
 import * as kit from "./rig/rigs/registry";
@@ -49,6 +49,58 @@ function paintedRatio(a: string, b: string) {
   };
   return (width("red") * size("red", a)) / (width("blue") * size("blue", b));
 }
+
+/** How much of its column a fighter's picture takes: its box's share of the column times how wide what is drawn in it is, of the box. */
+function inColumn(side: "red" | "blue", name: string) {
+  const shown = fig(side).querySelector("[data-still]")!;
+  const scale = shown.querySelector<HTMLElement>(":scope > span")?.style.transform.match(/scale\(([\d.]+)\)/);
+  const wide = shown.getAttribute("data-still") === "rig" ? 1 : (FIGURE_EXTENT[figureKey({ name, primary_weapon: "bite" })][0] * (scale ? Number(scale[1]) : 1)) / 240;
+  return (Number(fig(side).style.width.replace("%", "")) / 100) * wide;
+}
+
+describe("VsStage stills when the old drawings are wider than their columns", () => {
+  const settled = async (n: number) => waitFor(() => expect(document.querySelectorAll('[data-still="fallback"]')).toHaveLength(n), { timeout: 8000 });
+
+  it("shrinks a mirror match of the Komodo dragon, both by the same, so they do not meet over the VS", async () => {
+    vi.mocked(kit.loadRigs).mockRejectedValue(new Error("offline"));
+    mount("Komodo dragon", "Komodo dragon");
+    await settled(2);
+    expect(fig("red").style.width).toBe(fig("blue").style.width);
+    expect(inColumn("red", "Komodo dragon")).toBeLessThanOrEqual(1.006); // a whole percent of rounding
+    expect(inColumn("blue", "Komodo dragon")).toBeLessThanOrEqual(1.006);
+    expect(Number(fig("red").style.width.replace("%", ""))).toBeLessThan(100);
+  });
+
+  it("keeps a lion against a Komodo dragon inside the two columns, in the mass ratio", async () => {
+    vi.mocked(kit.loadRigs).mockRejectedValue(new Error("offline"));
+    mount("Lion", "Komodo dragon");
+    await settled(2);
+    expect(inColumn("red", "Lion")).toBeLessThanOrEqual(1.006);
+    expect(inColumn("blue", "Komodo dragon")).toBeLessThanOrEqual(1.006);
+    const [r, b] = cubeRootScale(find("Lion").mass_kg, find("Komodo dragon").mass_kg);
+    expect(paintedRatio("Lion", "Komodo dragon") / (r / b)).toBeGreaterThan(0.97);
+    expect(paintedRatio("Lion", "Komodo dragon") / (r / b)).toBeLessThan(1.03);
+  });
+
+  it("shrinks both when only one of them is the old drawing: the lion, whose rig is drawn, gives up the same share", async () => {
+    vi.mocked(kit.loadRigs).mockImplementation((names) => (names.includes("Komodo dragon") ? Promise.reject(new Error("offline")) : actual.loadRigs!(names)));
+    mount("Lion", "Komodo dragon");
+    await waitFor(() => expect([...document.querySelectorAll("[data-still]")].map((el) => el.getAttribute("data-still"))).toEqual(["rig", "fallback"]), { timeout: 8000 });
+    expect(inColumn("blue", "Komodo dragon")).toBeLessThanOrEqual(1.006);
+    // The lion would have taken the whole of its column; it takes what it must to keep its size against the Komodo dragon's.
+    expect(Number(fig("red").style.width.replace("%", ""))).toBeLessThan(100);
+    const [r, b] = cubeRootScale(find("Lion").mass_kg, find("Komodo dragon").mass_kg);
+    expect(paintedRatio("Lion", "Komodo dragon") / (r / b)).toBeGreaterThan(0.97);
+    expect(paintedRatio("Lion", "Komodo dragon") / (r / b)).toBeLessThan(1.03);
+  });
+
+  it("leaves the pair as it was when both rigs are drawn", async () => {
+    mount("Komodo dragon", "Komodo dragon");
+    await waitFor(() => expect(document.querySelectorAll('[data-still="rig"]')).toHaveLength(2), { timeout: 8000 });
+    expect(fig("red").style.width).toBe("100%");
+    expect(fig("blue").style.width).toBe("100%");
+  });
+});
 
 describe("VsStage stills when a rig cannot be had", () => {
   const huge = "African bush elephant", small = "Komodo dragon";

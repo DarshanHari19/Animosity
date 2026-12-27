@@ -4,7 +4,7 @@ import { cubeRootScale, fitFigureScales } from "@/lib/arena";
 import traits from "../../../../api-server/server/traits.json";
 import { loadRigs, SPECIES } from "./rig/rigs/registry";
 import { rigFigureExtent } from "./rig/rig-figure";
-import { fallbackScale, STILL_EXTENT, STILL_REFERENCE, stillSize, stillSpecies } from "./still-fit";
+import { columnReduction, fallbackScale, standInWidth, STILL_EXTENT, STILL_REFERENCE, stillSize, stillSpecies } from "./still-fit";
 
 const NAMES = [
   "Lion", "Grizzly bear", "Saltwater crocodile", "Gorilla", "Hippopotamus", "Great white shark",
@@ -62,6 +62,49 @@ describe("the old drawing standing in for a rig", () => {
 
   it("is left alone for an animal that has no rig, which is not resized at all", () => {
     expect(fallbackScale(animal("Spotted hyena"))).toBe(1);
+  });
+});
+
+describe("the old drawing standing in for a rig, in its column", () => {
+  const fits = (a: string, b: string) => fitFigureScales(cubeRootScale(MASS[a]!, MASS[b]!), [stillSize(animal(a)), stillSize(animal(b))], STILL_REFERENCE);
+
+  it("knows how wide each stands, as a fraction of its box: the painted width of the old art, scaled to the rig", () => {
+    for (const name of NAMES) {
+      const [w] = FIGURE_EXTENT[figureKey(animal(name))];
+      expect([name, standInWidth(animal(name))]).toEqual([name, expect.closeTo((w * fallbackScale(animal(name))) / 240, 8)]);
+    }
+    // The Komodo dragon's old drawing is small in its frame, so scaled up to its rig it is wider than the frame it is in.
+    expect(standInWidth(animal("Komodo dragon"))).toBeGreaterThan(1.2);
+    expect(standInWidth(animal("Lion"))).toBeLessThan(1);
+  });
+
+  it("leaves a pair alone when no old drawing stands in, or none is too wide", () => {
+    expect(columnReduction([{ animal: animal("Komodo dragon"), fit: 1, standIn: false }, { animal: animal("Komodo dragon"), fit: 1, standIn: false }])).toBe(1);
+    expect(columnReduction([{ animal: animal("Gorilla"), fit: 1, standIn: true }, { animal: animal("Hippopotamus"), fit: 0.8, standIn: true }])).toBe(1);
+  });
+
+  it("shrinks a mirror match of the Komodo dragon's stand-ins until each is as wide as its column", () => {
+    const reduction = columnReduction([{ animal: animal("Komodo dragon"), fit: 1, standIn: true }, { animal: animal("Komodo dragon"), fit: 1, standIn: true }]);
+    expect(reduction).toBeLessThan(1);
+    expect(reduction * standInWidth(animal("Komodo dragon"))).toBeCloseTo(1, 8);
+  });
+
+  it("counts only the figures that stand in, but shrinks them all, by the one amount", () => {
+    const one = columnReduction([{ animal: animal("Komodo dragon"), fit: 1, standIn: true }, { animal: animal("Komodo dragon"), fit: 1, standIn: false }]);
+    expect(one).toBeCloseTo(1 / standInWidth(animal("Komodo dragon")), 8);
+  });
+
+  it("keeps every pair of old drawings inside their columns, with the mass ratio unchanged, for all 144 ordered pairs", () => {
+    for (const a of NAMES) {
+      for (const b of NAMES) {
+        const [fa, fb] = fits(a, b);
+        const r = columnReduction([{ animal: animal(a), fit: fa, standIn: true }, { animal: animal(b), fit: fb, standIn: true }]);
+        expect([a, b, r > 0 && r <= 1]).toEqual([a, b, true]);
+        expect([a, b, fa * r * standInWidth(animal(a)) <= 1 + 1e-9, fb * r * standInWidth(animal(b)) <= 1 + 1e-9]).toEqual([a, b, true, true]);
+        // Both are scaled by the same r, so the ratio of what is drawn is what it was.
+        expect((fa * r * standInWidth(animal(a)) * 1) / (fb * r * standInWidth(animal(b)))).toBeCloseTo((fa * standInWidth(animal(a))) / (fb * standInWidth(animal(b))), 8);
+      }
+    }
   });
 });
 

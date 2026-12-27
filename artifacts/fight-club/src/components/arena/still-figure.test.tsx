@@ -151,6 +151,23 @@ describe("StillFigure", () => {
     expect(kit.loadRigs).not.toHaveBeenCalled();
   });
 
+  it("tells the page when the old drawing stands in for a rig it was asked to match, and when it does not", async () => {
+    const seen: boolean[] = [];
+    vi.mocked(kit.loadRigs).mockRejectedValueOnce(new Error("offline"));
+    const { unmount } = render(<StillFigure animal={lion} matchRig onStandIn={(v) => seen.push(v)} />);
+    expect(seen.at(-1) ?? false).toBe(false);
+    await waitFor(() => expect(seen.at(-1)).toBe(true), { timeout: 8000 });
+    unmount();
+    expect(seen.at(-1), "gone, it stands in no more").toBe(false);
+    seen.length = 0;
+    const ok = render(<StillFigure animal={tiger} matchRig onStandIn={(v) => seen.push(v)} />);
+    await waitFor(() => expect(state(ok.container)).toBe("rig"), { timeout: 8000 });
+    expect(seen.every((v) => !v)).toBe(true);
+    const hyenaSeen: boolean[] = [];
+    render(<StillFigure animal={hyena} matchRig onStandIn={(v) => hyenaSeen.push(v)} />);
+    expect(hyenaSeen.every((v) => !v), "an animal that has no rig is not standing in for one").toBe(true);
+  });
+
   it("frames the three states alike", async () => {
     const frames: string[] = [];
     const size = (c: HTMLElement) => boxSize(c.innerHTML);

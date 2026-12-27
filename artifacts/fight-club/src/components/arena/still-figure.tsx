@@ -1,4 +1,4 @@
-import { Component, memo, useEffect, useReducer, useState, type ReactNode } from "react";
+import { Component, memo, useEffect, useLayoutEffect, useReducer, useRef, useState, type ReactNode } from "react";
 import type { Animal } from "@workspace/api-client-react";
 import type { Species } from "./rig/types";
 import { AnimalFigure } from "./animal-figure";
@@ -13,6 +13,8 @@ type Props = {
    * painted as large as the rig (see `fallbackScale`). Elsewhere it is shown as it always was, in a box that is no wider than it.
    */
   matchRig?: boolean;
+  /** Told, with `matchRig`, whether the old drawing is standing in for a rig now, so the page can keep it inside its column (see `columnReduction`). */
+  onStandIn?: (standIn: boolean) => void;
 };
 
 /** Same box rules as the rig and the old drawing (240 x 140, as wide as its parent), so the figure never moves what is around it. */
@@ -31,7 +33,7 @@ function Placeholder({ name }: { name: string }) {
  * The rig is fetched on first sight and the figure holds its place until then (`data-still` says which it is showing:
  * "loading", "rig", or "fallback"). If the rig cannot be loaded, or the animal has none yet, the old drawing is shown, so a page is never blank.
  */
-export const StillFigure = memo(function StillFigure({ animal, facing = "right", matchRig = false }: Props) {
+export const StillFigure = memo(function StillFigure({ animal, facing = "right", matchRig = false, onStandIn }: Props) {
   const species = stillSpecies(animal);
   const [, redraw] = useReducer((n: number) => n + 1, 0);
   const [failed, setFailed] = useState<string | null>(null);
@@ -57,6 +59,11 @@ export const StillFigure = memo(function StillFigure({ animal, facing = "right",
   // The old drawing, painted as large as the rig it stands in for (see `fallbackScale`), about the line its feet stand on, so the box
   // the page reserved for the rig is the right one for it.
   const k = matchRig ? fallbackScale(animal) : 1;
+  const standIn = matchRig && species !== null && failed === species;
+  const tell = useRef(onStandIn);
+  tell.current = onStandIn;
+  useLayoutEffect(() => { tell.current?.(standIn); }, [standIn]);
+  useLayoutEffect(() => () => tell.current?.(false), []);
   const old = (
     <span data-still="fallback" style={{ display: "block" }}>
       <span style={{ display: "block", ...(k === 1 ? null : { transform: `scale(${+k.toFixed(4)})`, transformOrigin: "50% 93%" }) }}>
@@ -66,7 +73,7 @@ export const StillFigure = memo(function StillFigure({ animal, facing = "right",
   );
   const kit = stillKit();
   if (species !== null && failed !== species && ready && kit) {
-    return <DrawingGuard species={species} fallback={old}><Rig kit={kit} species={species} facing={facing} /></DrawingGuard>;
+    return <DrawingGuard species={species} fallback={old} onCatch={() => setFailed(species)}><Rig kit={kit} species={species} facing={facing} /></DrawingGuard>;
   }
   if (species === null || failed === species) return old;
   return <span data-still="loading" style={{ display: "block" }}><Placeholder name={animal.name} /></span>;
@@ -86,11 +93,13 @@ function Rig({ kit, species, facing }: { kit: NonNullable<ReturnType<typeof stil
  * Whatever goes wrong in drawing one still stays with that still: it shows the old drawing and the page around it, its buttons and the
  * way on to the verdict, are untouched. A figure given another animal tries afresh.
  */
-class DrawingGuard extends Component<{ species: Species; fallback: ReactNode; children: ReactNode }, { species: Species; broken: boolean }> {
+class DrawingGuard extends Component<{ species: Species; fallback: ReactNode; onCatch: () => void; children: ReactNode }, { species: Species; broken: boolean }> {
   state = { species: this.props.species, broken: false };
   static getDerivedStateFromError() { return { broken: true }; }
   static getDerivedStateFromProps(props: { species: Species }, state: { species: Species }) {
     return props.species === state.species ? null : { species: props.species, broken: false };
   }
+  // The figure is told, so that what it shows (and tells its page) from here on is the old drawing, not this guard's stand-in for a moment.
+  componentDidCatch() { this.props.onCatch(); }
   render() { return this.state.broken ? this.props.fallback : this.props.children; }
 }

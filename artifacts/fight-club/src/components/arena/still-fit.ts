@@ -1,5 +1,5 @@
 import type { Animal } from "@workspace/api-client-react";
-import { FIGURE_REFERENCE, figureSize } from "./animal-figure";
+import { FIGURE_EXTENT, FIGURE_REFERENCE, figureKey, figureSize } from "./animal-figure";
 import type { Species } from "./rig/types";
 
 /**
@@ -39,3 +39,20 @@ export const STILL_REFERENCE = Math.max(FIGURE_REFERENCE, ...Object.values(STILL
  * Scaled by this, the old drawing is painted exactly as large as the rig would have been. 1 for an animal that has no rig.
  */
 export const fallbackScale = (animal: Pick<Animal, "name" | "primary_weapon">): number => stillSize(animal) / figureSize(animal);
+
+/**
+ * How wide the old drawing stands in for a rig, as a fraction of the box it is drawn in (1 is as wide as the box): the painted width of the old
+ * art, scaled by `fallbackScale`. A rig is never wider than its box; the Komodo dragon's old drawing, scaled up to its rig's size, is 1.24 times.
+ */
+export const standInWidth = (animal: Pick<Animal, "name" | "primary_weapon">): number => (FIGURE_EXTENT[figureKey(animal)][0] * fallbackScale(animal)) / 240;
+
+/**
+ * The one reduction to give every figure of a pair, so that none of the old drawings standing in for a rig is wider than its column (a box
+ * at `fit` is `fit` of the column): at most 1, and the same for both so the mass ratio between them holds. Figures that are drawn from their
+ * rigs are not counted, only reduced with the rest.
+ */
+export function columnReduction(fighters: readonly { animal: Pick<Animal, "name" | "primary_weapon">; fit: number; standIn: boolean }[]): number {
+  let r = 1;
+  for (const { animal, fit, standIn } of fighters) if (standIn) r = Math.min(r, 1 / (fit * standInWidth(animal)));
+  return r;
+}
