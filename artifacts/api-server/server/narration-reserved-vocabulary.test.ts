@@ -87,6 +87,26 @@ const gotThrough: Array<[keyof typeof scenes, string]> = [
   // By design: even the correct winner, plainly stated, is the server's to announce.
   ["clear", "The Hippopotamus is favored as it drives the Lion off."],
   ["clear", "The Hippopotamus is the winner."],
+  // Round 4: the direct forms the reviewers listed.
+  ["clear", "The Lion will win."],
+  ["clear", "The Hippopotamus would win the clash."],
+  ["clear", "The Lion should win this one."],
+  ["clear", "The Lion stands victoriously over the Hippopotamus."],
+  ["clear", "The Lion has a chance to defeat the Hippopotamus."],
+  ["clear", "The Lion has little chance of defeating the Hippopotamus."],
+  ["clear", "The Hippopotamus has a high likelihood of winning."],
+  ["clear", "The Lion is likely to beat the Hippopotamus."],
+  ["clear", "The Lion is expected to defeat the Hippopotamus."],
+  ["clear", "The verdict is already clear."],
+  ["clear", "The Hippopotamus comes out on top."],
+  ["clear", "The smart money is on the Lion."],
+  ["clear", "The Hippopotamus has the edge over the Lion."],
+  ["terrain", "The Lion will win on land."],
+  ["terrain", "The bout is too close to call."],
+  ["clear", "The bout is too close to call."],
+  ["even", "The bout is too close to call."],
+  ["even", "The Gorilla will win."],
+  ["even", "The Gorilla comes out on top."],
 ];
 
 test("every claim the reviewers got through is rejected after one corrective retry, as a climax and as a beat", async () => {
@@ -142,6 +162,12 @@ const mustPass: Array<[keyof typeof scenes, string]> = [
   ["clear", "The Lion likely sidesteps the charge."],
   ["clear", "The Lion clearly lunges at the Hippopotamus."],
   ["terrain", "The Lion drives the Great white shark off as it lies stranded."],
+  // "threshold" is not reserved: it is a place, not a grade, and a grade threshold needs a number the number checks already catch.
+  ["clear", "The Lion crosses the threshold of the shallows."],
+  ["clear", "The Lion is expected to lunge, so the Hippopotamus swings its head."],
+  ["clear", "The Hippopotamus edges closer along the water's edge."],
+  ["clear", "The Lion bounds to the edge of the shallows."],
+  ["clear", "The Lion will brace as the Hippopotamus charges."],
 ];
 // Pre-Phase-8 rules already reject these in an ordinary beat of an even result (the non-finish check reads "winner" and "wins"
 // as a claim whatever precedes it), so they are climax-only passes. Real accepted climaxes in docs/evals read exactly like this.
@@ -177,7 +203,8 @@ test("a cited mass comparison is still accepted in a beat", async () => {
 // ---- 3. The reserved-vocabulary check itself ----
 
 const beat = (text: string): Beat => ({ text, action: "approach", animal: "Hippopotamus", facts_used: [] });
-const flagged = (text: string, asClimax = false) => reservedVerdictChecks(asClimax ? [] : [beat(text)], asClimax ? text : "The Hippopotamus approaches.").length > 0;
+const flagged = (text: string, asClimax = false, kind: "favored" | "even" | "no_engagement" = "favored") =>
+  reservedVerdictChecks(asClimax ? [] : [beat(text)], asClimax ? text : "The Hippopotamus approaches.", kind).length > 0;
 
 test("reserved words are rejected whatever animal is named and with no negation exception", () => {
   for (const text of [
@@ -189,26 +216,81 @@ test("reserved words are rejected whatever animal is named and with no negation 
     "The Lion will probably win.", "The Lion will probably prevail.", "The Lion is probably going to win.",
     "The Lion has a chance of winning.", "The Lion has little chance to beat the Hippopotamus.", "The Lion has no chances of surviving.", "The Lion has a chance to survive.",
     "The Lion has a high probability of escaping.", "The Hippopotamus is narrowly favored.", "The Hippopotamus is clearly favored.",
-    "The Lion is narrowly favored below the 1.2 threshold.", "Past the threshold the Lion yields.",
+    "The Lion is narrowly favored below the 1.2 threshold.",
+    "The Lion will win.", "The Lion would win.", "The Lion should win the clash.", "The Lion will probably win.", "The Lion will surely prevail.",
+    "The Lion stands victoriously over it.", "The Lion has a chance to defeat it.", "The Lion has little chance of defeating it.",
+    "A high likelihood of winning.", "The likelihood of the Lion prevailing is high.", "The Lion is likely to beat it.", "The Lion is expected to defeat it.",
+    "The verdict is clear.", "It is too close to call.", "The Hippopotamus comes out on top.", "The Hippopotamus came out on top.",
+    "The smart money is on the Lion.", "The Hippopotamus has the edge over the Lion.", "Both animals have the edge.",
   ]) {
     assert.equal(flagged(text), true, `beat: ${text}`);
     assert.equal(flagged(text, true), true, `climax: ${text}`);
   }
 });
 
-test("the idiom 'at odds with' and the fixed phrases 'no winner' and 'without a winner' are the only exceptions", () => {
-  for (const text of [
-    "The Lion moves at odds with the beat of the steps.", "The Hippopotamus is At Odds With the current.",
-    "The standoff ends with no winner.", "The standoff ends without a winner.", "Both animals break apart with no winner.",
-  ]) {
-    assert.equal(flagged(text), false, `beat: ${text}`);
-    assert.equal(flagged(text, true), false, `climax: ${text}`);
+test("'at odds with' is exempt everywhere; 'with no winner' and 'without a winner' only in the climax of an even outcome", () => {
+  for (const kind of ["favored", "even", "no_engagement"] as const) {
+    for (const text of ["The Lion moves at odds with the beat of the steps.", "The Hippopotamus is At Odds   With the current."]) {
+      assert.equal(flagged(text, false, kind), false, `${kind} beat: ${text}`);
+      assert.equal(flagged(text, true, kind), false, `${kind} climax: ${text}`);
+    }
   }
-  // The exceptions remove only the fixed phrase; the same sentence with a real verdict word is still rejected.
+  const fixed = ["The standoff ends with no winner.", "The standoff ends without a winner.", "Both animals break apart with no winner.",
+    "The standoff ends with  no winner.", "The standoff ends without\na winner.", "The standoff ends WITHOUT A WINNER."];
+  for (const text of fixed) {
+    assert.equal(flagged(text, true, "even"), false, `even climax: ${text}`);
+    assert.equal(flagged(text, false, "even"), true, `even beat: ${text}`);
+    for (const kind of ["favored", "no_engagement"] as const) {
+      assert.equal(flagged(text, true, kind), true, `${kind} climax: ${text}`);
+      assert.equal(flagged(text, false, kind), true, `${kind} beat: ${text}`);
+    }
+  }
+  // Only the two corpus forms, whatever the outcome: a copula, a double negative or other wording is a verdict.
+  for (const text of ["The Lion is no winner.", "The Lion is  no winner.", "The Lion is not no winner.", "The Lion ends as no winner.",
+    "There is no winner.", "No winner emerges.", "The bout has no winner.", "Neither is a winner."]) {
+    for (const kind of ["favored", "even"] as const) assert.equal(flagged(text, true, kind), true, `${kind} climax: ${text}`);
+  }
+  // The exemption removes only the fixed phrase; the same sentence with a real verdict word is still rejected.
   for (const text of [
-    "The Lion is at odds with the Hippopotamus, and the odds are long.", "There is no winner, yet the Hippopotamus is the winner.",
+    "The Lion is at odds with the Hippopotamus, and the odds are long.", "The standoff ends with no winner, yet the Hippopotamus is the winner.",
     "The standoff ends without a winner, and the Lion is favored.",
-  ]) assert.equal(flagged(text), true, text);
+  ]) for (const kind of ["favored", "even"] as const) assert.equal(flagged(text, true, kind), true, `${kind}: ${text}`);
+});
+
+// Round 4: the two phrases across every outcome, as a beat and as the climax, through the real narrator.
+const evenPhrases = ["the standoff ends without a winner", "the standoff ends with no winner"];
+test("'without a winner' and 'with no winner' pass only in the climax of an even outcome (end to end)", async () => {
+  for (const phrase of evenPhrases) {
+    for (const name of ["clear", "terrain", "even"] as const) {
+      const scene = scenes[name]();
+      const [x, y] = [scene.a.name, scene.b.name];
+      const text = `The ${x} and the ${y} break apart, each holding its ground, and ${phrase}.`;
+      const inClimax = await narrate(scene.result, scene.a, scene.b, scene.environment, [{ climax: text }]);
+      if (name === "even") {
+        assert.equal(inClimax.error, null, `even climax: ${text}: ${String(inClimax.error)}`);
+        assert.equal(inClimax.calls, 1, `even climax: ${text}`);
+      } else {
+        assert.ok(rejected(inClimax), `${name} climax: ${text}`);
+        assert.match(inClimax.retryMessages[0]!, RESERVED, `${name} climax: ${text}`);
+      }
+      const inBeat = await narrate(scene.result, scene.a, scene.b, scene.environment, [{ climax: validClimax(scene), beat: text }]);
+      assert.ok(rejected(inBeat), `${name} beat: ${text}`);
+      assert.match(inBeat.retryMessages[0]!, RESERVED, `${name} beat: ${text}`);
+    }
+  }
+});
+
+test("the double negative and the double-space copula are still rejected in an even climax (end to end)", async () => {
+  const scene = scenes.even();
+  for (const text of ["The Gorilla is not no winner.", "The Gorilla is  no winner.", "The Gorilla and the Grizzly bear break apart, and the Gorilla is no winner."]) {
+    const r = await narrate(scene.result, scene.a, scene.b, scene.environment, [{ climax: text }]);
+    assert.ok(rejected(r), text);
+    assert.match(r.retryMessages[0]!, RESERVED, text);
+  }
+  // Extra whitespace inside the fixed phrase does not defeat it.
+  const spaced = await narrate(scene.result, scene.a, scene.b, scene.environment,
+    [{ climax: "The Gorilla and the Grizzly bear break apart, neither giving ground, and the standoff ends  with   no winner." }]);
+  assert.equal(spaced.error, null, String(spaced.error));
 });
 
 test("real accepted even climaxes recorded in docs/evals (eval runs of 2026-11-08 and 2026-11-18) are still accepted", () => {
@@ -219,7 +301,7 @@ test("real accepted even climaxes recorded in docs/evals (eval runs of 2026-11-0
     "The Tiger and the Lion break apart on the land, each holding its ground, and neither animal wins the clash.",
     "Both Saltwater crocodiles break apart in the shallows, neither giving ground, and the standoff ends without a winner.",
     "The Gorilla and the Lion both break off and pull apart, neither giving ground, as the standoff ends with no winner.",
-  ]) assert.equal(flagged(text, true), false, text);
+  ]) assert.equal(flagged(text, true, "even"), false, text);
 });
 
 test("the win family (win, wins, won, winning) is not reserved; the existing pre-Phase-8 winner check covers it", () => {
@@ -236,12 +318,14 @@ test("ordinary action wording is not reserved", () => {
     "The Lion clearly lunges.", "The Lion narrowly beats the Hippopotamus to the bank.", "The Hippopotamus outweighs the Lion about 7.2 to 1.",
     "The Hippopotamus holds a mass of 1354 kg against the Lion at 188 kg.", "The Lion bounds across the sand.", "The Lion expects the charge.",
     "The Lion takes its chances in the shallows.", "The probable path is the bank.",
+    "The Lion crosses the threshold of the shallows.", "The Lion is expected to lunge.", "The Lion likely sidesteps.",
+    "The Hippopotamus edges closer along the water's edge.", "The Lion bounds to the edge of the bank.", "The Lion will brace for the charge.",
   ]) assert.equal(flagged(text), false, text);
 });
 
 test("each finding names the beat or the climax it is in, and the word that was found", () => {
   const beats: Beat[] = [beat("The Hippopotamus approaches."), beat("The Lion is a clear favorite."), beat("The Lion has long odds.")];
-  const found = reservedVerdictChecks(beats, "The Hippopotamus is the winner.");
+  const found = reservedVerdictChecks(beats, "The Hippopotamus is the winner.", "favored");
   assert.deepEqual(found.map(f => f.path), [["beats", 1, "text"], ["beats", 2, "text"], ["climax"]]);
   assert.ok(found.every(f => f.check === "text_consistency"));
   assert.match(found[0]!.issues![0]!.message, RESERVED);
@@ -260,5 +344,8 @@ test("the narrator prompt says the server announces the verdict and the narratio
   for (const word of ["who wins", "who is favored", "a favorite", "odds", "chances or likelihood of winning", "any grade"]) {
     assert.ok(r.systemPrompt.includes(word), `the instruction names ${word}`);
   }
-  assert.match(r.systemPrompt, /Describe the action only/);
+  assert.match(r.systemPrompt, /must never state a verdict or use verdict words/);
+  assert.match(r.systemPrompt, /describe the action only, and the climax still follows the outcome choreography below/);
+  // The old wording told the model never to "imply who wins", which the climax (it shows the winner finishing) contradicts.
+  assert.doesNotMatch(r.systemPrompt, /never say or imply who wins/);
 });
