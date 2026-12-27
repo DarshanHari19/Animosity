@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Animal } from "@workspace/api-client-react";
 import traits from "../../../../api-server/server/traits.json";
 import { FighterGrid } from "./fighter-grid";
@@ -50,6 +50,54 @@ describe("FighterGrid stills", () => {
       // In tile order: the first of them are the first on the page.
       expect(states().slice(0, DRAWS_PER_FRAME)).toEqual(Array(DRAWS_PER_FRAME).fill("rig"));
     } finally { vi.useRealTimers(); }
+  });
+
+  describe("with downloads that finish in an order of their own", () => {
+    /** The tiles, by place on the page, that are drawn as rigs now. */
+    const drawn = () => art().flatMap((el, i) => (el.querySelector('[data-still="rig"]') ? [i] : []));
+    /** Each animal's download is held until it is let go, one animal at a time. */
+    function hold() {
+      const go = new Map<string, () => void>();
+      vi.mocked(kit.loadRigs).mockImplementation((names) => new Promise<void>((resolve, reject) => {
+        go.set(names[0]!, () => { actual.loadRigs!(names).then(resolve, reject); });
+      }));
+      return (name: string) => go.get(name)!();
+    };
+    const landed = () => act(async () => { for (let i = 0; i < 4; i++) await vi.dynamicImportSettled(); });
+    const frame = () => act(async () => { await vi.advanceTimersByTimeAsync(16); });
+    beforeEach(() => { vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame"] }); });
+    afterEach(() => { vi.useRealTimers(); });
+
+    it("draws the top of the page first, whichever downloads finished first", async () => {
+      const finish = hold();
+      render(<FighterGrid list={roster} a="" b="" onPick={() => {}} />);
+      await landed();
+      // The page's last tile downloads first, its first tile last.
+      for (const animal of [...roster].reverse()) finish(animal.name);
+      await landed();
+      await frame();
+      expect(drawn()).toEqual([0, 1, 2, 3]);
+      await frame();
+      expect(drawn()).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
+      await frame();
+      expect(drawn()).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+    });
+
+    it("does not hold the tiles that are ready back for one that is not, and draws it in its turn when it comes", async () => {
+      const finish = hold();
+      render(<FighterGrid list={roster} a="" b="" onPick={() => {}} />);
+      await landed();
+      for (const animal of roster.slice(1)) finish(animal.name);
+      await landed();
+      await frame();
+      expect(drawn()).toEqual([1, 2, 3, 4]);
+      await frame();
+      expect(drawn()).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+      finish(roster[0]!.name);
+      await landed();
+      await frame();
+      expect(drawn(), "the first tile, now ready, goes before the rest").toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+    });
   });
 
   it("asks for each animal it shows exactly once, and nothing else", async () => {

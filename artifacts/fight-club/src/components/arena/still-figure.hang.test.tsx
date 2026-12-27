@@ -1,0 +1,97 @@
+// A download that never finishes is not a failure the browser reports: nothing rejects, so a figure waiting on it waits for ever.
+// Each figure gives up after a patience of its own and shows the old drawing; the load, if it ever lands, is ignored by that figure
+// (and kept for the next one to mount). The two things a still waits for are held back separately here: the animal, then the drawing.
+import { act, cleanup, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { FighterGrid } from "./fighter-grid";
+import { StillFigure } from "./still-figure";
+import { forgetStills, STILL_PATIENCE_MS } from "./still-load";
+import traits from "../../../../api-server/server/traits.json";
+import type { Animal } from "@workspace/api-client-react";
+
+const seam = vi.hoisted(() => ({ hold: Promise.resolve() as Promise<void>, release: () => {} }));
+// The animals' download is held until the test lets it through: a connection that has stalled, not one that has broken.
+vi.mock("./rig/rigs/registry", async (original) => {
+  const real = await original<typeof import("./rig/rigs/registry")>();
+  return { ...real, loadRigs: async (names: Parameters<typeof real.loadRigs>[0]) => { await seam.hold; return real.loadRigs(names); } };
+});
+
+const lion = { name: "Lion", primary_weapon: "bite" as const };
+const tiger = { name: "Tiger", primary_weapon: "claws" as const };
+const state = (c: HTMLElement) => c.querySelector("[data-still]")?.getAttribute("data-still");
+const states = () => [...document.querySelectorAll("[data-still]")].map((el) => el.getAttribute("data-still"));
+const wait = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+const settle = () => act(async () => { for (let i = 0; i < 3; i++) await vi.dynamicImportSettled(); await vi.advanceTimersByTimeAsync(0); });
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "requestAnimationFrame", "cancelAnimationFrame"] });
+  forgetStills();
+  seam.hold = new Promise<void>((resolve) => { seam.release = resolve; });
+});
+afterEach(() => { cleanup(); vi.useRealTimers(); });
+
+describe("a still whose animal never arrives", () => {
+  it("waits a bounded time, then shows the old drawing with its name", async () => {
+    expect(STILL_PATIENCE_MS).toBeGreaterThan(0);
+    expect(STILL_PATIENCE_MS, "sooner than the live bout, which carries far more").toBeLessThan(8000);
+    const { container } = render(<StillFigure animal={lion} />);
+    await settle();
+    await wait(STILL_PATIENCE_MS - 1);
+    expect(state(container)).toBe("loading");
+    await wait(1);
+    expect(state(container)).toBe("fallback");
+    expect(screen.getByRole("img", { name: "Lion" }).getAttribute("data-body")).toBe("cat");
+  });
+
+  it("ignores the animal when it lands after the figure gave up, and leaves the next figure to draw it at once", async () => {
+    const first = render(<StillFigure animal={lion} />);
+    await settle();
+    await wait(STILL_PATIENCE_MS);
+    seam.release();
+    await settle();
+    await wait(1000);
+    expect(state(first.container)).toBe("fallback");
+    expect(vi.getTimerCount()).toBe(0);
+    first.unmount();
+    const { container } = render(<StillFigure animal={lion} />);
+    expect(state(container), "what arrived late is kept").toBe("rig");
+  });
+
+  it("leaves no timer behind when the figure goes away, or when it is given another animal", async () => {
+    const gone = render(<StillFigure animal={lion} />);
+    await settle();
+    gone.unmount();
+    expect(vi.getTimerCount()).toBe(0);
+
+    const { container, rerender } = render(<StillFigure animal={lion} />);
+    await settle();
+    await wait(STILL_PATIENCE_MS - 2000);
+    rerender(<StillFigure animal={tiger} />);
+    // The lion's patience would run out here; the tiger's has two seconds more to go.
+    await wait(2500);
+    expect(state(container), "the tiger is still being waited for").toBe("loading");
+    expect(screen.getByRole("img", { name: "Tiger" })).toBeInTheDocument();
+    await wait(STILL_PATIENCE_MS);
+    expect(state(container)).toBe("fallback");
+    expect(screen.getByRole("img", { name: "Tiger" })).toBeInTheDocument();
+  });
+
+  it("starts no waiting when the animal arrives in time, and ends it", async () => {
+    const { container } = render(<StillFigure animal={lion} />);
+    await settle();
+    seam.release();
+    await settle();
+    await wait(100);
+    expect(state(container)).toBe("rig");
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("gives every figure of a page the old drawing, and keeps every tile a button", async () => {
+    render(<FighterGrid list={traits as unknown as Animal[]} a="" b="" onPick={() => {}} />);
+    await settle();
+    expect(states()).toEqual(Array(12).fill("loading"));
+    await wait(STILL_PATIENCE_MS);
+    expect(states()).toEqual(Array(12).fill("fallback"));
+    expect(screen.getAllByRole("button")).toHaveLength(12);
+  });
+});

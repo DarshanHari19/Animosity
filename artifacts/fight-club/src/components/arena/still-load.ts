@@ -14,6 +14,9 @@ let kitLoad: Promise<Kit> | null = null;
 const loaded = new Set<Species>();
 const loading = new Map<Species, Promise<void>>();
 
+/** How long a figure waits for its drawing and animal before it shows the old drawing instead. */
+export const STILL_PATIENCE_MS = 5000;
+
 /** The kit, once it has arrived. */
 export const stillKit = () => kit;
 
@@ -45,25 +48,49 @@ export function loadStill(species: Species): Promise<void> {
  */
 export const DRAWS_PER_FRAME = 4;
 
-const turns: (() => void)[] = [];
-let frame: number | ReturnType<typeof setTimeout> | null = null;
-const later = (run: () => void) => (typeof requestAnimationFrame === "function" ? requestAnimationFrame(run) : setTimeout(run, 16));
+type Slot = { ready: boolean; draw: () => void };
+const slots: Slot[] = [];
+type Handle = number | ReturnType<typeof setTimeout>;
+let frame: Handle | null = null;
+const later = (run: () => void): Handle => (typeof requestAnimationFrame === "function" ? requestAnimationFrame(run) : setTimeout(run, 16));
+const unlater = (handle: Handle) => (typeof requestAnimationFrame === "function" ? cancelAnimationFrame(handle as number) : clearTimeout(handle));
+const waiting = () => slots.some((slot) => slot.ready);
 
 function pump() {
   frame = null;
-  for (const go of turns.splice(0, DRAWS_PER_FRAME)) go();
-  if (turns.length) frame = later(pump);
+  // The top of the page first, among those that can be drawn: a figure still downloading is passed over, not waited for.
+  const now = slots.filter((slot) => slot.ready).slice(0, DRAWS_PER_FRAME);
+  for (const slot of now) slots.splice(slots.indexOf(slot), 1);
+  for (const slot of now) slot.draw();
+  if (waiting()) frame = later(pump);
 }
 
 /**
- * Resolves when a figure that has loaded may be drawn: a few in each frame, never in the frame that asked, in the order they asked
- * (the top of the page first). A figure that was already loaded when it mounted doesn't wait; it is drawn with the page.
+ * A place in the queue for drawing figures, kept in the order the figures asked (the top of the page first), whichever order their
+ * downloads finish in. `ready()` says the figure can be drawn: it is then drawn within a few frames, never in the frame that said so, and
+ * only a few to each frame. `cancel()` gives the place up (a figure that has gone has nothing to draw) and the frame with it, if nobody
+ * else is waiting for one.
  */
+export function reserveDraw(draw: () => void): { ready(): void; cancel(): void } {
+  const slot: Slot = { ready: false, draw };
+  slots.push(slot);
+  return {
+    ready() {
+      if (slot.ready || !slots.includes(slot)) return;
+      slot.ready = true;
+      frame ??= later(pump);
+    },
+    cancel() {
+      const at = slots.indexOf(slot);
+      if (at >= 0) slots.splice(at, 1);
+      if (frame !== null && !waiting()) { unlater(frame); frame = null; }
+    },
+  };
+}
+
+/** Resolves when a figure that has loaded may be drawn, in its turn (see `reserveDraw`), for a caller that has no place to keep. */
 export function drawTurn(): Promise<void> {
-  return new Promise((resolve) => {
-    turns.push(resolve);
-    frame ??= later(pump);
-  });
+  return new Promise((resolve) => { reserveDraw(resolve).ready(); });
 }
 
 /** For tests: forget everything that was loaded, as a fresh page would be. */
@@ -72,6 +99,7 @@ export function forgetStills(): void {
   kitLoad = null;
   loaded.clear();
   loading.clear();
-  turns.length = 0;
+  slots.length = 0;
+  if (frame !== null) unlater(frame);
   frame = null;
 }
