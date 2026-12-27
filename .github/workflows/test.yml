@@ -16,7 +16,8 @@ jobs:
     # Pinned to 24.04, not ubuntu-latest: this job uses the PostgreSQL that ships on the runner image (no container pull), and the
     # app targets PostgreSQL 16 (docker-compose.yml). ubuntu-latest has been 26.04 since Nov 2026, and that image ships PostgreSQL 18.
     # Ubuntu 24.04 ships 16.16: https://github.com/actions/runner-images/blob/main/images/ubuntu/Ubuntu2404-Readme.md#postgresql
-    # Before 24.04 is retired, move this job to a newer image and set the version in "Start PostgreSQL" to match the app.
+    # Before 24.04 is retired, move this job to a newer image and set the version in "Start PostgreSQL" to match the app. A newer
+    # image may not ship PostgreSQL 16, so that step may also need to install the right major explicitly.
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
@@ -37,7 +38,7 @@ jobs:
           sudo systemctl start postgresql.service
           for i in $(seq 1 30); do
             pg_isready -h localhost -p 5432 && break
-            if [ "$i" = 30 ]; then echo "PostgreSQL did not become ready in 30 s" >&2; exit 1; fi
+            if [ "$i" = 30 ]; then echo "PostgreSQL did not become ready after 30 attempts" >&2; exit 1; fi
             sleep 1
           done
           sudo -u postgres psql -v ON_ERROR_STOP=1 <<'SQL'
@@ -45,6 +46,12 @@ jobs:
           CREATE DATABASE animosity_test OWNER animosity_ci;
           SQL
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c 'select version()'
+          # Fail fast if the image's PostgreSQL is not the app's major version (16).
+          version_num=$(psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -At -c 'show server_version_num')
+          if [ "$version_num" -lt 160000 ] || [ "$version_num" -gt 169999 ]; then
+            echo "::error::The runner's PostgreSQL has server_version_num $version_num; the app targets PostgreSQL 16 (160000 to 169999). Pin an image that ships 16, or install it explicitly." >&2
+            exit 1
+          fi
       # pnpm version comes from "packageManager" in package.json (single source of truth).
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
