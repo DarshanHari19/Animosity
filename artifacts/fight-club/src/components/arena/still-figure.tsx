@@ -1,5 +1,6 @@
-import { memo, useEffect, useReducer, useState } from "react";
+import { Component, memo, useEffect, useReducer, useState, type ReactNode } from "react";
 import type { Animal } from "@workspace/api-client-react";
+import type { Species } from "./rig/types";
 import { AnimalFigure } from "./animal-figure";
 import { stillSpecies } from "./still-fit";
 import { loadStill, reserveDraw, STILL_PATIENCE_MS, stillKit, stillReady } from "./still-load";
@@ -46,15 +47,34 @@ export const StillFigure = memo(function StillFigure({ animal, facing = "right" 
   // late for an animal that was given up on does not take its place back.
   useEffect(() => () => setFailed(null), [species]);
 
+  const old = <span data-still="fallback" style={{ display: "block" }}><AnimalFigure animal={animal} facing={facing} /></span>;
   const kit = stillKit();
   if (species !== null && failed !== species && ready && kit) {
-    // The view is shifted so the lowest point of the rig stands on the bottom edge of the box: the frame keeps a few units under the feet for the
-    // outline, which is 2.25 px wide at any size, so without this a bigger figure would stand higher above its floor than a smaller one.
-    const view = `0 ${kit.rigFigureBottom(species) - 140} 240 140`;
-    return <span data-still="rig" style={{ display: "block" }}><kit.RigFigure species={species} facing={facing} viewBox={view} /></span>;
+    return <DrawingGuard species={species} fallback={old}><Rig kit={kit} species={species} facing={facing} /></DrawingGuard>;
   }
-  if (species === null || failed === species) {
-    return <span data-still="fallback" style={{ display: "block" }}><AnimalFigure animal={animal} facing={facing} /></span>;
-  }
+  if (species === null || failed === species) return old;
   return <span data-still="loading" style={{ display: "block" }}><Placeholder name={animal.name} /></span>;
 });
+
+/**
+ * The rig itself. The view is shifted so the lowest point of the rig stands on the bottom edge of the box: the frame keeps a few units under
+ * the feet for the outline, which is 2.25 px wide at any size, so without this a bigger figure would stand higher above its floor than a
+ * smaller one. Measuring that and drawing are both here, inside the guard.
+ */
+function Rig({ kit, species, facing }: { kit: NonNullable<ReturnType<typeof stillKit>>; species: Species; facing: Facing }) {
+  const view = `0 ${kit.rigFigureBottom(species) - 140} 240 140`;
+  return <span data-still="rig" style={{ display: "block" }}><kit.RigFigure species={species} facing={facing} viewBox={view} /></span>;
+}
+
+/**
+ * Whatever goes wrong in drawing one still stays with that still: it shows the old drawing and the page around it, its buttons and the
+ * way on to the verdict, are untouched. A figure given another animal tries afresh.
+ */
+class DrawingGuard extends Component<{ species: Species; fallback: ReactNode; children: ReactNode }, { species: Species; broken: boolean }> {
+  state = { species: this.props.species, broken: false };
+  static getDerivedStateFromError() { return { broken: true }; }
+  static getDerivedStateFromProps(props: { species: Species }, state: { species: Species }) {
+    return props.species === state.species ? null : { species: props.species, broken: false };
+  }
+  render() { return this.state.broken ? this.props.fallback : this.props.children; }
+}
