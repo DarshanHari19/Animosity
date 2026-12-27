@@ -1,5 +1,6 @@
 import type { Beat } from "./schemas";
 import type { FailureCheck } from "./narration-diagnostics";
+import { namesAndAliases } from "./narration-animal-aliases";
 
 /**
  * Phase 8 (docs/ARENA_SHOW_PLAN.md), round 3: the server's deterministic finish is the only place a verdict appears.
@@ -20,18 +21,25 @@ const evenClimaxForms = /\b(?:with no|without a) winner\b/gi;
 
 const escapeName = (name: string) => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+");
 
-// A modal ("will", "would", "should", "shall"), then up to two words, as in "will probably", "will easily", "will have".
-const modal = "\\b(?:will|would|should|shall)\\s+(?:\\w+\\s+){0,2}";
+// Up to five words, a comma allowed after a word ("will, almost certainly, have won"), never across a full stop, semicolon or colon.
+// Beats are short. The repetition is bounded and unambiguous (a word, an optional comma, spaces), so it cannot backtrack badly.
+const gap = "(?:\\w+,?\\s+){0,5}";
+// A modal ("will", "would", "should", "shall"), then the gap, as in "will probably", "will have", "will almost certainly have".
+const modal = `\\b(?:will|would|should|shall),?\\s+${gap}`;
 
 /**
  * "beat" and "defeat" are also ordinary action verbs ("should beat a retreat", "will beat the water with its paws"), so after a
- * modal they count only when their object is one of this matchup's two animals ("the Lion", "Lion") or "its/the opponent, rival,
- * foe". This is a fixed pattern built from the two names. It does not work out who is the subject or whether anything is negated.
- * A possessive ("the Hippopotamus's jaws") is a body part, not the animal.
+ * modal they count only when their object is one of this matchup's two animals ("the Lion", "Lion", or a short form such as
+ * "the hippo" from narration-animal-aliases.ts) or "its/the opponent, rival, foe". This is a fixed pattern built from the names.
+ * It does not work out who is the subject or whether anything is negated. A possessive ("the hippo's tail", "the Hippopotamus'
+ * jaws") is a body part, not the animal. The name ends at a non-word character, so a name such as "Lion (adult)" still matches.
  */
 function modalBeatDefeat(names: readonly string[]): RegExp {
-  const animals = [...new Set(names)].map(escapeName).join("|");
-  const object = `(?:by\\s+)?(?:(?:the\\s+)?(?:${animals})|(?:its|the)\\s+(?:opponent|rival|foe))\\b(?!['’]s\\b)`;
+  const spellings = [...new Set(names.flatMap(namesAndAliases))].sort((left, right) => right.length - left.length);
+  const animals = spellings.map(escapeName).join("|");
+  // The lookahead picks the longest spelling once (names are sorted longest first) and \1 then consumes exactly that, so a
+  // possessive of a long name ("the grizzly bear's tail") cannot be rescued by backing off to a shorter alias ("grizzly").
+  const object = `(?:by\\s+)?(?:(?:the\\s+)?(?=(${animals})(?!\\w))\\1(?!['’])|(?:its|the)\\s+(?:opponent|rival|foe)(?!\\w)(?!['’]))`;
   return new RegExp(`${modal}(?:beat|beating|beaten|defeat|defeating|defeated)\\s+${object}`, "gi");
 }
 
@@ -41,11 +49,12 @@ function reservedPatterns(names: readonly string[]): RegExp[] {
     /\b(?:winners?|victors?|victory|victories|victorious(?:ly)?)\b/gi,
     /\bodds\b/gi,
     // Likelihood of a result. The verb has to be a result verb, so "likely sidesteps", "expected to lunge" and "bounds across" are untouched.
-    /\b(?:likely|bound|expected)\s+to\s+(?:\w+\s+){0,2}(?:win|prevail|beat|defeat)\b/gi,
+    new RegExp(`\\b(?:likely|bound|expected)\\s+to\\s+${gap}(?:win|prevail|beat|defeat)\\b`, "gi"),
     // "The Lion will win." and its inflections: will have won, will have prevailed, will be winning, will be prevailing, will be beaten.
     // "prevailing" counts only after "be" ("prevailing winds" is weather), and "won" and "prevailed" are only verbs.
     new RegExp(`${modal}(?:win|prevail|won|prevailed)\\b`, "gi"),
-    new RegExp(`${modal}(?:be|been)\\s+(?:winning|prevailing|beaten|defeated)\\b`, "gi"),
+    // After "be/been" up to two more words ("will be thoroughly defeated", "will have been utterly beaten").
+    new RegExp(`${modal}(?:be|been)\\s+(?:\\w+,?\\s+){0,2}(?:winning|prevailing|beaten|defeated)\\b`, "gi"),
     modalBeatDefeat(names),
     // "probably" and a result verb. The verb forms only: "probably faces prevailing winds" is not a verdict.
     /\bprobabl[ye]\s+(?:\w+\s+){0,2}(?:wins?|winning|won|prevails?|prevailed)\b/gi,

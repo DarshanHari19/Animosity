@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import { test } from "node:test";
 import { animals } from "./animals";
+import { animalAliases } from "./narration-animal-aliases";
 import { scoreMatchup } from "./engine";
 import { FightError } from "./errors";
 import { reservedVerdictChecks } from "./narration-reserved-vocabulary";
@@ -278,6 +280,117 @@ test("'comes out on top' is reserved, but 'on top of' is a place; 'prevailing' i
     // Accepted, very-low-likelihood false positive, listed in METHODOLOGY's known limits:
     "The Lion would prevail against the current.",
   ]) assert.equal(flagged(text), true, text);
+});
+
+// ---- Round 6: aliases as the object, longer gaps after the modal, possessive spellings, names ending in punctuation ----
+
+const aliasLiterals: Record<keyof typeof scenes, string[]> = {
+  clear: ["The Lion will beat the hippo.", "The Lion should defeat the hippo.", "The Hippopotamus will have beaten the Lion."],
+  terrain: ["The Lion will beat the shark.", "The Lion will beat the great white.", "The Great white shark will defeat the Lion."],
+  even: ["The Gorilla will beat the bear.", "The Gorilla will beat the grizzly.", "The Grizzly bear will defeat the Gorilla."],
+};
+
+test("an alias of either animal as the object of a modal beat/defeat is rejected on every outcome (end to end)", async () => {
+  for (const name of ["clear", "terrain", "even"] as const) {
+    const scene = scenes[name]();
+    for (const text of aliasLiterals[name]) {
+      const inClimax = await narrate(scene.result, scene.a, scene.b, scene.environment, [{ climax: text }]);
+      assert.ok(rejected(inClimax), `climax (${name}): ${text}`);
+      assert.match(inClimax.retryMessages[0]!, RESERVED, `climax (${name}): ${text}`);
+      const inBeat = await narrate(scene.result, scene.a, scene.b, scene.environment, [{ climax: validClimax(scene), beat: text }]);
+      assert.ok(rejected(inBeat), `beat (${name}): ${text}`);
+      assert.match(inBeat.retryMessages[0]!, RESERVED, `beat (${name}): ${text}`);
+    }
+  }
+});
+
+test("every current animal: its name and its aliases are an object of a modal beat/defeat; a possessive is not", () => {
+  const pairs: Array<[string, string[]]> = [
+    ["Lion", ["lion", "lioness"]], ["Grizzly bear", ["grizzly bear", "bear", "grizzly"]],
+    ["Saltwater crocodile", ["saltwater crocodile", "crocodile", "croc", "saltwater croc", "saltie"]], ["Gorilla", ["gorilla", "silverback", "ape"]],
+    ["Hippopotamus", ["hippopotamus", "hippo"]], ["Great white shark", ["great white shark", "shark", "great white"]],
+    ["Rhinoceros", ["rhinoceros", "rhino"]], ["Tiger", ["tiger"]], ["Polar bear", ["polar bear", "bear"]],
+    ["African bush elephant", ["african bush elephant", "bush elephant", "elephant"]], ["Orca", ["orca", "killer whale", "whale"]],
+    ["Komodo dragon", ["komodo dragon", "komodo", "dragon"]],
+  ];
+  assert.deepEqual(pairs.map(([name]) => name).sort(), animals.map(a => a.name).sort(), "every roster animal is covered");
+  for (const [name, spellings] of pairs) {
+    const other = name === "Lion" ? "Tiger" : "Lion";
+    const check = (text: string) => reservedVerdictChecks([beat(text)], "x", "favored", [other, name]).length > 0;
+    for (const spelling of spellings) {
+      for (const text of [`The ${other} will beat the ${spelling}.`, `The ${other} should defeat the ${spelling}!`, `The ${other} would have beaten the ${spelling}`,
+        `The ${other} will beat ${spelling.toUpperCase()}.`]) assert.equal(check(text), true, text);
+      for (const text of [`The ${other} will beat the ${spelling}'s tail aside.`, `The ${other} will beat the ${spelling}’s tail aside.`,
+        `The ${other} will beat the ${spelling}' jaws aside.`, `The ${other} will beat the ${spelling}’ jaws aside.`]) assert.equal(check(text), false, text);
+    }
+  }
+});
+
+test("the alias map covers everything the legacy non-finish checker knows (it is not exported, so read from its source)", () => {
+  const source = fs.readFileSync(new URL("./narration-non-finish.ts", import.meta.url), "utf8");
+  const block = /const aliases: Record<string, string\[\]> = \{([^}]*)\}/.exec(source)![1]!;
+  const legacy = [...block.matchAll(/(?:"([^"]+)"|(\w+)):\s*\[([^\]]*)\]/g)].map(m => [m[1] ?? m[2]!, [...m[3]!.matchAll(/"([^"]+)"/g)].map(x => x[1]!)] as const);
+  assert.ok(legacy.length >= 5, "found the legacy map");
+  for (const [name, list] of legacy) for (const alias of list) assert.ok(animalAliases[name]?.includes(alias), `${name}: ${alias}`);
+});
+
+test("a name ending in punctuation still matches as an object, and a possessive of it does not", () => {
+  const names = ["Lion (adult)", "Hippopotamus"];
+  const check = (text: string) => reservedVerdictChecks([beat(text)], "x", "favored", names).length > 0;
+  assert.equal(check("The Hippopotamus will beat the Lion (adult)."), true);
+  assert.equal(check("The Hippopotamus will beat the Lion (adult) now."), true);
+  assert.equal(check("The Hippopotamus will beat the Lion (adult)'s paws aside."), false);
+});
+
+// Words between the modal and the verb: up to five, commas allowed between them, never across a full stop, semicolon or colon.
+const gapClaims: Array<[number, string]> = [
+  [3, "The Lion will almost certainly have won."], [4, "The Lion will almost certainly soon have won."], [5, "The Lion will almost certainly very soon have won."],
+  [3, "The Lion will very likely have beaten the Hippopotamus."], [4, "The Lion will very likely soon have beaten the Hippopotamus."],
+  [5, "The Lion will very likely quite soon have beaten the Hippopotamus."], [3, "The Lion will almost certainly eventually beat the Hippopotamus."],
+  [3, "The Hippopotamus will have been thoroughly defeated by the Lion."], [4, "The Hippopotamus will almost certainly have been thoroughly defeated."],
+  [5, "The Hippopotamus will almost certainly very soon have been utterly defeated."], [3, "The Lion will almost certainly have prevailed."],
+  [4, "The Lion will almost certainly soon have prevailed."], [5, "The Lion will almost certainly very soon have prevailed."],
+  [3, "The Lion would very probably go on to win."], [5, "The Lion should almost certainly very soon be winning."],
+  [3, "The Lion will, almost certainly, have won."], [3, "The Lion is very likely to eventually win."], [5, "The Lion is almost certainly expected to eventually prevail."],
+];
+
+test("up to five words between the modal and the result verb are still a result claim (unit)", () => {
+  for (const [, text] of gapClaims) assert.equal(flagged(text), true, text);
+});
+
+test("three-to-five-word gaps are rejected as a beat and as a climax on every outcome (end to end)", async () => {
+  for (const name of ["clear", "terrain", "even"] as const) {
+    const scene = scenes[name]();
+    const swap = (text: string) => text.replaceAll("Hippopotamus", scene.a.name).replaceAll("Lion", scene.b.name);
+    for (const [, claim] of gapClaims) {
+      const text = swap(claim);
+      const inClimax = await narrate(scene.result, scene.a, scene.b, scene.environment, [{ climax: text }]);
+      assert.ok(rejected(inClimax), `climax (${name}): ${text}`);
+      assert.match(inClimax.retryMessages[0]!, RESERVED, `climax (${name}): ${text}`);
+      const inBeat = await narrate(scene.result, scene.a, scene.b, scene.environment, [{ climax: validClimax(scene), beat: text }]);
+      assert.ok(rejected(inBeat), `beat (${name}): ${text}`);
+      assert.match(inBeat.retryMessages[0]!, RESERVED, `beat (${name}): ${text}`);
+    }
+  }
+});
+
+test("the longer gap keeps the action controls passing, stops at a clause break, and stays bounded and fast", () => {
+  for (const text of [
+    "The Lion will slowly circle the Hippopotamus then beat the water with its paws.", "The Lion will turn and beat the Hippopotamus's flank aside.",
+    "The Lion will quickly spin around and face the prevailing winds.", "The Lion will slowly turn to face the prevailing wind.",
+    "The Lion will wait, and then the Hippopotamus will move.", "The Lion will circle; the Hippopotamus gains ground.",
+    "The Lion should beat a retreat toward the bank.", "The Lion will beat the water with its paws.",
+  ]) assert.equal(flagged(text), false, text);
+  // A full stop, semicolon or colon between the modal and the verb ends the clause (a comma does not: "will, almost certainly, have won").
+  for (const text of ["The Lion will wait. Very soon the Hippopotamus have won ground nearby.", "The Lion will circle; the Hippopotamus have almost certainly very soon won.",
+    "The Lion will wait: the Hippopotamus have almost certainly very soon won."]) assert.equal(flagged(text), false, text);
+  // Bounded by design: a seventh word is out of reach (a known limit, in METHODOLOGY).
+  assert.equal(flagged("The Lion will almost certainly very soon now again have won."), false);
+  // No catastrophic backtracking on a long beat of repeated modals and words.
+  const hostile = `The Lion ${"will almost certainly very soon now again ".repeat(400)}sleep.`;
+  const started = performance.now();
+  assert.equal(flagged(hostile), false);
+  assert.ok(performance.now() - started < 500, `took ${performance.now() - started} ms`);
 });
 
 // ---- 3. The reserved-vocabulary check itself ----
