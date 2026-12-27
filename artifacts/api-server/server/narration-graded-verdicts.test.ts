@@ -8,6 +8,7 @@ import { narrationEvidence } from "./narration-evidence";
 import { deterministicFinish } from "./narration-finish";
 import { narrationGroundingChecks } from "./narration-grounding";
 import { narrationTextChecks } from "./narration-text-checks";
+import { reservedVerdictChecks } from "./narration-reserved-vocabulary";
 import { fightResponseSchemaFor, type Animal, type Beat, type Environment } from "./schemas";
 import { fixtureClimax, startFightServer } from "./test-helpers";
 
@@ -22,21 +23,21 @@ function beat(text: string, animal: string | null, facts_used: string[] = []): B
   return { text, action: animal === null ? "finish" : "approach", animal, facts_used };
 }
 
-test("a favored beat cannot name the other animal as winning, with or without a grade word", () => {
+test("a favored beat cannot name the other animal as winning (the check that existed before graded verdicts, unchanged), and the graded wording is reserved", () => {
   const result = scoreMatchup(hippo, lion, { ...arena, environment: "land" });
   assert.deepEqual(result.outcome, { kind: "favored", animal: "Hippopotamus" });
   const flagged = (text: string) => narrationTextChecks([beat(text, "Lion")], result, hippo, lion)
     .some(({ issues }) => issues?.some(({ message }) => message === "A beat names the other animal as winning."));
+  for (const text of ["The Lion wins.", "The Lion is favored.", "The Lion is the winner.", "The Lion clearly wins."]) assert.ok(flagged(text), text);
+  for (const text of ["The Lion is narrowly outweighed.", "The Lion approaches clearly."]) assert.ok(!flagged(text), text);
+  // "narrowly" and "clearly" favored and winner wording is not parsed for who it favors any more: model text may not
+  // state a verdict at all (reserved vocabulary), whichever animal it names and however it is negated.
+  const reserved = (text: string) => reservedVerdictChecks([beat(text, "Lion")], "The Hippopotamus drives the Lion off.").length > 0;
   for (const text of [
-    "The Lion wins.", "The Lion is favored.", "The Lion is the winner.",
-    // The qualifiers the graded finish introduces: each must still be caught after "is" and before the verb.
-    "The Lion is narrowly favored.", "The Lion is clearly favored.", "The Lion is clearly the winner.",
-    "The Lion is narrowly the victor.", "The Lion narrowly wins.", "The Lion clearly wins.",
-  ]) assert.ok(flagged(text), text);
-  for (const text of [
+    "The Lion is narrowly favored.", "The Lion is clearly favored.", "The Lion is clearly the winner.", "The Lion is narrowly the victor.",
     "The Hippopotamus is narrowly favored.", "The Hippopotamus is clearly favored.", "The Lion is not clearly favored.",
-    "The Lion is narrowly outweighed.", "The Lion approaches clearly.",
-  ]) assert.ok(!flagged(text), text);
+  ]) assert.ok(reserved(text), text);
+  for (const text of ["The Lion is narrowly outweighed.", "The Lion approaches clearly."]) assert.ok(!reserved(text), text);
 });
 
 test("an even beat cannot claim a winner or a grade", () => {

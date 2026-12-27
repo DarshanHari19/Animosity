@@ -18,6 +18,7 @@ import { narrationGroundingChecks } from "./narration-grounding";
 import { deterministicFinish } from "./narration-finish";
 import { nonFinishChecks } from "./narration-non-finish";
 import { climaxChecks } from "./narration-climax";
+import { reservedVerdictChecks } from "./narration-reserved-vocabulary";
 import { reviewJevShadow, type ShadowInput } from "./jev-shadow";
 import { unavailableJevReport, type JevReport } from "./jev-telemetry";
 
@@ -124,6 +125,7 @@ export async function narrateMatchup(
         "Do not attribute the result to speed, length, strength, style, or other traits not scored by the engine. Do not invent combat abilities or explanations.",
         "For even, no beat may name a winner. Do not call it a stalemate or say the animals are equally/evenly matched. Limited scoring is not proof of a draw or equal abilities.",
         "Never change the engine outcome. Describe movements, not scientific predictions.",
+        "The server announces the verdict after your narration, so beats and the climax must never say or imply who wins, who is favored, a favorite, odds, chances or likelihood of winning, or any grade. Describe the action only (the climax still shows the finish the outcome calls for).",
         "CLIMAX ONLY: write one conclusive sentence, under 25 words, present tense, no numbers (including number words), no reasons ('because', 'thanks to', 'due to'), no gore. Name both animals when favored.",
         "Use articles before animal names in the climax: 'The Saltwater crocodile drives the Lion off,' never 'Saltwater crocodile drives Lion off.'",
         "Climax may conclude the action, unlike the neutral non-finish beats. Follow the supplied outcome, not a new winner; do not explain it using any physical trait or ability.",
@@ -191,6 +193,8 @@ export async function narrateMatchup(
         throw new FightError("INVALID_NARRATION", "Narrated outcome does not match the engine.", 502);
       }
       const textFailures = [
+        // Model-authored text only (the beats and the climax), never the server's appended finish.
+        ...reservedVerdictChecks(resolved.beats, resolved.climax),
         ...climaxChecks(resolved.climax, result, a, b, mode, environment),
         ...narrationTextChecks(checkedBeats, result, a, b),
         ...narrationGroundingChecks(checkedBeats, result, evidenceItems, a, b, environment),

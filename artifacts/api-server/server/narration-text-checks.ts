@@ -1,10 +1,6 @@
 import type { Animal, Beat, MatchupResult } from "./schemas";
 import type { FailureCheck } from "./narration-diagnostics";
 import { withoutPostureHalf } from "./narration-number-wording";
-import {
-  gradeMismatch, isNegated, massEquivalenceMessage, namesWinner, probabilityMessage,
-  statesGradeMassEquivalent, statesWinningOdds,
-} from "./narration-verdict-claims";
 
 const forbiddenNumbers = /\b(?:zero|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million|billion|trillion|half|quarter)\b/i;
 const forbiddenWording = /\b(?:sources?|sourced|unsourced|tiers?|unverified|unavailable|unknown|excluded|unscored)\b|\bmissing\s+(?:data|traits?|values?|measurements?|sources?|evidence|factors?)\b|\b(?:not|cannot|could not|can't|couldn't)\s+(?:be\s+)?(?:compared|scored|counted|included)\b/i;
@@ -16,8 +12,19 @@ function numbers(text: string): string[] {
     .map(([token]) => String(Number(token.replaceAll(",", ""))));
 }
 
+const escapeRegex = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const percentage = /[%％]|\b(?:percent(?:age|ages|s|ile|iles)?|per[\s-]+cent|pct)\b/i;
 const positiveClaim = /\b(?:wins?|won|winner|victor|victorious|victory|prevails?|prevailed|defeats?|defeated|favored)\b/i;
+const negated = /\b(?:no|not|never|neither|without)\b/i;
+
+function namesWinner(clause: string, name: string): boolean {
+  if (negated.test(clause)) return false;
+  const animal = `\\b${escapeRegex(name)}\\b`;
+  return new RegExp(`${animal}(?:\\s+(?:clearly|decisively|ultimately))?\\s+` +
+    `(?:(?:is|was|becomes|became|emerges|emerged|remains|stands)(?:\\s+(?:as|the|clear|sole))*\\s+)?` +
+    `(?:wins?|won|winner|victor|victorious|prevails?|prevailed|defeats?|defeated|beats(?!\\s+(?:(?:its|his|her|their|the)\\s+)?chest\\b)|favored)\\b`, "i").test(clause) ||
+    new RegExp(`\\b(?:(?:winner|victor)\\s*(?:(?:is|was)\\s*)?[:=]?|victory\\s+goes\\s+to)\\s*${animal}`, "i").test(clause);
+}
 
 /** Conservative, deterministic language checks; not semantic fact verification. */
 export function narrationTextChecks(
@@ -35,21 +42,16 @@ export function narrationTextChecks(
     if (forbiddenWording.test(beat.text) || missingData.test(beat.text)) messages.push("Do not mention sources, tiers, missing data, or excluded comparisons.");
     if (percentage.test(beat.text)) messages.push("Percent signs and percentage words are forbidden.");
     const clauses = beat.text.split(/[.!?;,]/);
-    const other = (name: string) => (name === a.name ? b.name : a.name);
-    const grade = gradeMismatch(clauses, result, "beat");
-    if (grade) messages.push(grade);
-    if (statesWinningOdds(beat.text)) messages.push(probabilityMessage);
-    if (statesGradeMassEquivalent(beat.text)) messages.push(massEquivalenceMessage);
     if (result.outcome.kind === "even") {
-      const winnerClaim = clauses.some((clause) => !isNegated(clause, "beat") &&
-        (positiveClaim.test(clause) || [a.name, b.name].some(name => namesWinner(clause, name, other(name), "beat"))));
+      const winnerClaim = clauses.some((clause) => !negated.test(clause) &&
+        (positiveClaim.test(clause) || [a.name, b.name].some(name => namesWinner(clause, name))));
       if (winnerClaim) {
         messages.push("An even matchup may not name a winner.");
       }
     } else if (result.outcome.kind === "favored") {
       const favored = result.outcome.animal;
       if ([a.name, b.name].filter((name) => name !== favored)
-        .some((name) => clauses.some((clause) => namesWinner(clause, name, favored, "beat")))) {
+        .some((name) => clauses.some((clause) => namesWinner(clause, name)))) {
         messages.push("A beat names the other animal as winning.");
       }
     }
