@@ -194,7 +194,7 @@ export async function narrateMatchup(
       }
       const textFailures = [
         // Model-authored text only (the beats and the climax), never the server's appended finish.
-        ...reservedVerdictChecks(resolved.beats, resolved.climax, result.outcome.kind),
+        ...reservedVerdictChecks(resolved.beats, resolved.climax, result.outcome.kind, [a.name, b.name]),
         ...climaxChecks(resolved.climax, result, a, b, mode, environment),
         ...narrationTextChecks(checkedBeats, result, a, b),
         ...narrationGroundingChecks(checkedBeats, result, evidenceItems, a, b, environment),

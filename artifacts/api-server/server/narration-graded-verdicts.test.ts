@@ -32,7 +32,7 @@ test("a favored beat cannot name the other animal as winning (the check that exi
   for (const text of ["The Lion is narrowly outweighed.", "The Lion approaches clearly."]) assert.ok(!flagged(text), text);
   // "narrowly" and "clearly" favored and winner wording is not parsed for who it favors any more: model text may not
   // state a verdict at all (reserved vocabulary), whichever animal it names and however it is negated.
-  const reserved = (text: string) => reservedVerdictChecks([beat(text, "Lion")], "The Hippopotamus drives the Lion off.", "favored").length > 0;
+  const reserved = (text: string) => reservedVerdictChecks([beat(text, "Lion")], "The Hippopotamus drives the Lion off.", "favored", ["Hippopotamus", "Lion"]).length > 0;
   for (const text of [
     "The Lion is narrowly favored.", "The Lion is clearly favored.", "The Lion is clearly the winner.", "The Lion is narrowly the victor.",
     "The Hippopotamus is narrowly favored.", "The Hippopotamus is clearly favored.", "The Lion is not clearly favored.",

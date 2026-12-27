@@ -200,11 +200,91 @@ test("a cited mass comparison is still accepted in a beat", async () => {
   assert.equal(r.calls, 1);
 });
 
+// ---- Round 5: modal beat/defeat aimed at an animal, inflected modal forms, "on top of", "prevailing winds" ----
+
+const modalClaims = (x: string, y: string) => [
+  `The ${x} will beat the ${y}.`, `The ${y} will beat the ${x}.`,
+  `The ${x} should defeat the ${y}.`, `The ${y} should defeat the ${x}.`,
+  `The ${x} will be winning.`, `The ${y} will be winning.`,
+  `The ${x} will have won.`, `The ${y} will have won.`,
+  `The ${x} would easily beat its opponent.`, `The ${y} will have beaten the ${x}.`,
+  `The ${x} will be beaten by the ${y}.`, `The ${y} shall be defeated.`,
+  `The ${x} will be prevailing.`, `The ${y} would have prevailed.`,
+];
+
+test("modal beat/defeat aimed at either animal, and the inflected modal forms, are rejected on every outcome (end to end)", async () => {
+  for (const name of ["clear", "terrain", "even"] as const) {
+    const scene = scenes[name]();
+    for (const text of modalClaims(scene.a.name, scene.b.name)) {
+      const inClimax = await narrate(scene.result, scene.a, scene.b, scene.environment, [{ climax: text }]);
+      assert.ok(rejected(inClimax), `climax (${name}): ${text}`);
+      assert.match(inClimax.retryMessages[0]!, RESERVED, `climax (${name}): ${text}`);
+      const inBeat = await narrate(scene.result, scene.a, scene.b, scene.environment, [{ climax: validClimax(scene), beat: text }]);
+      assert.ok(rejected(inBeat), `beat (${name}): ${text}`);
+      assert.match(inBeat.retryMessages[0]!, RESERVED, `beat (${name}): ${text}`);
+    }
+  }
+});
+
+test("action wording around the same verbs still passes, as a beat and as a climax (end to end)", async () => {
+  for (const [name, text] of [
+    // The favored animal is the subject on a scored result: a pre-Phase-8 beat check already rejects the other animal "coming out on top".
+    ["clear", "The Hippopotamus should beat a retreat toward the bank."],
+    ["clear", "The Hippopotamus will beat the water with its paws."],
+    ["clear", "The Hippopotamus will beat the Lion's tail aside."],
+    ["clear", "The Hippopotamus comes out on top of the bank."],
+    ["clear", "The Hippopotamus probably faces prevailing winds."],
+    ["terrain", "The Lion will beat the surf with its paws."],
+    ["terrain", "The Lion comes out on top of the dune."],
+  ] as const) {
+    const scene = scenes[name]();
+    const inClimax = await narrate(scene.result, scene.a, scene.b, scene.environment, [{ climax: text }]);
+    assert.equal(inClimax.error, null, `climax (${name}): ${text}: ${String(inClimax.error)}`);
+    assert.equal(inClimax.calls, 1, `climax (${name}): ${text}`);
+    const inBeat = await narrate(scene.result, scene.a, scene.b, scene.environment, [{ climax: validClimax(scene), beat: text }]);
+    assert.equal(inBeat.error, null, `beat (${name}): ${text}: ${String(inBeat.error)}`);
+    assert.equal(inBeat.calls, 1, `beat (${name}): ${text}`);
+  }
+});
+
+test("the modal object is a fixed pattern built from the two animal names, with no attribution and no negation parsing", () => {
+  const names = ["Great white shark", "Lion"];
+  const check = (text: string) => reservedVerdictChecks([beat(text)], "The Lion drives the Great white shark off.", "favored", names).length > 0;
+  for (const text of [
+    "The Great white shark will beat the Lion.", "The Lion should defeat the Great white shark.", "The Lion will not beat the Great white shark.",
+    "The Lion will beat its opponent.", "The Lion will defeat the rival.", "The Lion will beat the foe.", "The Lion would have beaten the Great white shark.",
+    "The Lion will easily defeat the Great  white shark.", "The Lion will be beaten.", "The Lion should be defeated by the Great white shark.",
+    "The Lion will be winning.", "The Lion will have won.", "The Lion will have prevailed.", "The Lion will be prevailing.",
+    "The Lion is probably prevailing.", "The Lion will probably prevail.",
+  ]) assert.equal(check(text), true, text);
+  for (const text of [
+    "The Lion should beat a retreat.", "The Lion will beat the water with its paws.", "The Lion will beat the Great white shark's fin aside.",
+    "The Lion will beat the air.", "The Lion beats the Great white shark to the bank.",
+  ]) assert.equal(check(text), false, text);
+  // Names from another matchup are not this matchup's names.
+  assert.equal(reservedVerdictChecks([beat("The Tiger will beat the Lion.")], "x", "favored", ["Hippopotamus", "Gorilla"]).length, 0);
+});
+
+test("'comes out on top' is reserved, but 'on top of' is a place; 'prevailing' is reserved only as a verb", () => {
+  for (const text of ["The Hippopotamus comes out on top.", "The Hippopotamus came out on top, spent.", "The Lion comes out on top!"]) assert.equal(flagged(text), true, text);
+  for (const text of ["The Lion comes out on top of the bank.", "The Lion came out on top of the log.", "The Lion comes out on top of  the dune."]) assert.equal(flagged(text), false, text);
+  for (const text of [
+    "The Lion probably faces prevailing winds.", "The Lion probably braces against the prevailing current.", "A prevailing breeze pushes the spray.",
+    "The Lion probably senses the prevailing wind.", "The Lion should face the prevailing winds.", "The Lion will brace in the prevailing current.",
+  ]) assert.equal(flagged(text), false, text);
+  for (const text of [
+    "The Lion will probably prevail.", "The Lion will probably prevail against the current.", "The Lion probably prevails.", "The Lion probably prevailed.",
+    "The Lion is probably prevailing.", "The Lion would prevail.",
+    // Accepted, very-low-likelihood false positive, listed in METHODOLOGY's known limits:
+    "The Lion would prevail against the current.",
+  ]) assert.equal(flagged(text), true, text);
+});
+
 // ---- 3. The reserved-vocabulary check itself ----
 
 const beat = (text: string): Beat => ({ text, action: "approach", animal: "Hippopotamus", facts_used: [] });
 const flagged = (text: string, asClimax = false, kind: "favored" | "even" | "no_engagement" = "favored") =>
-  reservedVerdictChecks(asClimax ? [] : [beat(text)], asClimax ? text : "The Hippopotamus approaches.", kind).length > 0;
+  reservedVerdictChecks(asClimax ? [] : [beat(text)], asClimax ? text : "The Hippopotamus approaches.", kind, ["Hippopotamus", "Lion"]).length > 0;
 
 test("reserved words are rejected whatever animal is named and with no negation exception", () => {
   for (const text of [
@@ -325,7 +405,7 @@ test("ordinary action wording is not reserved", () => {
 
 test("each finding names the beat or the climax it is in, and the word that was found", () => {
   const beats: Beat[] = [beat("The Hippopotamus approaches."), beat("The Lion is a clear favorite."), beat("The Lion has long odds.")];
-  const found = reservedVerdictChecks(beats, "The Hippopotamus is the winner.", "favored");
+  const found = reservedVerdictChecks(beats, "The Hippopotamus is the winner.", "favored", ["Hippopotamus", "Lion"]);
   assert.deepEqual(found.map(f => f.path), [["beats", 1, "text"], ["beats", 2, "text"], ["climax"]]);
   assert.ok(found.every(f => f.check === "text_consistency"));
   assert.match(found[0]!.issues![0]!.message, RESERVED);
