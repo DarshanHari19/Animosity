@@ -84,7 +84,7 @@ describe.each([{ cached: true }, { cached: false }])("under StrictMode, roster c
     mountHome({ cached });
     await advance();
     expect(screen.getByTestId("stage-vs")).toBeInTheDocument();
-    expect(fightBodies()).toHaveLength(1);
+    expect(fightBodies()).toEqual([{ animalA: "Lion", animalB: "Grizzly bear", environment: "land", mode: "forced_fight", encounter: "face_off" }]);
     fireEvent.click(screen.getByRole("button", { name: "Ring the bell" }));
     await untilVerdict();
     expect(screen.getByTestId("stage-verdict")).toBeInTheDocument();
