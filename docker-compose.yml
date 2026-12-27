@@ -1,4 +1,4 @@
-# Local development database. Mirrors the CI service in .github/workflows/test.yml.
+# Local development database. Same major version (16) as the PostgreSQL the CI unit job starts, see .github/workflows/test.yml.
 # Dev-only credentials: this database is local, disposable, and holds no real data.
 name: animosity
 
