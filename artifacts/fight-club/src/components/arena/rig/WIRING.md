@@ -201,16 +201,23 @@ old drawing used. `AnimalFigure` stays: it is the fallback, and the posters stil
   tech still do.
 - **Failure, stalls and unknown animals.** A load that fails shows the old drawing for as long as that figure is mounted; the failed attempt is
   forgotten, so the next figure to mount tries again (nothing retries by itself). A load that *stalls* never fails, so each figure waits
-  `STILL_PATIENCE_MS` (5 s: a picker's twelve rigs are 28 kB and the whole chain is three round trips, so a connection that has not finished
-  in 5 s is not going to soon; the live bout waits 8 s for far more) and then shows the old drawing, ignoring whatever lands later (the load is
+  `STILL_PATIENCE_MS` (7 s. Measured on a cold Chrome at 390 x 844, 4x CPU, 50 kB/s over HTTP/1.1 with 2 s of latency, the last of the twelve
+  rigs arrives at about 6.4 s, so 5 s gave up on four tiles that were on their way; over HTTP/2 everything is there in about 3 s. 7 s is still
+  under the live stage's 8 s, which waits for far more) and then shows the old drawing, ignoring whatever lands later (the load is
   kept for the next figure to mount); the timer goes when the figure does or is given another animal. Whatever throws while a rig is
   measured or drawn is caught by a guard around that one figure (`DrawingGuard`), which shows the old drawing; the page and its buttons
   carry on. An animal with no rig yet (a roster batch before its rigs are
   authored) shows the old drawing at once and loads nothing, and is sized by its old extent. On the VS screen (and only there, `matchRig`) the old drawing standing in for a rig is scaled
   (`fallbackScale`, about its feet) to the painted size of the rig, so the box reserved for the rig is right for it and the mass ratio holds
-  when one or both rigs are missing. (The Komodo dragon's old art is small in its frame, so its stand-in is 1.58x and overhangs its box by 12%
-  each side; it is always the smaller of a pair, so it stays inside the VS column. In a tile or card, whose box is no wider than the art, the
-  old drawing is shown as it always was, since nothing there is sized by mass.)
+  when one or both rigs are missing. The old drawings are not centred in their frames (`FIGURE_SPAN`, measured as `FIGURE_EXTENT` was), and
+  the Komodo dragon's is small and to one side, so scaled up (1.58x) it reaches 1.36 times half its box from the middle: wider than its column
+  when its box is nearly the column, as in a mirror match (which the picker will not start, but a daily or a link could) or against a lion.
+  Each figure tells the page (`onStandIn`) when it is standing in; the VS screen then gives both fighters the same reduction
+  (`columnReduction`) when one would reach past its column, so the ratio holds and nothing crosses the VS label or the screen's edge. With
+  both rigs drawn nothing changes. In a tile or card, whose box is no wider than the art, the old drawing is shown as it always was, since
+  nothing there is sized by mass. Checked on the production build with the drawing refused: all 132 pairs of different animals at 360, 390,
+  768 and 1280, no sideways scroll, ink inside its own column, the two clear of each other and of the VS label; and the Komodo mirror match
+  by forcing the picker's disabled button.
 - **Mass fitting.** `still-fit.ts` carries each rig's painted size (`STILL_EXTENT`, what `rigFigureExtent` measures) so the VS screen can size
   its figures before the rigs have arrived; `figure-fit.test.tsx` checks every row against the rig itself, so a redrawn rig fails there until
   its new numbers are copied in. The fit is the one it always was (the geometric mean of width and height, divided into the cube-root mass
@@ -268,13 +275,14 @@ commit before it:
   `rig-stage` 14.3 kB and `scene` 16.5 kB (30.8 kB between them, from 29.0 kB; `scene` is imported on its own to measure it),
   and the animals are 2.2 to 2.8 kB each. Nothing from `rig/` except the clock and the small `work`/`preload` modules is in the entry
   chunk, and the dev fixture (`lib/dev-fixture.ts`, which imports the engine and `traits.json`) is not in the production bundle.
-- At wiring (step 3), against main (`aacbc5f`, before the stills): entry chunk 156,740 B → 157,420 B gzip (+0.7 kB: `StillFigure`, the loader, the
-  extents). What the picker downloads on first view (JS and CSS, gzip) went from 174.7 kB to 208.7 kB (+34.0 kB, +19%): the twelve animals 28.0 kB,
-  the shared drawing code (`rig-art`: the posing and the art) 4.1 kB, the kit 0.6 kB, two shared helpers 0.5 kB, the entry 0.7 kB. `scene` shrank by
-  the 4.1 kB that is now the shared chunk, so fetching the stage costs 0.2 kB more. At 4x CPU on a 390 x 844 phone (7 runs, medians, two
-  alternations): first paint unchanged (280 ms before, 284 after); every tile and the daily figures drawn: 380 ms before (the old art came with the
-  page), 545 ms after (+165 ms: the fetch of 14 small chunks and four figures to a frame); no long task over 50 ms in either (the only ones are the
-  page's own boot, 50 to 55 ms in both).
+- At wiring (step 3), against main (`aacbc5f`, before the stills): entry chunk 156,740 B → 158,176 B gzip (+1.4 kB: `StillFigure` and its guard,
+  the loader and its queue, the extents and spans). What the picker downloads on first view (JS and CSS, gzip, as the server compresses it) went
+  from 174.7 kB to 209.4 kB (+34.7 kB, +20%): the twelve animals 28.0 kB, the shared drawing code (`rig-art`: the posing and the art) 4.1 kB, the
+  kit 0.6 kB, two shared helpers 0.5 kB, the entry 1.4 kB. `scene` shrank by the 4.1 kB that is now the shared chunk, so fetching the stage costs
+  0.2 kB more. At 4x CPU on a 390 x 844 phone (medians, two alternations, on a busy laptop): first paint unchanged (280 ms before, about 290
+  after); every tile and the daily figures drawn: 380 ms before (the old art came with the page), 550 to 580 ms after (+170 to 200 ms: the
+  fetch of 14 small chunks and four figures to a frame); no long task over 50 ms in either (the only ones are the page's own boot, 50 to 55 ms
+  in both).
 - The screenshots reach the live bout and the verdict through `/?fixture=bout` (development only; it scores the pair with the real
   engine and the real traits, as the lab does, and tells a canned story; it never posts). `pnpm screenshots` fails if the fixture answers
   and the bout, the clock or the verdict can't be reached, and also shoots an ocean bout.
