@@ -4,7 +4,7 @@ import { cubeRootScale, fitFigureScales } from "@/lib/arena";
 import traits from "../../../../api-server/server/traits.json";
 import { loadRigs, SPECIES } from "./rig/rigs/registry";
 import { rigFigureExtent } from "./rig/rig-figure";
-import { STILL_EXTENT, STILL_REFERENCE, stillSize, stillSpecies } from "./still-fit";
+import { fallbackScale, STILL_EXTENT, STILL_REFERENCE, stillSize, stillSpecies } from "./still-fit";
 
 const NAMES = [
   "Lion", "Grizzly bear", "Saltwater crocodile", "Gorilla", "Hippopotamus", "Great white shark",
@@ -40,6 +40,30 @@ describe("figure fit", () => {
 });
 
 const MASS = Object.fromEntries((traits as { name: string; mass_kg: number }[]).map((a) => [a.name, a.mass_kg]));
+
+describe("the old drawing standing in for a rig", () => {
+  it("is painted as large as the rig it stands in for, so the box the page reserved for the rig is the right one", () => {
+    for (const name of NAMES) {
+      expect([name, figureSize(animal(name)) * fallbackScale(animal(name))]).toEqual([name, expect.closeTo(stillSize(animal(name)), 8)]);
+    }
+  });
+
+  it("keeps the cube-root mass ratio between any two animals when both are drawn the old way", () => {
+    for (let i = 0; i < NAMES.length; i++) {
+      for (let j = i + 1; j < NAMES.length; j++) {
+        const [a, b] = [NAMES[i]!, NAMES[j]!];
+        const scales = cubeRootScale(MASS[a]!, MASS[b]!);
+        const [fa, fb] = fitFigureScales(scales, [stillSize(animal(a)), stillSize(animal(b))], STILL_REFERENCE);
+        const painted = (name: string, fit: number) => fit * figureSize(animal(name)) * fallbackScale(animal(name));
+        expect([a, b, painted(a, fa) / painted(b, fb)]).toEqual([a, b, expect.closeTo(scales[0] / scales[1], 8)]);
+      }
+    }
+  });
+
+  it("is left alone for an animal that has no rig, which is not resized at all", () => {
+    expect(fallbackScale(animal("Spotted hyena"))).toBe(1);
+  });
+});
 
 describe("rig still fit", () => {
   it("has the painted size of every rig, as the rig itself measures it", async () => {

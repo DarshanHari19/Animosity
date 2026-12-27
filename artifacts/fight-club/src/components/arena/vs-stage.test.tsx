@@ -5,6 +5,8 @@ import traits from "../../../../api-server/server/traits.json";
 import { cubeRootScale, fitFigureScales, type Selection } from "@/lib/arena";
 import { VsStage } from "./vs-stage";
 import { forgetStills } from "./still-load";
+import { figureSize } from "./animal-figure";
+import { stillSize } from "./still-fit";
 import { rigFigureExtent } from "./rig/rig-figure";
 import * as kit from "./rig/rigs/registry";
 import type { Species } from "./rig/types";
@@ -34,6 +36,49 @@ async function expectedFit(a: string, b: string) {
 beforeEach(() => {
   forgetStills();
   vi.mocked(kit.loadRigs).mockImplementation(actual.loadRigs!);
+});
+
+/** How large each fighter is painted, relative to the other: its box's width times the painted size of what is drawn in it. */
+function paintedRatio(a: string, b: string) {
+  const width = (side: "red" | "blue") => Number(fig(side).style.width.replace("%", ""));
+  const size = (side: "red" | "blue", name: string) => {
+    const shown = fig(side).querySelector("[data-still]")!;
+    if (shown.getAttribute("data-still") === "rig") return stillSize({ name, primary_weapon: "bite" });
+    const scaled = shown.querySelector<HTMLElement>(":scope > span")?.style.transform.match(/scale\(([\d.]+)\)/);
+    return figureSize({ name, primary_weapon: "bite" }) * (scaled ? Number(scaled[1]) : 1);
+  };
+  return (width("red") * size("red", a)) / (width("blue") * size("blue", b));
+}
+
+describe("VsStage stills when a rig cannot be had", () => {
+  const huge = "African bush elephant", small = "Komodo dragon";
+  const truth = () => { const [r, b] = cubeRootScale(find(huge).mass_kg, find(small).mass_kg); return r / b; };
+  const settled = async (states: string[]) => waitFor(() => expect([...document.querySelectorAll("[data-still]")].map((el) => el.getAttribute("data-still"))).toEqual(states), { timeout: 8000 });
+
+  it("keeps the mass ratio between the two when both are drawn the old way", async () => {
+    vi.mocked(kit.loadRigs).mockRejectedValue(new Error("offline"));
+    mount(huge, small);
+    await settled(["fallback", "fallback"]);
+    // The widths are rounded to a whole percent, which is the most of the difference.
+    expect(paintedRatio(huge, small) / truth()).toBeGreaterThan(0.95);
+    expect(paintedRatio(huge, small) / truth()).toBeLessThan(1.05);
+  });
+
+  it("keeps it when only the larger one is drawn the old way", async () => {
+    vi.mocked(kit.loadRigs).mockImplementation((names) => (names.includes(huge) ? Promise.reject(new Error("offline")) : actual.loadRigs!(names)));
+    mount(huge, small);
+    await settled(["fallback", "rig"]);
+    expect(paintedRatio(huge, small) / truth()).toBeGreaterThan(0.95);
+    expect(paintedRatio(huge, small) / truth()).toBeLessThan(1.05);
+  });
+
+  it("keeps it when only the smaller one is drawn the old way", async () => {
+    vi.mocked(kit.loadRigs).mockImplementation((names) => (names.includes(small) ? Promise.reject(new Error("offline")) : actual.loadRigs!(names)));
+    mount(huge, small);
+    await settled(["rig", "fallback"]);
+    expect(paintedRatio(huge, small) / truth()).toBeGreaterThan(0.95);
+    expect(paintedRatio(huge, small) / truth()).toBeLessThan(1.05);
+  });
 });
 
 describe("VsStage stills", () => {

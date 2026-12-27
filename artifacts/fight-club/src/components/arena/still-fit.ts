@@ -31,3 +31,11 @@ export function stillSize(animal: Pick<Animal, "name" | "primary_weapon">): numb
 
 /** At least every drawing's size, so every figure's correction (reference / size) is at least 1. */
 export const STILL_REFERENCE = Math.max(FIGURE_REFERENCE, ...Object.values(STILL_EXTENT).map(([w, h]) => Math.sqrt(w * h)));
+
+/**
+ * How much the old drawing is scaled when it stands in for a rig that could not be had. A page reserves each figure's box from the
+ * painted size of its rig (see `stillSize`); the old drawings are painted at their own sizes, a Komodo dragon far smaller in its frame
+ * than its rig is, so without this a fallback would be the wrong size for its box and the mass ratio between two fighters would go.
+ * Scaled by this, the old drawing is painted exactly as large as the rig would have been. 1 for an animal that has no rig.
+ */
+export const fallbackScale = (animal: Pick<Animal, "name" | "primary_weapon">): number => stillSize(animal) / figureSize(animal);

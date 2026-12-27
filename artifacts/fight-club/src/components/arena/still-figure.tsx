@@ -2,7 +2,7 @@ import { Component, memo, useEffect, useReducer, useState, type ReactNode } from
 import type { Animal } from "@workspace/api-client-react";
 import type { Species } from "./rig/types";
 import { AnimalFigure } from "./animal-figure";
-import { stillSpecies } from "./still-fit";
+import { fallbackScale, stillSpecies } from "./still-fit";
 import { loadStill, reserveDraw, STILL_PATIENCE_MS, stillKit, stillReady } from "./still-load";
 
 type Facing = "left" | "right";
@@ -47,7 +47,16 @@ export const StillFigure = memo(function StillFigure({ animal, facing = "right" 
   // late for an animal that was given up on does not take its place back.
   useEffect(() => () => setFailed(null), [species]);
 
-  const old = <span data-still="fallback" style={{ display: "block" }}><AnimalFigure animal={animal} facing={facing} /></span>;
+  // The old drawing, painted as large as the rig it stands in for (see `fallbackScale`), about the line its feet stand on, so the box
+  // the page reserved for the rig is the right one for it.
+  const k = fallbackScale(animal);
+  const old = (
+    <span data-still="fallback" style={{ display: "block" }}>
+      <span style={{ display: "block", ...(k === 1 ? null : { transform: `scale(${+k.toFixed(4)})`, transformOrigin: "50% 93%" }) }}>
+        <AnimalFigure animal={animal} facing={facing} />
+      </span>
+    </span>
+  );
   const kit = stillKit();
   if (species !== null && failed !== species && ready && kit) {
     return <DrawingGuard species={species} fallback={old}><Rig kit={kit} species={species} facing={facing} /></DrawingGuard>;
