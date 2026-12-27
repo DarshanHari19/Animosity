@@ -75,7 +75,7 @@ test("a terrain-only finish stays plain and cannot be graded; an even finish can
   assert.equal(finish.text, "The Lion is favored: the Great white shark can't function on land.");
   assert.deepEqual(narrationGroundingChecks([finish], gated, evidence, shark, lion, "land"), []);
   for (const grade of ["narrowly", "clearly"]) {
-    const forged = { ...finish, text: finish.text.replace("is favored", `is ${grade} favored`) };
+    const forged: Beat = { ...finish, text: finish.text.replace("is favored", `is ${grade} favored`) };
     const failures = narrationGroundingChecks([forged], gated, evidence, shark, lion, "land");
     assert.ok(failures.some(({ issues }) => issues?.some(({ message }) => /environment decided the fight/.test(message))), forged.text);
   }
