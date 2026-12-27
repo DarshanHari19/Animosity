@@ -199,9 +199,17 @@ old drawing used. `AnimalFigure` stays: it is the fallback, and the posters stil
   `rig`, or `fallback` (the old drawing). All three lay out as 240 x 140, as wide as their parent, so nothing moves when a rig arrives. The
   accessible name (`role="img"`, `aria-label` the animal's name) is the same in all three; the wrappers that hid the old art from assistive
   tech still do.
-- **Failure and unknown animals.** A load that fails shows the old drawing for as long as that figure is mounted; the failed attempt is
-  forgotten, so the next figure to mount tries again (nothing retries by itself). An animal with no rig yet (a roster batch before its rigs are
-  authored) shows the old drawing at once and loads nothing, and is sized by its old extent.
+- **Failure, stalls and unknown animals.** A load that fails shows the old drawing for as long as that figure is mounted; the failed attempt is
+  forgotten, so the next figure to mount tries again (nothing retries by itself). A load that *stalls* never fails, so each figure waits
+  `STILL_PATIENCE_MS` (5 s: a picker's twelve rigs are 28 kB and the whole chain is three round trips, so a connection that has not finished
+  in 5 s is not going to soon; the live bout waits 8 s for far more) and then shows the old drawing, ignoring whatever lands later (the load is
+  kept for the next figure to mount); the timer goes when the figure does or is given another animal. Whatever throws while a rig is
+  measured or drawn is caught by a guard around that one figure (`DrawingGuard`), which shows the old drawing; the page and its buttons
+  carry on. An animal with no rig yet (a roster batch before its rigs are
+  authored) shows the old drawing at once and loads nothing, and is sized by its old extent. The old drawing standing in for a rig is scaled
+  (`fallbackScale`, about its feet) to the painted size of the rig, so the box reserved for the rig is right for it and the VS mass ratio holds
+  when one or both rigs are missing. (The Komodo dragon's old art is small in its frame, so its stand-in is 1.58x and overhangs its box by 12%
+  each side; it is always the smaller of a pair, so it stays inside the VS column.)
 - **Mass fitting.** `still-fit.ts` carries each rig's painted size (`STILL_EXTENT`, what `rigFigureExtent` measures) so the VS screen can size
   its figures before the rigs have arrived; `figure-fit.test.tsx` checks every row against the rig itself, so a redrawn rig fails there until
   its new numbers are copied in. The fit is the one it always was (the geometric mean of width and height, divided into the cube-root mass
@@ -211,8 +219,10 @@ old drawing used. `AnimalFigure` stays: it is the fallback, and the posters stil
   with the frame as it is the bigger of two figures stands higher above the same plank. A still shifts its view down by the rig's own bottom
   (`rigFigureBottom`: today 136 for all twelve), which puts the feet on the bottom edge of the box at every size.
 - **Drawn four to a frame.** The twelve rigs of the picker arrive together and drew as one task of about 45 ms of script and 15 ms of layout at
-  4x CPU. A figure that was loaded after it mounted now waits for its turn (`drawTurn`, `DRAWS_PER_FRAME` = 4, in the order they asked, so the
-  daily card and the first tiles come first): about 19 ms of script in each frame. A figure that was already loaded when it mounts draws with
+  4x CPU. A figure that was loaded after it mounted now waits for its turn (`reserveDraw`, `DRAWS_PER_FRAME` = 4). Places are taken when a
+  figure mounts, so the queue is in page order whichever download finishes first; the figures that are ready go first, and none waits for one
+  that is still downloading. A figure that goes gives its place, and the frame it asked for, back, so nothing is drawn after leaving a page:
+  about 19 ms of script in each frame. A figure that was already loaded when it mounts draws with
   the page. `StillFigure` is memoized and `rig-figure.tsx` measures each rig once, so picking a tile doesn't redraw or re-measure the grid.
 - **Daily card.** The duel is a two-row grid (figures in the first row, names in the second): a name that wraps to two lines no longer lifts its
   own figure a line above the other's feet. The card is spoiler-free by construction: `StillFigure` has no pose prop, so both stand, eyes open.
