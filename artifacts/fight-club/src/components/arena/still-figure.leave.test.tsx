@@ -16,12 +16,12 @@ vi.mock("./rig/rigs/registry", async (original) => {
 
 const roster = traits as unknown as Animal[];
 const lion = { name: "Lion", primary_weapon: "bite" as const };
-let frames: ReturnType<typeof vi.fn>;
+let frames: ReturnType<typeof vi.fn<() => void>>;
 const settle = () => act(async () => { for (let i = 0; i < 3; i++) await vi.dynamicImportSettled(); await vi.advanceTimersByTimeAsync(0); });
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "requestAnimationFrame", "cancelAnimationFrame"] });
-  frames = vi.fn();
+  frames = vi.fn<() => void>();
   const ask = globalThis.requestAnimationFrame;
   vi.stubGlobal("requestAnimationFrame", (run: FrameRequestCallback) => { frames(); return ask(run); });
   forgetStills();
