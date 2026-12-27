@@ -14,7 +14,7 @@ function Fighter({ animal, side, scale, fit, sel }: { animal: Animal; side: "red
       <div className="vs-figbox">
         <div className="vs-figure" data-testid={`vs-figure-${side}`} data-scale={scale.toFixed(3)}
           style={{ width: `${Math.round(100 * fit)}%`, maxWidth: Math.round(430 * fit) }}>
-          <StillFigure animal={animal} facing={side === "red" ? "right" : "left"} />
+          <StillFigure animal={animal} facing={side === "red" ? "right" : "left"} matchRig />
         </div>
       </div>
       <div aria-hidden="true" className="vs-plank" />

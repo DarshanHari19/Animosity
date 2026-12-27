@@ -206,10 +206,11 @@ old drawing used. `AnimalFigure` stays: it is the fallback, and the posters stil
   kept for the next figure to mount); the timer goes when the figure does or is given another animal. Whatever throws while a rig is
   measured or drawn is caught by a guard around that one figure (`DrawingGuard`), which shows the old drawing; the page and its buttons
   carry on. An animal with no rig yet (a roster batch before its rigs are
-  authored) shows the old drawing at once and loads nothing, and is sized by its old extent. The old drawing standing in for a rig is scaled
-  (`fallbackScale`, about its feet) to the painted size of the rig, so the box reserved for the rig is right for it and the VS mass ratio holds
+  authored) shows the old drawing at once and loads nothing, and is sized by its old extent. On the VS screen (and only there, `matchRig`) the old drawing standing in for a rig is scaled
+  (`fallbackScale`, about its feet) to the painted size of the rig, so the box reserved for the rig is right for it and the mass ratio holds
   when one or both rigs are missing. (The Komodo dragon's old art is small in its frame, so its stand-in is 1.58x and overhangs its box by 12%
-  each side; it is always the smaller of a pair, so it stays inside the VS column.)
+  each side; it is always the smaller of a pair, so it stays inside the VS column. In a tile or card, whose box is no wider than the art, the
+  old drawing is shown as it always was, since nothing there is sized by mass.)
 - **Mass fitting.** `still-fit.ts` carries each rig's painted size (`STILL_EXTENT`, what `rigFigureExtent` measures) so the VS screen can size
   its figures before the rigs have arrived; `figure-fit.test.tsx` checks every row against the rig itself, so a redrawn rig fails there until
   its new numbers are copied in. The fit is the one it always was (the geometric mean of width and height, divided into the cube-root mass

@@ -137,6 +137,13 @@ describe("FighterGrid stills", () => {
     expect(onPick).toHaveBeenCalledWith("Lion");
   });
 
+  it("shows the old drawing as it always was in a tile, not resized to the rig: it would hang over the edge of a tile that is only as wide as the box", async () => {
+    vi.mocked(kit.loadRigs).mockRejectedValue(new Error("offline"));
+    render(<FighterGrid list={roster} a="" b="" onPick={() => {}} />);
+    await waitFor(() => expect(states()).toEqual(Array(12).fill("fallback")), { timeout: 8000 });
+    for (const el of art()) expect(el.querySelector<HTMLElement>("[data-still] > span")!.style.transform, el.textContent ?? "").toBe("");
+  });
+
   it("uses the old drawing, at once, for an animal that has no rig yet", () => {
     const hyena: Animal = { ...roster[0]!, name: "Spotted hyena" };
     render(<FighterGrid list={[hyena]} a="" b="" onPick={() => {}} />);

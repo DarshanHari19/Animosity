@@ -6,7 +6,14 @@ import { fallbackScale, stillSpecies } from "./still-fit";
 import { loadStill, reserveDraw, STILL_PATIENCE_MS, stillKit, stillReady } from "./still-load";
 
 type Facing = "left" | "right";
-type Props = { animal: Pick<Animal, "name" | "primary_weapon">; facing?: Facing };
+type Props = {
+  animal: Pick<Animal, "name" | "primary_weapon">; facing?: Facing;
+  /**
+   * For a page that sizes its figures by mass from the rigs' painted sizes (the VS screen): when the old drawing stands in for a rig it is
+   * painted as large as the rig (see `fallbackScale`). Elsewhere it is shown as it always was, in a box that is no wider than it.
+   */
+  matchRig?: boolean;
+};
 
 /** Same box rules as the rig and the old drawing (240 x 140, as wide as its parent), so the figure never moves what is around it. */
 const BOX = { display: "block", width: "100%", height: "auto", overflow: "visible" } as const;
@@ -24,7 +31,7 @@ function Placeholder({ name }: { name: string }) {
  * The rig is fetched on first sight and the figure holds its place until then (`data-still` says which it is showing:
  * "loading", "rig", or "fallback"). If the rig cannot be loaded, or the animal has none yet, the old drawing is shown, so a page is never blank.
  */
-export const StillFigure = memo(function StillFigure({ animal, facing = "right" }: Props) {
+export const StillFigure = memo(function StillFigure({ animal, facing = "right", matchRig = false }: Props) {
   const species = stillSpecies(animal);
   const [, redraw] = useReducer((n: number) => n + 1, 0);
   const [failed, setFailed] = useState<string | null>(null);
@@ -49,7 +56,7 @@ export const StillFigure = memo(function StillFigure({ animal, facing = "right" 
 
   // The old drawing, painted as large as the rig it stands in for (see `fallbackScale`), about the line its feet stand on, so the box
   // the page reserved for the rig is the right one for it.
-  const k = fallbackScale(animal);
+  const k = matchRig ? fallbackScale(animal) : 1;
   const old = (
     <span data-still="fallback" style={{ display: "block" }}>
       <span style={{ display: "block", ...(k === 1 ? null : { transform: `scale(${+k.toFixed(4)})`, transformOrigin: "50% 93%" }) }}>
