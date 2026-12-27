@@ -1,0 +1,31 @@
+// Fixes from the owner's viewing and the rollout list (rig-polish): each one is a pose or geometry assertion that failed before its fix.
+// Judged by eye, not here: the hippopotamus' grip depth and the bear's grab (WIRING.md "Judge by eye"); see the PR for their before/after sheets.
+import { describe, expect, it } from "vitest";
+import { mass } from "./contact-bouts";
+import { BEAT_MS } from "./clock";
+import { fighterPolygons, layoutScene } from "./scene";
+import { buildTimeline, frameAt, soloSegments } from "./timeline";
+import type { Species } from "./types";
+
+const ELEPHANT = "African bush elephant" as Species;
+const SIZES = { phone: { width: 358, height: 340 }, desktop: { width: 920, height: 440 } } as const;
+const scene = (a: Species, b: Species, size: keyof typeof SIZES, terrain: "sand" | "shallows" | "ocean" = "sand") =>
+  layoutScene(SIZES[size], { species: a, mass: mass(a) }, { species: b, mass: mass(b) }, terrain);
+
+describe("the elephant's dodge keeps its feet near the floor", () => {
+  /** How far the lowest of the dodger's ink is above the floor line, as a share of its standing height, at its highest. */
+  function hop(dodger: Species, size: keyof typeof SIZES): number {
+    const s = scene(dodger, "Lion", size);
+    const tl = buildTimeline(s, soloSegments("dodge", "red"), 4);
+    const ys = (w: number) => fighterPolygons(s, "red", frameAt(tl, w).fighters.red).flat().map((p) => p[1]);
+    const stand = ys(0), tall = Math.max(...stand) - Math.min(...stand);
+    let up = 0;
+    for (let w = 0; w < BEAT_MS; w += 11) up = Math.max(up, s.groundY - Math.max(...ys(w)));
+    return up / tall;
+  }
+  for (const size of ["phone", "desktop"] as const) {
+    it(`${size}: a six-tonne animal sidesteps, it does not hop (it lifted 13% of its height, 29 px on the desktop)`, () => {
+      expect(hop(ELEPHANT, size)).toBeLessThanOrEqual(0.06);
+    });
+  }
+});

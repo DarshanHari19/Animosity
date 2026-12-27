@@ -28,6 +28,12 @@ const hindLower = [
   facet("cream", "63,136 64,131 68,131 70,136"),
 ];
 
+/** A dodge with no hop: the heavy family's springs 14 art units off the floor, which on an elephant is a hand-span of daylight under all four feet. It sidesteps, weight low. */
+const sidestep: Override = (base) => ({
+  ...base,
+  keys: base.keys.map((k) => (k.root?.lift ? { ...k, root: { ...k.root, lift: Math.min(k.root.lift, 4) } } : k)),
+});
+
 /** The elephant's trunk and ears, one value per family key. Positive trunk curls back under the chin. */
 const SIGNATURE: Partial<Record<ActionName, Override>> = {
   approach: tracks({
@@ -40,7 +46,7 @@ const SIGNATURE: Partial<Record<ActionName, Override>> = {
     ear: [0, -12, 10, 18, 16, 4], trunk1: [0, 22, 26, -22, -28, -4], trunk2: [0, 32, 36, -24, -28, -3], trunk3: [0, 28, 28, -24, -28],
   }),
   bite: tracks({ ear: [0, 16, -6, 8], trunk1: [0, 40, 22, -20], trunk2: [0, 54, 34, -16], trunk3: [0, 44, 30, -10] }),
-  dodge: tracks({ ear: [0, -8, 20, -6, 4], trunk1: [0, 8, -40, -10, -6], trunk2: [0, 10, -44, -8, -4], trunk3: [0, 6, -40] }),
+  dodge: (base) => sidestep(tracks({ ear: [0, -8, 20, -6, 4], trunk1: [0, 8, -40, -10, -6], trunk2: [0, 10, -44, -8, -4], trunk3: [0, 6, -40] })(base)),
   grapple: tracks({
     ear: [0, 10, 16, 20, 8], trunk1: [0, -34, -30, -52, -20], trunk2: [0, -22, -52, -74, -40], trunk3: [0, -16, -72, -90, -58],
   }),
