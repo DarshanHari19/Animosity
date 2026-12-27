@@ -15,9 +15,14 @@ import { namesAndAliases } from "./narration-animal-aliases";
 // Fixed phrases, not negation parsing. Whitespace is normalised first, so spacing cannot defeat them.
 // The idiom is exempt everywhere: "moves at odds with the beat of the steps".
 const idiom = /\bat odds with\b/gi;
-// How real accepted even climaxes end ("... ends with no winner", "... ends without a winner"). Exempt only in the climax of
-// an even outcome. Anywhere else, or in any other form ("is no winner", "is not no winner"), "winner" is a verdict word.
-const evenClimaxForms = /\b(?:with no|without a) winner\b/gi;
+// How accepted even climaxes end ("... ends with no winner", "... ends without a winner", "... with no clear winner",
+// "... neither declared the winner"). Exempt only in the climax of an even outcome, and only these fixed forms. Anywhere else, or in
+// any other form ("is no winner", "is not no winner", "ends with a winner"), "winner" is a verdict word.
+const evenClimaxForms = [
+  /\b(?:with no|without (?:a|an|any)) (?:(?:clear|outright|single|declared) )?winner\b/gi,
+  /\bno (?:clear|outright|single) winner\b/gi,
+  /\bneither(?: animal)?(?: is| was)? declared the winner\b/gi,
+];
 
 const escapeName = (name: string) => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+");
 
@@ -83,7 +88,7 @@ const message = (found: string[]) =>
   "a favorite, a winner, odds, chances or likelihood of winning, a probability, a verdict or a grade. Describe the action only.";
 
 function reservedWords(text: string, evenClimax: boolean, patterns: RegExp[]): string[] {
-  const exempt = evenClimax ? [idiom, evenClimaxForms] : [idiom];
+  const exempt = evenClimax ? [idiom, ...evenClimaxForms] : [idiom];
   const scanned = exempt.reduce((rest, phrase) => rest.replace(phrase, " "), text.replace(/\s+/g, " "));
   return [...new Set(patterns.flatMap((pattern) => [...scanned.matchAll(pattern)].map(([word]) => word.toLowerCase())))];
 }

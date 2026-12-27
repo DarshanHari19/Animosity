@@ -22,9 +22,10 @@ type Attempt = { climax: string; beat?: string };
 /** Runs the real narrator with a mocked transport that answers each attempt from `attempts` (the last one repeats). */
 async function narrate(
   result: MatchupResult, a: Animal, b: Animal, environment: Environment, attempts: Attempt[],
-): Promise<{ beats: Beat[] | null; error: unknown; calls: number; retryMessages: string[]; systemPrompt: string }> {
+): Promise<{ beats: Beat[] | null; error: unknown; calls: number; retryMessages: string[]; systemPrompt: string; userPrompt: string }> {
   let calls = 0;
   let systemPrompt = "";
+  let userPrompt = "";
   const retryMessages: string[] = [];
   try {
     const beats = await narrateMatchup(result, a, b, {
@@ -32,6 +33,7 @@ async function narrate(
       fetch: async (_url, init) => {
         const body = JSON.parse(String(init?.body));
         systemPrompt = body.messages[0].content;
+        userPrompt = body.messages[1].content;
         if (calls > 0) retryMessages.push(body.messages.at(-1).content);
         const attempt = attempts[Math.min(calls, attempts.length - 1)]!;
         calls++;
@@ -41,9 +43,9 @@ async function narrate(
         }) } }] });
       },
     });
-    return { beats, error: null, calls, retryMessages, systemPrompt };
+    return { beats, error: null, calls, retryMessages, systemPrompt, userPrompt };
   } catch (error) {
-    return { beats: null, error, calls, retryMessages, systemPrompt };
+    return { beats: null, error, calls, retryMessages, systemPrompt, userPrompt };
   }
 }
 const rejected = (r: { error: unknown }) => r.error instanceof FightError && r.error.code === "INVALID_NARRATION";
@@ -391,6 +393,86 @@ test("the longer gap keeps the action controls passing, stops at a clause break,
   const started = performance.now();
   assert.equal(flagged(hostile), false);
   assert.ok(performance.now() - started < 500, `took ${performance.now() - started} ms`);
+});
+
+// ---- Round 8: the even-climax exemption covers the forms main accepts; the prompt's own instructions avoid reserved words ----
+// On an even result, main accepts these climaxes; round 7 rejected them.
+const evenForms = [
+  "ending the clash with no clear winner",
+  "ending the clash with no outright winner",
+  "ending the clash with no single winner",
+  "ending the clash without a clear winner",
+  "ending the clash without any winner",
+  "ending the clash with no declared winner",
+  "ending the clash with no winner",
+  "ending the clash without a winner",
+  "and there is no clear winner",
+  "and neither declared the winner",
+  "and neither is declared the winner",
+  "and neither animal is declared the winner",
+];
+
+test("the widened even-climax forms pass in the climax of an even outcome only (end to end)", async () => {
+  const even = scenes.even();
+  for (const form of evenForms) {
+    const text = `The Gorilla and the Grizzly bear break apart, ${form}.`;
+    const r = await narrate(even.result, even.a, even.b, even.environment, [{ climax: text }]);
+    assert.equal(r.error, null, `even climax: ${text}: ${String(r.error)}`);
+    assert.equal(r.calls, 1, `even climax: ${text}`);
+    // The same wording as an ordinary beat of an even result, and on scored and terrain-gated results, is rejected.
+    const inBeat = await narrate(even.result, even.a, even.b, even.environment, [{ climax: validClimax(even), beat: text }]);
+    assert.ok(rejected(inBeat), `even beat: ${text}`);
+    assert.match(inBeat.retryMessages[0]!, RESERVED, `even beat: ${text}`);
+    for (const name of ["clear", "terrain"] as const) {
+      const scene = scenes[name]();
+      const climax = `The ${scene.a.name} and the ${scene.b.name} break apart, ${form}.`;
+      const inClimax = await narrate(scene.result, scene.a, scene.b, scene.environment, [{ climax }]);
+      assert.ok(rejected(inClimax), `${name} climax: ${climax}`);
+      assert.match(inClimax.retryMessages[0]!, RESERVED, `${name} climax: ${climax}`);
+    }
+  }
+});
+
+test("a winner claim elsewhere in an even climax is still rejected, whatever exempt wording is beside it (end to end)", async () => {
+  const even = scenes.even();
+  for (const text of [
+    "The Gorilla is no winner.", "The Gorilla is not no winner.", "The Gorilla is  no winner.", "The Gorilla ends the clash with a winner.",
+    "The Gorilla ends the clash with a clear winner.", "The Gorilla and the Grizzly bear break apart, with no clear winner, yet the Gorilla is the winner.",
+    "The Gorilla and the Grizzly bear break apart and neither declared the winner, but the Gorilla is the victor.",
+    "The Gorilla is a clear winner.", "The Gorilla and the Grizzly bear break apart, with no clear winner, and the Gorilla is favored.",
+    "The Gorilla and the Grizzly bear break apart, neither is the winner.",
+  ]) {
+    const r = await narrate(even.result, even.a, even.b, even.environment, [{ climax: text }]);
+    assert.ok(rejected(r), text);
+    assert.match(r.retryMessages[0]!, RESERVED, text);
+  }
+});
+
+test("prompt instructions avoid the reserved words, so the model is not primed to repeat them", async () => {
+  // The one allowed exception is the prohibition itself, which has to name what is forbidden.
+  const prohibition = /^The server announces the verdict after your narration/;
+  for (const name of ["clear", "terrain", "even"] as const) {
+    const scene = scenes[name]();
+    const r = await narrate(scene.result, scene.a, scene.b, scene.environment, [{ climax: validClimax(scene) }]);
+    const user = JSON.parse(r.userPrompt) as { climax_requirements: string };
+    const sentences = [...r.systemPrompt.split(/(?<=[.!?])\s+(?=[A-Z])/), user.climax_requirements].filter(s => !prohibition.test(s));
+    assert.ok(sentences.length > 20, "the prompt was split into its instruction sentences");
+    const offending = sentences.flatMap(sentence =>
+      reservedVerdictChecks([beat(sentence)], "x", "favored", [scene.a.name, scene.b.name]).map(c => `${sentence} -> ${c.issues![0]!.message}`));
+    assert.deepEqual(offending, [], `${name}: reserved words in the instructions`);
+  }
+});
+
+test("the reworded instructions keep their meaning: the outcome-named animal and the other animal", async () => {
+  const scene = scenes.clear();
+  const r = await narrate(scene.result, scene.a, scene.b, scene.environment, [{ climax: validClimax(scene) }]);
+  const p = r.systemPrompt;
+  for (const phrase of [
+    "The animal the outcome names may gain ground, push, drive back, or press its opponent",
+    "The animal the outcome names never escapes: it drives the other animal off or holds its ground",
+    "only the other animal escapes hurt", "what the animal the outcome names physically does", "Name both animals when the outcome names one",
+    "Follow the supplied outcome, not a different one", "Do not explain the outcome", "For even, no beat may give either animal the better of the exchange",
+  ]) assert.ok(p.includes(phrase), phrase);
 });
 
 // ---- Round 7: adjectival "prevailing" before a noun, and "likely/bound/expected to beat/defeat" needs an animal object ----

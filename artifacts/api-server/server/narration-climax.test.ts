@@ -156,9 +156,9 @@ test("invalid climax retries once through existing checks, without a verdict-onl
         assert.match(body.messages[0].content, /sports-commentary energy with documentary accuracy/);
         assert.match(body.messages[0].content, /never invent other animals or herds/);
         assert.match(body.messages[0].content, /hampered animal wades, slips, or struggles/);
-        assert.match(body.messages[0].content, /The loser may die. No blood, wounds, or gore detail/);
+        assert.match(body.messages[0].content, /The other animal may die. No blood, wounds, or gore detail/);
         assert.match(body.messages[0].content, /clamps its jaws on the neck/);
-        assert.match(body.messages[0].content, /loser escapes hurt; say how/);
+        assert.match(body.messages[0].content, /other animal escapes hurt; say how/);
         assert.match(body.messages[0].content, /Use articles before animal names in the climax/);
         assert.match(data.climax_requirements, /concrete finishing move/);
         assert.match(data.climax_requirements, /Never say 'cannot continue'/);
