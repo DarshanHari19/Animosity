@@ -193,6 +193,20 @@ describe("the heavy jobs on GitHub", () => {
     const main = job("unit");
     expect(main).toContain("run: pnpm --filter @workspace/fight-club test\n");
     expect(main).toContain("run: pnpm typecheck");
-    expect(main).toContain("services:");
+    // The database used to be a service container; it is now started by a step (the runner image's PostgreSQL, no image pull).
+    // The intent is the same: the job has a database before the backend tests, and refuses a PostgreSQL that is not the app's major 16.
+    const startAt = main.indexOf("- name: Start PostgreSQL\n");
+    expect(startAt, "Start PostgreSQL step").toBeGreaterThan(-1);
+    const startStep = main.slice(startAt, main.indexOf("\n      - ", startAt + 1));
+    expect(startStep).toContain("systemctl start postgresql.service");
+    expect(startStep).toContain("pg_isready");
+    expect(startStep).toContain("server_version_num");
+    expect(startStep).toContain("160000");
+    expect(startStep).toContain("169999");
+    expect(main).toMatch(/\n {6}DATABASE_URL: postgresql:\/\/animosity_ci:[^@\s]+@localhost:5432\/animosity_test\n/);
+    const prepareAt = main.indexOf("- name: Prepare test database\n");
+    expect(prepareAt, "Prepare test database step").toBeGreaterThan(startAt);
+    expect(main.slice(prepareAt)).toContain("run: pnpm --filter @workspace/db run push\n");
+    expect(main.indexOf("run: pnpm --filter @workspace/api-server test\n"), "backend tests come after the schema push").toBeGreaterThan(prepareAt);
   });
 });
