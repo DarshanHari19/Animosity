@@ -393,6 +393,66 @@ test("the longer gap keeps the action controls passing, stops at a clause break,
   assert.ok(performance.now() - started < 500, `took ${performance.now() - started} ms`);
 });
 
+// ---- Round 7: adjectival "prevailing" before a noun, and "likely/bound/expected to beat/defeat" needs an animal object ----
+// Both texts below pass on main (7a18547) and on round 5; round 6 wrongly rejected them.
+
+const roundSevenPasses: Array<[keyof typeof scenes, string]> = [
+  ["clear", "The Hippopotamus will be swimming against prevailing currents."],
+  ["terrain", "The Lion will be swimming against prevailing currents."],
+  ["clear", "The Hippopotamus is likely to turn and then beat a retreat."],
+  ["terrain", "The Lion is likely to turn and then beat a retreat."],
+  ["clear", "The Hippopotamus is expected to beat the water with its paws."],
+  ["clear", "The Hippopotamus is bound to beat the Lion's tail aside."],
+];
+
+test("adjectival 'prevailing' before a noun, and likely/expected to beat an object that is not an animal, pass (end to end)", async () => {
+  for (const [name, text] of roundSevenPasses) {
+    const scene = scenes[name]();
+    const inClimax = await narrate(scene.result, scene.a, scene.b, scene.environment, [{ climax: text }]);
+    assert.equal(inClimax.error, null, `climax (${name}): ${text}: ${String(inClimax.error)}`);
+    assert.equal(inClimax.calls, 1, `climax (${name}): ${text}`);
+    const inBeat = await narrate(scene.result, scene.a, scene.b, scene.environment, [{ climax: validClimax(scene), beat: text }]);
+    assert.equal(inBeat.error, null, `beat (${name}): ${text}: ${String(inBeat.error)}`);
+    assert.equal(inBeat.calls, 1, `beat (${name}): ${text}`);
+  }
+});
+
+test("'prevailing' before winds, currents, tide, conditions, weather and the like is weather; with no noun it is still reserved", () => {
+  for (const noun of ["winds", "wind", "currents", "current", "tide", "tides", "conditions", "weather", "breeze", "swell"]) {
+    for (const text of [`The Lion will be swimming against prevailing ${noun}.`, `The Lion will have been fighting prevailing ${noun}.`]) {
+      assert.equal(flagged(text), false, text);
+    }
+  }
+  for (const text of [
+    "The Lion will be prevailing.", "The Lion will be prevailing over the Hippopotamus.", "The Lion will have been prevailing.", "The Lion is probably prevailing.",
+    "The Lion will be prevailing against the current.", "The Lion will be swimming and prevailing.", "The Lion will be prevailing, windless.",
+  ]) assert.equal(flagged(text), true, text);
+});
+
+test("likely, bound or expected to beat/defeat counts only with an animal object (name, alias, or its/the opponent, rival, foe)", () => {
+  const check = (text: string) => reservedVerdictChecks([beat(text)], "x", "favored", ["Hippopotamus", "Lion"]).length > 0;
+  for (const text of [
+    "The Lion is likely to beat the Hippopotamus.", "The Lion is likely to beat the hippo.", "The Lion is expected to defeat its opponent.",
+    "The Lion is bound to beat the rival.", "The Lion is likely to very soon quite easily beat the Hippopotamus.", "The Lion is expected to defeat the foe.",
+    "The Hippopotamus is likely to win.", "The Hippopotamus is expected to prevail.", "The Lion is likely to, almost certainly, beat the lion.",
+  ]) assert.equal(check(text), true, text);
+  for (const text of [
+    "The Lion is likely to turn and then beat a retreat.", "The Lion is expected to beat the water with its paws.", "The Lion is bound to beat a path through the reeds.",
+    "The Lion is likely to beat the Hippopotamus's jaws aside.", "The Lion is likely to beat the hippo's tail aside.", "The Lion is likely to lunge.",
+    "The Lion is expected to beat back the spray.",
+  ]) assert.equal(check(text), false, text);
+});
+
+test("a documented false positive: a modal beat aimed at an animal's short form in a race to a place is rejected", () => {
+  // "The Orca should beat the shark to the surface" is rejected because "shark" is an alias (METHODOLOGY, known limits).
+  assert.equal(reservedVerdictChecks([beat("The Orca should beat the shark to the surface.")], "x", "favored", ["Orca", "Great white shark"]).length > 0, true);
+  // The other direction of the same limit: a pronoun object is not an animal name, so "is likely to beat it" now passes (round 7 changed
+  // this on purpose; before, any "likely to beat/defeat" was reserved). The same limit already applied after a modal.
+  for (const text of ["The Lion is likely to beat it.", "The Lion is expected to defeat it.", "The Lion will beat it."]) {
+    assert.equal(reservedVerdictChecks([beat(text)], "x", "favored", ["Hippopotamus", "Lion"]).length, 0, text);
+  }
+});
+
 // ---- 3. The reserved-vocabulary check itself ----
 
 const beat = (text: string): Beat => ({ text, action: "approach", animal: "Hippopotamus", facts_used: [] });
@@ -412,7 +472,7 @@ test("reserved words are rejected whatever animal is named and with no negation 
     "The Lion is narrowly favored below the 1.2 threshold.",
     "The Lion will win.", "The Lion would win.", "The Lion should win the clash.", "The Lion will probably win.", "The Lion will surely prevail.",
     "The Lion stands victoriously over it.", "The Lion has a chance to defeat it.", "The Lion has little chance of defeating it.",
-    "A high likelihood of winning.", "The likelihood of the Lion prevailing is high.", "The Lion is likely to beat it.", "The Lion is expected to defeat it.",
+    "A high likelihood of winning.", "The likelihood of the Lion prevailing is high.", "The Lion is likely to beat the Hippopotamus.", "The Lion is expected to defeat its opponent.",
     "The verdict is clear.", "It is too close to call.", "The Hippopotamus comes out on top.", "The Hippopotamus came out on top.",
     "The smart money is on the Lion.", "The Hippopotamus has the edge over the Lion.", "Both animals have the edge.",
   ]) {
