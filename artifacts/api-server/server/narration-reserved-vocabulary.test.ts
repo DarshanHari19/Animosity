@@ -471,7 +471,7 @@ test("the reworded instructions keep their meaning: the outcome-named animal and
     "The animal the outcome names may gain ground, push, drive back, or press its opponent",
     "The animal the outcome names never escapes: it drives the other animal off or holds its ground",
     "only the other animal escapes hurt", "what the animal the outcome names physically does", "Name both animals when the outcome names one",
-    "Follow the supplied outcome, not a different one", "Do not explain the outcome", "For even, no beat may give either animal the better of the exchange",
+    "Follow the supplied outcome, not a different one", "Do not explain the outcome", "For even, neither animal may decisively win the fight. Temporary gains and reversals are allowed.",
   ]) assert.ok(p.includes(phrase), phrase);
 });
 

@@ -123,7 +123,7 @@ export async function narrateMatchup(
         "Beat text MUST NOT mention sources, source tiers, missing/unknown data, or excluded/not-compared factors. Omit these topics entirely.",
         "Evidence has kind scored, context, or gate. Only scored items may explain the ordinary outcome. Context is description ONLY, never an advantage, deciding reason, offset, or cause of winning.",
         "Do not attribute the result to speed, length, strength, style, or other traits not scored by the engine. Do not invent combat abilities or explanations.",
-        "For even, no beat may give either animal the better of the exchange. Do not call it a stalemate or say the animals are equally/evenly matched. Limited scoring is not proof of a draw or equal abilities.",
+        "For even, neither animal may decisively win the fight. Temporary gains and reversals are allowed. Do not call it a stalemate or say the animals are equally/evenly matched. Limited scoring is not proof of a draw or equal abilities.",
         "Never change the engine outcome. Describe movements, not scientific predictions.",
         "The server announces the verdict after your narration, so beats and the climax must never state a verdict or use verdict words (who wins, who is favored, a favorite, odds, chances or likelihood of winning, any grade); describe the action only, and the climax still follows the outcome choreography below.",
         "CLIMAX ONLY: write one conclusive sentence, under 25 words, present tense, no numbers (including number words), no reasons ('because', 'thanks to', 'due to'), no gore. Name both animals when the outcome names one.",
