@@ -211,13 +211,19 @@ old drawing used. `AnimalFigure` stays: it is the fallback, and the posters stil
   (`fallbackScale`, about its feet) to the painted size of the rig, so the box reserved for the rig is right for it and the mass ratio holds
   when one or both rigs are missing. The old drawings are not centred in their frames (`FIGURE_SPAN`, measured as `FIGURE_EXTENT` was), and
   the Komodo dragon's is small and to one side, so scaled up (1.58x) it reaches 1.36 times half its box from the middle: wider than its column
-  when its box is nearly the column, as in a mirror match (which the picker will not start, but a daily or a link could) or against a lion.
+  when its box is nearly the column, as in a mirror match (the picker starts those like any other) or against a lion.
   Each figure tells the page (`onStandIn`) when it is standing in; the VS screen then gives both fighters the same reduction
   (`columnReduction`) when one would reach past its column, so the ratio holds and nothing crosses the VS label or the screen's edge. With
   both rigs drawn nothing changes. In a tile or card, whose box is no wider than the art, the old drawing is shown as it always was, since
-  nothing there is sized by mass. Checked on the production build with the drawing refused: all 132 pairs of different animals at 360, 390,
-  768 and 1280, no sideways scroll, ink inside its own column, the two clear of each other and of the VS label; and the Komodo mirror match
-  by forcing the picker's disabled button.
+  nothing there is sized by mass. The transparent frame of a scaled drawing reaches past its column and scrolled the page sideways by up to 7 px
+  at in-between widths (720 to 1024, with the Komodo dragon in the blue corner), so `.vs-figbox` clips sideways at the column, with 6 px of
+  slack each side (padding, taken back by an equal negative margin) so ink at the column's edge is not cut; `overflow-clip-margin` does not
+  apply to one axis, hence the slack. Checked on the production build with the drawing refused, at 360, 390, 720, 768, 900, 940, 1024 and 1280
+  wide: all 132 pairs of different animals and all 12 mirror matches, no sideways scroll, ink inside its own column, the two clear of each other
+  and of the VS label. `FIGURE_SPAN` is checked against the old drawings as the poster renderer paints them (`still-fit.span.test.tsx`).
+- **Step 4 removes all of this together.** `FIGURE_SPAN`, `fallbackScale`, `standInReach`, `columnReduction`, the stand-in scaling in
+  `StillFigure` (`matchRig`) and its `onStandIn` reporting, and the `.vs-figbox` clip exist only to make `AnimalFigure` a faithful stand-in for a
+  rig. When `AnimalFigure` goes, the fallback becomes a named placeholder and they go with it.
 - **Mass fitting.** `still-fit.ts` carries each rig's painted size (`STILL_EXTENT`, what `rigFigureExtent` measures) so the VS screen can size
   its figures before the rigs have arrived; `figure-fit.test.tsx` checks every row against the rig itself, so a redrawn rig fails there until
   its new numbers are copied in. The fit is the one it always was (the geometric mean of width and height, divided into the cube-root mass
