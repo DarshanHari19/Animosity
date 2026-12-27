@@ -15,7 +15,7 @@ const loaded = new Set<Species>();
 const loading = new Map<Species, Promise<void>>();
 
 /** How long a figure waits for its drawing and animal before it shows the old drawing instead. */
-export const STILL_PATIENCE_MS = 5000;
+export const STILL_PATIENCE_MS = 7000;
 
 /** The kit, once it has arrived. */
 export const stillKit = () => kit;

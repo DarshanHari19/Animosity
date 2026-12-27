@@ -91,12 +91,13 @@ describe("FighterGrid stills", () => {
       await landed();
       await frame();
       expect(drawn()).toEqual([1, 2, 3, 4]);
-      await frame();
-      expect(drawn()).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+      // The first tile's download comes in while seven others are still waiting for a frame: by its place on the page it goes first.
       finish(roster[0]!.name);
       await landed();
       await frame();
-      expect(drawn(), "the first tile, now ready, goes before the rest").toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+      expect(drawn(), "the first tile, now ready, goes before the rest").toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
+      await frame();
+      expect(drawn()).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
     });
   });
 

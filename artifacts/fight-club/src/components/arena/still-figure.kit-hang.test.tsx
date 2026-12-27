@@ -1,4 +1,5 @@
 // The same patience for the other half of what a still waits for: the drawing's own import (the kit) never finishing.
+// (One case to a file: the mocked import is held for as long as the file lives, so the late arrival has a file of its own.)
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { StillFigure } from "./still-figure";
@@ -28,16 +29,5 @@ describe("a still whose drawing never arrives", () => {
     await wait(1);
     expect(state(container)).toBe("fallback");
     expect(screen.getByRole("img", { name: "Lion" }).getAttribute("data-body")).toBe("cat");
-  });
-
-  it("ignores the drawing when it lands after the figure gave up, and leaves no timer", async () => {
-    const { container } = render(<StillFigure animal={lion} />);
-    await settle();
-    await wait(STILL_PATIENCE_MS);
-    seam.release();
-    await settle();
-    await wait(1000);
-    expect(state(container)).toBe("fallback");
-    expect(vi.getTimerCount()).toBe(0);
   });
 });

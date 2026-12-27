@@ -34,6 +34,8 @@ describe("a still whose animal never arrives", () => {
   it("waits a bounded time, then shows the old drawing with its name", async () => {
     expect(STILL_PATIENCE_MS).toBeGreaterThan(0);
     expect(STILL_PATIENCE_MS, "sooner than the live bout, which carries far more").toBeLessThan(8000);
+    // Cold, on a phone at 4x CPU over 50 kB/s HTTP/1.1 with 2 s of latency, the last of twelve rigs arrives at about 6.4 s: that is slow, not stalled.
+    expect(STILL_PATIENCE_MS, "longer than the slowest connection that still delivers").toBeGreaterThan(6500);
     const { container } = render(<StillFigure animal={lion} />);
     await settle();
     await wait(STILL_PATIENCE_MS - 1);
@@ -76,9 +78,10 @@ describe("a still whose animal never arrives", () => {
     expect(screen.getByRole("img", { name: "Tiger" })).toBeInTheDocument();
   });
 
-  it("starts no waiting when the animal arrives in time, and ends it", async () => {
+  it("waits on a timer while the animal is on its way, and ends it when the animal arrives in time", async () => {
     const { container } = render(<StillFigure animal={lion} />);
     await settle();
+    expect(vi.getTimerCount(), "the patience is running").toBeGreaterThan(0);
     seam.release();
     await settle();
     await wait(100);

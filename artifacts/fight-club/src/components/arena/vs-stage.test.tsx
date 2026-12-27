@@ -64,12 +64,14 @@ describe("VsStage stills when a rig cannot be had", () => {
     expect(paintedRatio(huge, small) / truth()).toBeLessThan(1.05);
   });
 
-  it("keeps it when only the larger one is drawn the old way", async () => {
-    vi.mocked(kit.loadRigs).mockImplementation((names) => (names.includes(huge) ? Promise.reject(new Error("offline")) : actual.loadRigs!(names)));
-    mount(huge, small);
+  it("keeps it when only the larger one is drawn the old way (a lion, whose old drawing is a tenth smaller than its rig)", async () => {
+    vi.mocked(kit.loadRigs).mockImplementation((names) => (names.includes("Lion") ? Promise.reject(new Error("offline")) : actual.loadRigs!(names)));
+    mount("Lion", small);
     await settled(["fallback", "rig"]);
-    expect(paintedRatio(huge, small) / truth()).toBeGreaterThan(0.95);
-    expect(paintedRatio(huge, small) / truth()).toBeLessThan(1.05);
+    const [r, b] = cubeRootScale(find("Lion").mass_kg, find(small).mass_kg);
+    // The widths are rounded to a whole percent, which is the most of this: the unscaled old lion would be 11% off.
+    expect(paintedRatio("Lion", small) / (r / b)).toBeGreaterThan(0.98);
+    expect(paintedRatio("Lion", small) / (r / b)).toBeLessThan(1.02);
   });
 
   it("keeps it when only the smaller one is drawn the old way", async () => {
