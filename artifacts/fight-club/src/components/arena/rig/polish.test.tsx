@@ -40,10 +40,12 @@ describe("the elephant's trunk shows when it grapples the crocodile in the shall
   /** The share of the trunk's tip that is painted above the water line and not under the crocodile, at one moment of the hold. */
   function shown(size: keyof typeof SIZES, at: number): number {
     const s = scene(ELEPHANT, CROC, size, "shallows");
+    const water = s.waterY;
+    if (water === null) throw new Error("the shallows have a water line");
     const f = frameAt(buildTimeline(s, [{ action: "grapple", actor: "red" }], 4), at);
     const tip = sampled(limbPolygons(s, "red", f.fighters.red, ["trunk3"]), 2);
     const croc = fighterPolygons(s, "blue", f.fighters.blue);
-    const seen = tip.filter((p) => p[1] < s.waterY - 1 && !(f.front === "blue" && coveredBy([p], croc) > 0));
+    const seen = tip.filter((p) => p[1] < water - 1 && !(f.front === "blue" && coveredBy([p], croc) > 0));
     return seen.length / tip.length;
   }
   for (const size of ["phone", "desktop"] as const) for (const at of HOLD_AT) {
