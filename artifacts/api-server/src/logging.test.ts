@@ -12,8 +12,9 @@ type Probe = { lines: Line[]; raw: string; response: { status: number; body: str
 // given kind (see logging-probe.ts) and returns the parsed log lines and what the client received.
 // One child process per kind.
 const probes = new Map<string, Promise<Probe>>();
-function probe(kind: "not-found" | "server-error" | "bad-json" | "ok" | "thrown-error"): Promise<Probe> {
-  let result = probes.get(kind);
+function probe(kind: "not-found" | "server-error" | "bad-json" | "ok" | "thrown-error" | "logger-error", encoding = ""): Promise<Probe> {
+  const key = `${kind}:${encoding}`;
+  let result = probes.get(key);
   if (!result) {
     result = run(process.execPath, ["--import", "tsx", "src/logging-probe.ts"], {
       cwd: import.meta.dirname + "/..",
@@ -22,6 +23,7 @@ function probe(kind: "not-found" | "server-error" | "bad-json" | "ok" | "thrown-
         NODE_ENV: "production",
         LOG_LEVEL: "info",
         PROBE_REQUEST: kind,
+        ...(encoding ? { PROBE_ENCODING: encoding } : {}),
         // The db module only needs the variable to exist; the probe requests never open a connection.
         DATABASE_URL: "postgres://probe:probe@127.0.0.1:1/probe",
       },
@@ -31,7 +33,7 @@ function probe(kind: "not-found" | "server-error" | "bad-json" | "ok" | "thrown-
       raw: stdout,
       response: JSON.parse(stderr.trim().split("\n").at(-1)!) as Probe["response"],
     }));
-    probes.set(kind, result);
+    probes.set(key, result);
   }
   return result;
 }
@@ -82,9 +84,12 @@ test("pino-http: a 500 logs one request-errored line with the same allowlisted r
   assert.equal(line.req!["url"], "/api/fight", "the query string is dropped on the error path too");
   assert.deepEqual(line.res, { statusCode: 500 });
   // The handler attaches the real cause (here body-parser's), so the line says what went wrong.
-  // Only the allowlisted keys are logged, not body-parser's own status, expose or encoding properties.
-  assert.deepEqual(Object.keys(line.err!).sort(), ["message", "stack", "type"]);
+  // Only the allowlisted keys are logged (status and statusCode are on it), not body-parser's own
+  // expose or encoding properties.
+  assert.deepEqual(Object.keys(line.err!).sort(), ["message", "stack", "status", "statusCode", "type"]);
+  assert.equal(line.err!["type"], "UnsupportedMediaTypeError");
   assert.equal(line.err!["message"], 'unsupported content encoding "bogus-encoding"');
+  assert.equal(line.err!["status"], 415);
   assert.doesNotMatch(raw, NO_SECRETS, "nothing from the headers, query string or client IP reaches the log");
 });
 
@@ -154,13 +159,59 @@ test("log level: the error's extra properties and credentials never reach the lo
   assert.doesNotMatch(raw, NO_SECRETS);
 });
 
-test("log level: the cause is serialized one level deep and stops", async () => {
+test("log level: the cause chain is serialized three levels deep and stops", async () => {
   const { lines, raw } = await probe("thrown-error");
-  const cause = lines.find((l) => l.msg === "request errored")!.err!["cause"] as Record<string, unknown>;
-  assert.deepEqual(Object.keys(cause).sort(), ["code", "message", "stack", "type"]);
-  assert.equal(cause["type"], "UpstreamError");
-  assert.ok(!("cause" in cause));
-  assert.doesNotMatch(raw, /deeper-cause-marker/);
+  const c1 = lines.find((l) => l.msg === "request errored")!.err!["cause"] as Record<string, unknown>;
+  assert.deepEqual(Object.keys(c1).sort(), ["cause", "code", "message", "stack", "type"]);
+  assert.equal(c1["type"], "UpstreamError");
+  const c2 = c1["cause"] as Record<string, unknown>;
+  const c3 = c2["cause"] as Record<string, unknown>;
+  assert.equal(c2["message"], "deeper-cause-marker");
+  assert.equal(c3["message"], "deepest-cause-marker");
+  assert.deepEqual(Object.keys(c2).sort(), ["cause", "message", "stack", "type"]);
+  assert.ok(!("cause" in c3), "the fourth cause is dropped");
+  assert.doesNotMatch(raw, /too-deep-cause-marker/);
+});
+
+test("server-error: credential-shaped text in a client header never reaches the log through the real /api/fight error handler", async () => {
+  // body-parser puts the Content-Encoding value into its error message, so this is client input
+  // that reaches the log line, its stack and the top-level msg.
+  const hostile = [
+    "https://:fakepw@host.example.test",
+    "https://user:fake'pw@host.example.test",
+    "postgres://user:fake)pw@host.example.test/db",
+    "postgres://user:fake pw@host.example.test/db",
+    "postgres://user:fakepw@[::1]:5432/db?sslmode=require&password=fakepw-query",
+  ];
+  for (const encoding of hostile) {
+    const { lines, raw, response } = await probe("server-error", encoding);
+    assert.equal(response.status, 500);
+    const line = lines.find((l) => l.msg === "request errored")!;
+    assert.equal(line.err!["type"], "UnsupportedMediaTypeError");
+    assert.match(line.err!["message"] as string, /\[redacted\]/);
+    assert.doesNotMatch(raw, /fakepw|fake'pw|fake\)pw|fake pw|::1/, encoding);
+  }
+});
+
+test("logger: the top-level msg and the err of the real logger are scrubbed", async () => {
+  const { lines, raw } = await probe("logger-error");
+  const errors = lines.filter((l) => l.level === 50);
+  assert.equal(errors.length, 5, "one line per logger.error call");
+  const [bareError, wrapped, explicit, hostileBare, hostileWrapped] = errors as [Line, Line, Line, Line, Line];
+  // pino takes msg from err.message when there is no message string; that msg is scrubbed too.
+  assert.equal(bareError.msg, "connect failed [redacted] with [redacted]");
+  assert.equal(wrapped.msg, "connect failed [redacted] with [redacted]");
+  assert.equal(explicit.msg, "explicit message");
+  for (const line of [bareError, wrapped, explicit]) {
+    assert.deepEqual(Object.keys(line.err!), ["type", "message", "code", "stack"]);
+    assert.equal(line.err!["message"], "connect failed [redacted] with [redacted]");
+  }
+  assert.doesNotMatch(raw, /user:pw|host:5432|sk-fake12345678|test-not-a-secret|u:p@host/);
+  // A message getter that throws must not break the call or the line.
+  assert.equal(hostileBare.err!["message"], "");
+  assert.equal(hostileWrapped.err!["message"], "");
+  assert.equal(typeof hostileBare.msg, "string");
+  assert.equal(typeof hostileWrapped.msg, "string");
 });
 
 test("errorHandler: the client still gets the exact 500 JSON body", async () => {

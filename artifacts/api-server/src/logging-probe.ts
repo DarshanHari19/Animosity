@@ -13,6 +13,12 @@
 //   PROBE_REQUEST=thrown-error  GET /boom on the same small app: the route throws an error that
 //                               carries sensitive-looking extra properties and a cause chain, and
 //                               the app's real error handler answers.
+//   PROBE_REQUEST=logger-error  No server: calls the real logger directly with errors, in the ways
+//                               that give pino a top-level msg of its own (logger.error(err),
+//                               logger.error({ err }), and an error whose message getter throws).
+//
+// PROBE_ENCODING sets the Content-Encoding header that server-error sends (default
+// "bogus-encoding"), so a test can put credential-shaped text in it.
 //
 // The last two build a small express app from the exports of ./app (the real request logger and the
 // real error handler) because the real routes cannot be made to throw an error with chosen
@@ -27,7 +33,7 @@ import app, { errorHandler, requestLogger } from "./app";
 import { logger } from "./lib/logger";
 
 const kind = process.env["PROBE_REQUEST"];
-const kinds = ["not-found", "server-error", "bad-json", "ok", "thrown-error"];
+const kinds = ["not-found", "server-error", "bad-json", "ok", "thrown-error", "logger-error"];
 if (!kind || !kinds.includes(kind)) throw new Error(`PROBE_REQUEST must be one of ${kinds.join(", ")}, got ${kind}`);
 
 class UpstreamError extends Error {
@@ -36,12 +42,28 @@ class UpstreamError extends Error {
   connectionString = "postgres://u:p@host/db";
 }
 
+if (kind === "logger-error") {
+  const failure = () => new UpstreamError("connect failed postgresql://user:pw@host:5432/db with sk-fake12345678");
+  logger.error(failure());
+  logger.error({ err: failure() });
+  logger.error({ err: failure() }, "explicit message");
+  const hostile = new Error("hostile");
+  Object.defineProperty(hostile, "message", { get() { throw new Error("getter boom"); } });
+  logger.error(hostile);
+  logger.error({ err: hostile });
+  process.stderr.write(`${JSON.stringify({ status: 0, body: "" })}\n`);
+  process.exit(0);
+}
+
 function smallApp() {
   const small = express();
   small.use(requestLogger);
   small.get("/ok", (_req, res) => { res.json({ ok: true }); });
   small.get("/boom", () => {
-    const deeper = new Error("deeper-cause-marker");
+    // Four causes down: the first three are logged, the fourth is not.
+    const tooDeep = new Error("too-deep-cause-marker");
+    const deepest = new Error("deepest-cause-marker", { cause: tooDeep });
+    const deeper = new Error("deeper-cause-marker", { cause: deepest });
     const cause = new UpstreamError("cause failed for postgresql://user:pw@host:5432/db");
     cause.cause = deeper;
     const error = new UpstreamError("upstream failed", { cause });
@@ -74,7 +96,7 @@ const response = kind === "not-found" ? await fetch(`${base}/api/nope?token=sekr
   : kind === "thrown-error" ? await fetch(`${base}/boom?token=sekrit-query`, { headers: secrets })
   : kind === "bad-json" ? await post("{", {})
   // The encoding value is client input and legitimately shows up in body-parser's error message.
-  : await post("{}", { "content-encoding": "bogus-encoding" });
+  : await post("{}", { "content-encoding": process.env["PROBE_ENCODING"] ?? "bogus-encoding" });
 const body = await response.text();
 process.stderr.write(`${JSON.stringify({ status: response.status, body })}\n`);
 await new Promise((resolve) => setTimeout(resolve, 100));

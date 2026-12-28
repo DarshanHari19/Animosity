@@ -21,7 +21,7 @@ function out(value: unknown): Record<string, unknown> {
   return errSerializer(value) as Record<string, unknown>;
 }
 
-test("errSerializer: keeps only type, message, code and stack of an Error", () => {
+test("errSerializer: keeps only the allowlisted keys of an Error", () => {
   const error = new UpstreamError("upstream failed");
   const result = out(error);
   assert.deepEqual(Object.keys(result), ["type", "message", "code", "stack"]);
@@ -67,14 +67,78 @@ test("scrubSecrets: redacts credentials in any other URL and keeps the scheme an
   assert.equal(scrubSecrets("amqp://guest:guest@mq:5672"), "amqp://[redacted]@mq:5672");
 });
 
-test("scrubSecrets: leaves URLs without credentials, and ordinary text, alone", () => {
+test("scrubSecrets: leaves URLs without an @, and ordinary text, alone", () => {
   for (const text of [
-    "https://api.example.test:8443/v1/path@2",
+    "https://api.example.test:8443/v1/path",
     "http://localhost:8080/api/fight",
     "mail me at someone@example.test",
     "plain message",
     "",
   ]) {
+    assert.equal(scrubSecrets(text), text);
+  }
+});
+
+test("scrubSecrets: an @ anywhere in a URL's run counts as credentials (over-redaction is the safe side)", () => {
+  assert.equal(scrubSecrets("https://registry.example.test/@scope/pkg failed"), "https://[redacted]@scope/pkg failed");
+});
+
+// Credential shapes that the first character-class rule let through. The passwords carry "fakepw"
+// (or a variant) so a leak is easy to see.
+const LEAKY_URLS = [
+  "https://:fakepw@host.example.test/x",
+  "amqp://:fakepw@host.example.test",
+  "https://user:fake'pw@host.example.test/x",
+  "postgres://user:fake)pw@host.example.test/db",
+  "postgres://user:fake pw@host.example.test/db",
+  "postgres://user:fakepw@[::1]:5432/db?sslmode=require&password=fakepw-query",
+  "postgresql://user:fakepw@[2001:db8::1]:5432/db?options=-c%20search_path%3Dfakepw",
+  "redis://:fakepw@[::1]:6379/0",
+];
+const LEAK_MARKER = /fakepw|fake'pw|fake\)pw|fake pw|pw@|::1|2001:db8/;
+
+test("scrubSecrets: no credential shape leaks, whatever the password contains", () => {
+  for (const url of LEAKY_URLS) {
+    const result = scrubSecrets(`connect to ${url} failed`);
+    assert.doesNotMatch(result, LEAK_MARKER, `${url} -> ${result}`);
+    assert.match(result, /^connect to .*\[redacted\]/, url);
+  }
+});
+
+test("scrubSecrets: database URLs are redacted whole, including the host, path and query string", () => {
+  assert.equal(scrubSecrets("a postgres://user:fake pw@[::1]:5432/db?sslmode=require&password=fakepw-query b"), "a [redacted] b");
+  assert.equal(scrubSecrets("a postgres://user:fakepw@host/db b"), "a [redacted] b");
+});
+
+test("errSerializer: no credential shape leaks through message, stack, code or cause", () => {
+  for (const url of LEAKY_URLS) {
+    const error = new Error(`message ${url}`, { cause: new Error(`cause ${url}`) });
+    error.stack = `Error: message ${url}\n    at somewhere (file:///fake.ts:1:1)`;
+    Object.defineProperty(error, "code", { value: url, enumerable: true });
+    const raw = JSON.stringify(out(error));
+    assert.doesNotMatch(raw, LEAK_MARKER, url);
+  }
+});
+
+test("scrubSecrets: redacts Bearer tokens, authorization and x-api-key headers, and sk- keys", () => {
+  const cases: Array<[string, string]> = [
+    ["sent Bearer fake-token-123456 to the api", "sent Bearer [redacted] to the api"],
+    ["authorization: Basic ZmFrZTpmYWtl rejected", "authorization: [redacted] rejected"],
+    ["Authorization: Bearer fake-token-123456", "Authorization: [redacted]"],
+    ["x-api-key: fake-key-123456 rejected", "x-api-key: [redacted] rejected"],
+    ["key sk-fake12345678 and sk-ant-api03-fake_key-123456 end", "key [redacted] and [redacted] end"],
+    ["GET /v1?api_key=fake-value&x=1", "GET /v1?api_key=[redacted]&x=1"],
+    ["GET /v1?apikey=fake-value", "GET /v1?apikey=[redacted]"],
+    ["token=fake-value password=fake-value passwd=fake-value secret=fake-value", "token=[redacted] password=[redacted] passwd=[redacted] secret=[redacted]"],
+    ["client_secret=fake-value&access_token=fake-value", "client_secret=[redacted]&access_token=[redacted]"],
+    ['{"password":"fake-value","other":1}', '{"password":"[redacted]","other":1}'],
+    ['password="fake-value"', 'password="[redacted]"'],
+  ];
+  for (const [input, expected] of cases) assert.equal(scrubSecrets(input), expected, input);
+});
+
+test("scrubSecrets: leaves ordinary text that only resembles those shapes alone", () => {
+  for (const text of ["the token expired", "an sk- prefix", "sk-short", "Bearer", "password reset sent", "authorization failed"]) {
     assert.equal(scrubSecrets(text), text);
   }
 });
@@ -88,25 +152,153 @@ test("errSerializer: caps message at 2000 and stack at 4000 characters", () => {
 });
 
 test("errSerializer: the cap cannot cut a secret open, because the scrub runs first", () => {
-  const error = new Error("x".repeat(1990) + " postgres://user:pw@host/db");
+  // The credentials span raw offsets 1992-2003, so a cut at 2000 made before the scrub would land
+  // inside them and leave "user:p" behind. The text after the URL keeps the result above the cap.
+  const error = new Error("x".repeat(1980) + " https://user:pw@host/db " + "y".repeat(3000));
   const message = out(error)["message"] as string;
-  assert.ok(message.length <= 2000);
+  assert.equal(message.length, 2000);
+  assert.match(message, /https:\/\/\[redacted\]@$/, "the 2000 cut falls just after the redacted credentials");
   assert.doesNotMatch(message, /user|pw@/);
 });
 
-test("errSerializer: follows cause one level deep with the same allowlist and stops", () => {
-  const deepest = new Error("deepest-marker");
-  const middle = new UpstreamError("middle failed postgres://u:p@host/db");
-  middle.cause = deepest;
-  const top = new UpstreamError("top failed");
-  top.cause = middle;
+test("errSerializer: a secret straddling the pre-cap cut is not left half redacted", () => {
+  // Input is cut to four times the cap (8000 characters) before the scrub. The long keys shrink to
+  // "[redacted]" so that the end of the cut text stays inside the final cap and can be seen. The
+  // cut falls inside the password, after "https://user:fa" / "postgres://user:fa".
+  const shrinking = ("sk-" + "a".repeat(200) + " ").repeat(39); // 7956 characters
+  for (const url of ["https://user:fakepw@host/db", "postgres://user:fakepw@host/db"]) {
+    const filler = "x".repeat(8000 - 15 - shrinking.length);
+    const message = out(new Error(shrinking + filler + url))["message"] as string;
+    assert.ok(message.length > 400 && message.length < 2000, `${message.length}`);
+    assert.doesNotMatch(message, /user|fa/);
+    assert.match(message, /\[redacted\]$/);
+  }
+});
+
+test("errSerializer: input is cut to four times the cap before the scrub, which bounds the cost", () => {
+  const error = new Error("a".repeat(100_000));
+  error.stack = "b".repeat(100_000);
+  const result = out(error);
+  assert.equal((result["message"] as string).length, 2000);
+  assert.equal((result["stack"] as string).length, 4000);
+});
+
+test("scrubSecrets: 16 KB of adversarial input is scrubbed fast", () => {
+  const size = 16 * 1024;
+  const fill = (unit: string) => unit.repeat(Math.ceil(size / unit.length)).slice(0, size);
+  const inputs: Record<string, string> = {
+    dots: fill("a."),
+    dashes: fill("a-"),
+    schemes: fill("http://"),
+    databases: fill("postgres://"),
+    databasesWithSpaces: fill("postgres://u:p w "),
+    schemeColons: fill("://"),
+    longScheme: "a".repeat(size - 3) + "://",
+    ats: "@".repeat(size),
+    bearer: fill("Bearer "),
+    bearerSpaces: "Bearer" + " ".repeat(size),
+    keywords: fill("password="),
+    quotedKeywords: fill('password="'),
+    headers: fill("authorization:"),
+    keys: fill("sk-"),
+    tabs: fill("token\t"),
+    urlsPerRun: fill("http://a "),
+    mixed: fill("https://u:p@[::1]/?password=x&token=y Bearer sk-aaaaaaaaaa "),
+  };
+  scrubSecrets("warm up http://u:p@h password=x Bearer abc sk-abcdefghij"); // let the JIT settle first
+  for (const [name, input] of Object.entries(inputs)) {
+    const started = performance.now();
+    scrubSecrets(input);
+    const elapsed = performance.now() - started;
+    // Linear work takes a few milliseconds at most; a quadratic rule on 16 KB takes seconds.
+    // The bound is loose on purpose so a loaded machine does not make it flaky.
+    assert.ok(elapsed < 150, `${name}: ${elapsed.toFixed(1)} ms`);
+  }
+});
+
+test("errSerializer: type is scrubbed and capped, for the error and for its cause", () => {
+  class Named extends Error {}
+  Object.defineProperty(Named, "name", { value: "postgres://user:fakepw@host/db" });
+  const error = new Named("top", { cause: new Named("inner") });
+  const result = out(error);
+  assert.equal(result["type"], "[redacted]");
+  assert.equal((result["cause"] as Record<string, unknown>)["type"], "[redacted]");
+  const shaped = out({ type: "T".repeat(5000), message: "m" });
+  assert.equal((shaped["type"] as string).length, 200);
+});
+
+test("errSerializer: follows cause three levels deep with the same allowlist, and stops", () => {
+  const level4 = new Error("level4-marker");
+  const level3 = new UpstreamError("level3 failed postgres://u:p@host/db", { cause: level4 });
+  const level2 = new UpstreamError("level2 failed", { cause: level3 });
+  const level1 = new UpstreamError("level1 failed", { cause: level2 });
+  const top = new UpstreamError("top failed", { cause: level1 });
   const result = out(top);
-  const cause = result["cause"] as Record<string, unknown>;
-  assert.deepEqual(Object.keys(cause), ["type", "message", "code", "stack"]);
-  assert.equal(cause["type"], "UpstreamError");
-  assert.equal(cause["message"], "middle failed [redacted]");
-  assert.ok(!("cause" in cause), "the cause of the cause is dropped");
-  assert.doesNotMatch(JSON.stringify(result), /deepest-marker|test-not-a-secret|u:p@host/);
+  const c1 = result["cause"] as Record<string, unknown>;
+  const c2 = c1["cause"] as Record<string, unknown>;
+  const c3 = c2["cause"] as Record<string, unknown>;
+  assert.equal(c1["message"], "level1 failed");
+  assert.equal(c2["message"], "level2 failed");
+  assert.equal(c3["message"], "level3 failed [redacted]");
+  for (const level of [c1, c2, c3]) assert.deepEqual(Object.keys(level).filter((k) => k !== "cause"), ["type", "message", "code", "stack"]);
+  assert.ok(!("cause" in c3), "the fourth cause is dropped");
+  assert.doesNotMatch(JSON.stringify(result), /level4-marker|test-not-a-secret|u:p@host/);
+});
+
+test("errSerializer: a cause cycle terminates", () => {
+  const a = new Error("a");
+  const b = new Error("b", { cause: a });
+  a.cause = b;
+  const first = out(a)["cause"] as Record<string, unknown>;
+  assert.equal(first["message"], "b");
+  assert.ok(!("cause" in first), "the cycle back to a is cut");
+  const self = new Error("self");
+  self.cause = self;
+  assert.ok(!("cause" in out(self)));
+});
+
+test("errSerializer: also keeps status, statusCode, errno, syscall, address and port", () => {
+  const error = Object.assign(new Error("connect ECONNREFUSED"), {
+    code: "ECONNREFUSED", errno: -61, syscall: "connect", address: "127.0.0.1", port: 5432, status: 502, statusCode: 502,
+    config: { url: "config-marker" }, headers: { a: "headers-marker" }, request: "request-marker", response: "response-marker",
+    detail: "detail-marker", params: "params-marker", query: "query-marker",
+  });
+  const result = out(error);
+  assert.deepEqual(Object.keys(result), ["type", "message", "code", "status", "statusCode", "errno", "syscall", "address", "port", "stack"]);
+  assert.equal(result["errno"], -61);
+  assert.equal(result["syscall"], "connect");
+  assert.equal(result["address"], "127.0.0.1");
+  assert.equal(result["port"], 5432);
+  assert.equal(result["status"], 502);
+  assert.doesNotMatch(JSON.stringify(result), /marker/);
+});
+
+test("errSerializer: those extra fields keep their types, and strings are scrubbed and capped", () => {
+  const error = Object.assign(new Error("x"), { errno: "not-a-number", port: "5432", status: "502", syscall: "s".repeat(1000), address: "postgres://user:fakepw@host/db" });
+  const result = out(error);
+  assert.ok(!("errno" in result) && !("port" in result) && !("status" in result));
+  assert.equal((result["syscall"] as string).length, 200);
+  assert.equal(result["address"], "[redacted]");
+});
+
+test("errSerializer: an AggregateError keeps its first three errors, allowlisted the same way", () => {
+  const inner = (n: number) => new UpstreamError(`inner ${n} postgres://u:p@host/db`);
+  const aggregate = new AggregateError([inner(1), inner(2), inner(3), inner(4)], "all failed");
+  const result = out(aggregate);
+  const errors = result["errors"] as Array<Record<string, unknown>>;
+  assert.equal(errors.length, 3);
+  assert.deepEqual(errors.map((e) => e["message"]), ["inner 1 [redacted]", "inner 2 [redacted]", "inner 3 [redacted]"]);
+  assert.deepEqual(Object.keys(errors[0]!), ["type", "message", "code", "stack"]);
+  assert.doesNotMatch(JSON.stringify(result), /test-not-a-secret|u:p@host|inner 4/);
+  assert.ok(!("errors" in out(new Error("plain"))));
+});
+
+test("errSerializer: a wide, deep tree is bounded", () => {
+  const leaf = () => new AggregateError([new Error("l1"), new Error("l2"), new Error("l3")], "leaf");
+  const mid = () => new AggregateError([leaf(), leaf(), leaf()], "mid", { cause: leaf() });
+  const top = new AggregateError([mid(), mid(), mid()], "top", { cause: mid() });
+  const text = JSON.stringify(out(top));
+  assert.ok(text.length < 60_000, `${text.length} characters`);
 });
 
 test("errSerializer: a cause that is not an Error is reduced to a scrubbed string message", () => {
