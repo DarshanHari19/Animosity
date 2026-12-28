@@ -40,8 +40,11 @@ Known and deliberately not done in the prototype; none of them blocks a rig bein
 
 - **Lion's hold on a swimmer** (`quad>swimmer`, and its `/larger` variant for a swimmer twice its height) is judged
   on the contact sheets (`holds-*`), not by a test beyond the face and grip limits.
-- **Elephant's fast window** (`QUICK`) covers its body as well as its trunk; it should be narrowed to the trunk
-  and what hangs off it.
+- **Elephant's fast window** (`QUICK`) covers its body as well as its trunk, and it has to: the body really is fast
+  there. Narrowed to the head, or to the neck (head, trunk, jaw and ears), the snap audit over the 23 pairs with an
+  elephant (four sequences, sand, both sizes) found about 70 faults (69 to 71 depending on the narrowing), where it finds none now: the `back` anchor on
+  bites and finishes (about 750 ms) and the `leg` anchor on charges and hits (about 518 ms) move past their limits.
+  Leave it as it is.
 - **Croc's near foreleg** is declared off the ground for longer than the roll needs; trim the window.
 - **Strike and dodge cost.** Strikes and dodges are placed in closed form from `strikes.ts` (`BLOWS`: per ordered
   body-type pair and move, which anchor of the victim the blow lands on and who is painted in front); there is
