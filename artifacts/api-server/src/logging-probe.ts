@@ -16,6 +16,11 @@
 //   PROBE_REQUEST=logger-error  No server: calls the real logger directly with errors, in the ways
 //                               that give pino a top-level msg of its own (logger.error(err),
 //                               logger.error({ err }), and an error whose message getter throws).
+//   PROBE_REQUEST=server-errors Like server-error, once for each Content-Encoding in PROBE_ENCODINGS
+//                               (a JSON array), one after the other on the same server.
+//   PROBE_REQUEST=logger-secrets No server: for each string in PROBE_SECRETS (a JSON array), the real
+//                               logger logs new Error(s), { err: new Error(s) } and a function err
+//                               whose message is s, so the test can look for s anywhere in the output.
 //
 // PROBE_ENCODING sets the Content-Encoding header that server-error sends (default
 // "bogus-encoding"), so a test can put credential-shaped text in it.
@@ -33,7 +38,7 @@ import app, { errorHandler, requestLogger } from "./app";
 import { logger } from "./lib/logger";
 
 const kind = process.env["PROBE_REQUEST"];
-const kinds = ["not-found", "server-error", "bad-json", "ok", "thrown-error", "logger-error"];
+const kinds = ["not-found", "server-error", "server-errors", "bad-json", "ok", "thrown-error", "logger-error", "logger-secrets"];
 if (!kind || !kinds.includes(kind)) throw new Error(`PROBE_REQUEST must be one of ${kinds.join(", ")}, got ${kind}`);
 
 class UpstreamError extends Error {
@@ -62,6 +67,21 @@ if (kind === "logger-error") {
   // there is a message while get returns one: pino still derives msg from err.message for both.
   logger.error({ err: Object.assign(function failing() {}, { message: "failed with password=fakepw" }) });
   logger.error({ err: new Proxy({}, { has: () => false, get: (_target, key) => (key === "message" ? "failed with password=fakepw" : undefined) }) });
+  // An error-like object that is not an Error gets a gated msg too; a call with no error is left alone.
+  logger.error({ message: "plain failure", requestId: "r-1" });
+  logger.info({ requestId: "r-2" });
+  logger.error({ err: new Error("with own msg"), msg: "own msg" });
+  process.stderr.write(`${JSON.stringify({ status: 0, body: "" })}\n`);
+  process.exit(0);
+}
+
+if (kind === "logger-secrets") {
+  const secrets = JSON.parse(process.env["PROBE_SECRETS"] ?? "[]") as string[];
+  for (const secret of secrets) {
+    logger.error(new Error(secret));
+    logger.error({ err: new Error(secret) });
+    logger.error({ err: Object.assign(function failing() {}, { message: secret }) });
+  }
   process.stderr.write(`${JSON.stringify({ status: 0, body: "" })}\n`);
   process.exit(0);
 }
@@ -72,9 +92,9 @@ function smallApp() {
   small.get("/ok", (_req, res) => { res.json({ ok: true }); });
   small.get("/boom", () => {
     // Four causes down: the first three are logged, the fourth is not.
-    const tooDeep = new Error("too-deep-cause-marker");
-    const deepest = new Error("deepest-cause-marker", { cause: tooDeep });
-    const deeper = new Error("deeper-cause-marker", { cause: deepest });
+    const tooDeep = new Error("too-deep-marker");
+    const deepest = new Error("deepest-marker", { cause: tooDeep });
+    const deeper = new Error("deeper-marker", { cause: deepest });
     const cause = new UpstreamError("cause failed for postgresql://user:pw@host:5432/db");
     cause.cause = deeper;
     const error = new UpstreamError("upstream failed", { cause });
@@ -102,12 +122,18 @@ const secrets = { authorization: "Bearer sekrit-auth", cookie: "sid=sekrit-cooki
 const base = `http://127.0.0.1:${port}`;
 const post = (body: string, headers: Record<string, string>) =>
   fetch(`${base}/api/fight?token=sekrit-query`, { method: "POST", body, headers: { ...secrets, "content-type": "application/json", ...headers } });
+// The encoding value is client input and shows up in body-parser's error message.
+const encodings: string[] = kind === "server-errors" ? JSON.parse(process.env["PROBE_ENCODINGS"] ?? "[]") : [process.env["PROBE_ENCODING"] ?? "bogus-encoding"];
+const failing = async () => {
+  let last: Response | undefined;
+  for (const encoding of encodings) last = await post("{}", { "content-encoding": encoding });
+  return last!;
+};
 const response = kind === "not-found" ? await fetch(`${base}/api/nope?token=sekrit-query`, { headers: secrets })
   : kind === "ok" ? await fetch(`${base}/ok?token=sekrit-query`, { headers: secrets })
   : kind === "thrown-error" ? await fetch(`${base}/boom?token=sekrit-query`, { headers: secrets })
   : kind === "bad-json" ? await post("{", {})
-  // The encoding value is client input and legitimately shows up in body-parser's error message.
-  : await post("{}", { "content-encoding": process.env["PROBE_ENCODING"] ?? "bogus-encoding" });
+  : await failing();
 const body = await response.text();
 process.stderr.write(`${JSON.stringify({ status: response.status, body })}\n`);
 await new Promise((resolve) => setTimeout(resolve, 100));

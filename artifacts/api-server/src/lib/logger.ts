@@ -1,5 +1,5 @@
 import pino from "pino";
-import { errSerializer, safeLogMessage } from "./err-serializer";
+import { errSerializer, implicitMessage } from "./err-serializer";
 
 const isProduction = process.env.NODE_ENV === "production";
 
@@ -9,17 +9,11 @@ export const logger = pino({
   hooks: {
     // With no message string, pino sets the top-level `msg` to err.message for logger.error(err) and
     // logger.error({ err }). `msg` does not go through the err serializer, so the raw message would
-    // reach the log. Give pino the scrubbed message instead; leave every other call alone.
+    // reach the log. implicitMessage gives pino the gated message (or "error") for those calls, so
+    // pino never reads err.message itself; every other call is left alone.
     logMethod(args, method) {
-      const [first, second] = args as unknown[];
-      if (second === undefined) {
-        const source = first instanceof Error ? first : (first as { err?: unknown; msg?: unknown } | null)?.err;
-        const own = first instanceof Error ? undefined : (first as { msg?: unknown } | null)?.msg;
-        if (own === undefined) {
-          const message = safeLogMessage(source);
-          if (message !== undefined) (args as unknown[])[1] = message;
-        }
-      }
+      const message = implicitMessage(args);
+      if (message !== undefined) (args as unknown[])[1] = message;
       method.apply(this, args);
     },
   },

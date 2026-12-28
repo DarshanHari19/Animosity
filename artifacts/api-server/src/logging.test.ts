@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import { LEAKY } from "./leak-shapes";
 
 const run = promisify(execFile);
 
@@ -12,8 +13,9 @@ type Probe = { lines: Line[]; raw: string; response: { status: number; body: str
 // given kind (see logging-probe.ts) and returns the parsed log lines and what the client received.
 // One child process per kind.
 const probes = new Map<string, Promise<Probe>>();
-function probe(kind: "not-found" | "server-error" | "bad-json" | "ok" | "thrown-error" | "logger-error", encoding = ""): Promise<Probe> {
-  const key = `${kind}:${encoding}`;
+type Kind = "not-found" | "server-error" | "server-errors" | "bad-json" | "ok" | "thrown-error" | "logger-error" | "logger-secrets";
+function probe(kind: Kind, extra: Record<string, string> = {}): Promise<Probe> {
+  const key = `${kind}:${JSON.stringify(extra)}`;
   let result = probes.get(key);
   if (!result) {
     result = run(process.execPath, ["--import", "tsx", "src/logging-probe.ts"], {
@@ -23,7 +25,7 @@ function probe(kind: "not-found" | "server-error" | "bad-json" | "ok" | "thrown-
         NODE_ENV: "production",
         LOG_LEVEL: "info",
         PROBE_REQUEST: kind,
-        ...(encoding ? { PROBE_ENCODING: encoding } : {}),
+        ...extra,
         // The db module only needs the variable to exist; the probe requests never open a connection.
         DATABASE_URL: "postgres://probe:probe@127.0.0.1:1/probe",
       },
@@ -85,11 +87,15 @@ test("pino-http: a 500 logs one request-errored line with the same allowlisted r
   assert.deepEqual(line.res, { statusCode: 500 });
   // The handler attaches the real cause (here body-parser's), so the line says what went wrong.
   // Only the allowlisted keys are logged (status and statusCode are on it), not body-parser's own
-  // expose or encoding properties.
+  // expose or encoding properties. Its message quotes the client's header, so the gate withholds it;
+  // the type and the status still say what failed.
   assert.deepEqual(Object.keys(line.err!).sort(), ["message", "stack", "status", "statusCode", "type"]);
   assert.equal(line.err!["type"], "UnsupportedMediaTypeError");
-  assert.equal(line.err!["message"], 'unsupported content encoding "bogus-encoding"');
+  assert.equal(line.err!["message"], "[message withheld]");
   assert.equal(line.err!["status"], 415);
+  assert.equal((line.err!["stack"] as string).split("\n")[0], "UnsupportedMediaTypeError: [message withheld]");
+  assert.match(line.err!["stack"] as string, /\n {4}at /, "its frames are kept");
+  assert.equal(line.msg, "request errored");
   assert.doesNotMatch(raw, NO_SECRETS, "nothing from the headers, query string or client IP reaches the log");
 });
 
@@ -142,7 +148,7 @@ test("log level: a thrown route error is logged at error with an allowlisted err
   assert.equal(err["message"], "upstream failed");
   assert.equal(err["code"], "ECONNREFUSED");
   assert.equal(typeof err["stack"], "string");
-  assert.match(err["stack"] as string, /upstream failed/);
+  assert.match(err["stack"] as string, /^UpstreamError: upstream failed\n {4}at /);
 });
 
 test("log level: the error's extra properties and credentials never reach the log", async () => {
@@ -152,10 +158,10 @@ test("log level: the error's extra properties and credentials never reach the lo
   assert.doesNotMatch(raw, /test-not-a-secret/);
   assert.doesNotMatch(raw, /u:p@host/);
   assert.ok(!("config" in err) && !("connectionString" in err));
-  // A line holding a database URL is redacted whole, in the message and in the stack that repeats it.
+  // A message holding a database URL is withheld, in the message and in the stack header built from it.
   const cause = err["cause"] as Record<string, unknown>;
-  assert.equal(cause["message"], "[redacted: possible secret]");
-  assert.equal((cause["stack"] as string).split("\n")[0], "UpstreamError: [redacted: possible secret]", "the stack header is rebuilt from the type and the redacted message");
+  assert.equal(cause["message"], "[message withheld]");
+  assert.equal((cause["stack"] as string).split("\n")[0], "UpstreamError: [message withheld]", "the stack header is built from the type and the gated message");
   assert.match(cause["stack"] as string, /\n {4}at /, "its stack frames are kept");
   assert.doesNotMatch(raw, /user:pw|host:5432/);
   assert.doesNotMatch(raw, NO_SECRETS);
@@ -168,62 +174,87 @@ test("log level: the cause chain is serialized three levels deep and stops", asy
   assert.equal(c1["type"], "UpstreamError");
   const c2 = c1["cause"] as Record<string, unknown>;
   const c3 = c2["cause"] as Record<string, unknown>;
-  assert.equal(c2["message"], "deeper-cause-marker");
-  assert.equal(c3["message"], "deepest-cause-marker");
+  assert.equal(c2["message"], "deeper-marker");
+  assert.equal(c3["message"], "deepest-marker");
   assert.deepEqual(Object.keys(c2).sort(), ["cause", "message", "stack", "type"]);
   assert.ok(!("cause" in c3), "the fourth cause is dropped");
-  assert.doesNotMatch(raw, /too-deep-cause-marker/);
+  assert.doesNotMatch(raw, /too-deep-marker/);
 });
 
-test("server-error: credential-shaped text in a client header never reaches the log through the real /api/fight error handler", async () => {
+test("server-error: every leak shape in a client header stays out of the log through the real /api/fight error handler", async () => {
   // body-parser puts the Content-Encoding value into its error message, so this is client input
-  // that reaches the log line, its stack and the top-level msg.
-  const hostile = [
-    "https://:fakepw@host.example.test",
-    "https://user:fake'pw@host.example.test",
-    "postgres://user:fake)pw@host.example.test/db",
-    "postgres://user:fake pw@host.example.test/db",
-    "postgres://user:fakepw@[::1]:5432/db?sslmode=require&password=fakepw-query",
-  ];
-  for (const encoding of hostile) {
-    const { lines, raw, response } = await probe("server-error", encoding);
+  // that reaches the log line, its stack and the top-level msg. Only the shapes a header can carry.
+  const encodings = LEAKY.filter((shape) => /^[\x20-\x7e]{1,3000}$/.test(shape) && shape.trim() === shape);
+  assert.ok(encodings.length > 40, "most shapes can be sent in a header");
+  // POST /api/fight is limited to 10 requests a minute per client, so each process sends at most 9.
+  let errored = 0;
+  for (let from = 0; from < encodings.length; from += 9) {
+    const chunk = encodings.slice(from, from + 9);
+    const { lines, raw, response } = await probe("server-errors", { PROBE_ENCODINGS: JSON.stringify(chunk) });
     assert.equal(response.status, 500);
-    const line = lines.find((l) => l.msg === "request errored")!;
-    assert.equal(line.err!["type"], "UnsupportedMediaTypeError");
-    assert.equal(line.err!["message"], "[redacted: possible secret]");
-    assert.doesNotMatch(raw, /fakepw|fake'pw|fake\)pw|fake pw|::1/, encoding);
+    const failed = lines.filter((l) => l.msg === "request errored");
+    assert.equal(failed.length, chunk.length, "one errored line per request");
+    for (const line of failed) {
+      assert.equal(line.level, 50);
+      assert.equal(line.err!["type"], "UnsupportedMediaTypeError");
+      assert.equal(line.err!["message"], "[message withheld]");
+    }
+    assert.doesNotMatch(raw, /fake/, chunk.join(" | "));
+    errored += failed.length;
   }
+  assert.equal(errored, encodings.length);
 });
 
-test("logger: the top-level msg and the err of the real logger are scrubbed", async () => {
+test("logger: every leak shape stays out of the real logger's msg and err, for an Error, an err and a function err", async () => {
+  const { lines, raw } = await probe("logger-secrets", { PROBE_SECRETS: JSON.stringify(LEAKY) });
+  assert.equal(lines.length, LEAKY.length * 3, "one line per logger.error call");
+  for (const line of lines) {
+    assert.equal(line.level, 50);
+    assert.equal(typeof line.msg, "string", "pino always has a msg we gave it");
+    assert.ok(typeof line.err!["message"] === "string");
+  }
+  assert.doesNotMatch(raw, /fake/);
+});
+
+test("logger: the top-level msg and the err of the real logger are gated", async () => {
   const { lines, raw } = await probe("logger-error");
   const errors = lines.filter((l) => l.level === 50);
-  assert.equal(errors.length, 9, "one line per logger.error call");
-  const [bareError, wrapped, explicit, hostileBare, hostileWrapped, objectMessage, shifty, fromFunction, fromProxy] = errors as [Line, Line, Line, Line, Line, Line, Line, Line, Line];
-  // pino takes msg from err.message when there is no message string; that msg is redacted too.
-  assert.equal(bareError.msg, "[redacted: possible secret]");
-  assert.equal(wrapped.msg, "[redacted: possible secret]");
+  assert.equal(errors.length, 11, "one line per logger.error call");
+  const [bareError, wrapped, explicit, hostileBare, hostileWrapped, objectMessage, shifty, fromFunction, fromProxy, errorLike, ownMsg] = errors as [Line, Line, Line, Line, Line, Line, Line, Line, Line, Line, Line];
+  // pino takes msg from err.message when there is no message string; we give it the gated message
+  // so pino never reads err.message itself.
+  assert.equal(bareError.msg, "[message withheld]");
+  assert.equal(wrapped.msg, "[message withheld]");
   assert.equal(explicit.msg, "explicit message");
   for (const line of [bareError, wrapped, explicit]) {
     assert.deepEqual(Object.keys(line.err!), ["type", "message", "code", "stack"]);
-    assert.equal(line.err!["message"], "[redacted: possible secret]");
+    assert.equal(line.err!["message"], "[message withheld]");
   }
-  // A message getter that throws must not break the call or the line.
-  assert.equal(hostileBare.err!["message"], "");
-  assert.equal(hostileWrapped.err!["message"], "");
-  assert.equal(hostileBare.msg, "");
-  assert.equal(typeof hostileWrapped.msg, "string");
+  // A message getter that throws must not break the call or the line: nothing to show, so msg is "error".
+  for (const line of [hostileBare, hostileWrapped]) {
+    assert.equal(line.err!["message"], "");
+    assert.equal(line.msg, "error");
+  }
   // An object message is replaced in msg and in err, so its config and headers never get out.
-  assert.equal(objectMessage.msg, "[non-string message]");
-  assert.equal(objectMessage.err!["message"], "[non-string message]");
-  // A getter that answers differently the second time: msg has the first answer, err the second, redacted.
+  assert.equal(objectMessage.msg, "error");
+  assert.equal(objectMessage.err!["message"], "");
+  // A getter that answers differently the second time: msg has the first answer, err the second, gated.
   assert.equal(shifty.msg, "first read");
-  assert.equal(shifty.err!["message"], "[redacted: possible secret]");
+  assert.equal(shifty.err!["message"], "[message withheld]");
   // pino reads err.message for msg even when err is a function, or a Proxy whose has trap says no.
   for (const line of [fromFunction, fromProxy]) {
-    assert.equal(line.msg, "[redacted: possible secret]");
-    assert.equal(line.err!["message"], "[redacted: possible secret]");
+    assert.equal(line.msg, "[message withheld]");
+    assert.equal(line.err!["message"], "[message withheld]");
   }
+  // An error-like object that is not an Error gets a gated msg; the object's own keys are the caller's.
+  assert.equal(errorLike.msg, "plain failure");
+  assert.equal(errorLike["requestId"], "r-1");
+  // An error with a msg of its own keeps it.
+  assert.equal(ownMsg.msg, "own msg");
+  assert.equal(ownMsg.err!["message"], "with own msg");
+  // A call with no error is left alone: no msg is made up for it.
+  const unrelated = lines.find((l) => l.level === 30 && l["requestId"] === "r-2")!;
+  assert.ok(unrelated && !("msg" in unrelated));
   assert.doesNotMatch(raw, /user:pw|host:5432|sk-fake12345678|test-not-a-secret|u:p@host|fakepw/);
 });
 
