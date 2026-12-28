@@ -198,10 +198,10 @@ doi:10.1016/j.zool.2012.04.007. The abstract confirms 2,128 N as the maximum
 theoretical anterior bite over the series (73–285 cm total length, 36 to 2,128 N
 anterior and 170 to 5,914 N posterior). The Builder could not read the full text
 (paywalled; the author's open thesis copy sat behind a bot challenge). Review
-checked it: the paper gives 192,976 g and 285 cm for the largest shark, sex
-unverified. Open question: that is a single specimen, probably female, and the
-other animals use male masses. Is it representative, or does the profile need a
-different source? Owner terrain decision for when it is added: land cannot,
+confirmed 192,976 g and 285 cm for the largest shark from openly readable
+material (not a full-text read); the specimen's sex is unverified. Open question:
+is a single specimen representative when the other animals use male masses, or
+does the profile need a different source? Owner terrain decision for when it is added: land cannot,
 shallow water full, deep water full, citing habitat-use sources (Daly et al.
 2014, *PLOS ONE*; NOAA species guide) the way existing rows do. The great white
 stays `cannot` in shallows. Use the anterior bite only; the posterior value stays
@@ -213,7 +213,7 @@ cited by Noonan, Prout & Hayssen (2017), *Mammalian Species*,
 doi:10.1093/mspecies/sex012. Read in Duplaix (p. 508): "Adult males ... weigh
 26-32 kg ... These are tentative data as the actual size of the 'giant' otter has
 raised much speculation." Review confirmed the range in Noonan et al. (2017) and
-that the captive maximum is 22.5 kg (Rosas et al. 2009, as cited there).
+that the captive male maximum is 22.5 kg (Rosas et al. 2009, as cited there).
 Duplaix's Table III (p. 510) also has one individually weighed adult male, 24 kg
 (Sanderson 1950). Open question: which value represents an adult male, one
 animal, a range endpoint or midpoint, or a captive figure? A bite of 414.6 N

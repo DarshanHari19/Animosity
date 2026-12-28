@@ -93,7 +93,7 @@ are model assumptions: the jaguar's shallow-water `full` rests on Pantanal
 aquatic habitat use (Eriksson et al. 2022), the wolf's `hampered` (not `cannot`)
 water levels on coastal wolves crossing water between islands (Stronen et al.
 2014), and the hyena and bison have no water-use source at all. None is `cannot`,
-so none of these four can gate a matchup. The bison has no bite value (null, like
+so none of these four introduces an environmental gate (temperament still gates realistic-mode engagement, below). The bison has no bite value (null, like
 the other null-bite animals); its horns are not scored, so its score is mass and
 environment only. The jaguar's mass is the Pantanal floodplain population (forest
 jaguars are much lighter) and the hyena's is a pooled southern-Africa sample of
@@ -115,8 +115,8 @@ but not scored, and has no source entry.
 
 Bull shark and giant otter were also proposed for batch 1 and stay out of the
 roster for now. Bull shark: the specimen's sex is unverified, and it is one
-specimen (probably female) while the other animals use male masses, so whether it
-is representative is open. Giant otter: the historical adult-male range of 26–32
+specimen while the other animals use male masses, so whether it is representative
+is open. Giant otter: the historical adult-male range of 26–32
 kg is confirmed, so the open question is which value to use as the representative
 mass (SOURCES.md, roster batch 1). The owner's bull shark terrain decision (land
 cannot, shallow full, deep full) is recorded there for when they are added.

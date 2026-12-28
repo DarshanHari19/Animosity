@@ -189,7 +189,14 @@ test("realistic mode: the Gorilla (avoids, bluffs) engages the three aggressive 
   // The labels are what decide this: the bison and the three predators carry unsourced (tier null) temperaments.
   assert.deepEqual(batch.map(n => animal(n).temperament), ["aggressive", "aggressive", "aggressive", "defensive"]);
   // Forced fights skip the behavior check entirely, so the bison fights the Gorilla there.
-  assert.notEqual(scoreMatchup(gorilla, animal("American plains bison"), ctx("land", "forced_fight")).outcome.kind, "no_engagement");
+  const bison = animal("American plains bison");
+  for (const [a, b] of [[gorilla, bison], [bison, gorilla]] as const) {
+    const forced = scoreMatchup(a, b, ctx("land", "forced_fight"));
+    assert.deepEqual(forced.outcome, { kind: "favored", animal: "American plains bison" }, `${a.name} vs ${b.name}`);
+    assert.equal(forced.deciding_factor, "fighting_ability");
+    assert.notEqual(forced.advantage_score, null);
+    assert.ok(Math.abs(Math.abs(forced.advantage_score!) - 0.8 * Math.log2(816 / 168)) < 1e-12, "mass alone: no bite, no environment factor");
+  }
 });
 
 test("swap-order symmetry holds for every batch-1 pairing, terrain and mode", () => {
