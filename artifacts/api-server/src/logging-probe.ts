@@ -58,6 +58,10 @@ if (kind === "logger-error") {
   const shifty = new Error("x");
   Object.defineProperty(shifty, "message", { get() { reads++; return reads === 1 ? "first read" : "second read postgresql://user:pw@host:5432/db"; } });
   logger.error(shifty);
+  // An err that is a function with a credential message, and a Proxy whose has trap denies that
+  // there is a message while get returns one: pino still derives msg from err.message for both.
+  logger.error({ err: Object.assign(function failing() {}, { message: "failed with password=fakepw" }) });
+  logger.error({ err: new Proxy({}, { has: () => false, get: (_target, key) => (key === "message" ? "failed with password=fakepw" : undefined) }) });
   process.stderr.write(`${JSON.stringify({ status: 0, body: "" })}\n`);
   process.exit(0);
 }

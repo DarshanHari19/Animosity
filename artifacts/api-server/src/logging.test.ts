@@ -155,7 +155,7 @@ test("log level: the error's extra properties and credentials never reach the lo
   // A line holding a database URL is redacted whole, in the message and in the stack that repeats it.
   const cause = err["cause"] as Record<string, unknown>;
   assert.equal(cause["message"], "[redacted: possible secret]");
-  assert.equal((cause["stack"] as string).split("\n")[0], "[redacted: possible secret]");
+  assert.equal((cause["stack"] as string).split("\n")[0], "UpstreamError: [redacted: possible secret]", "the stack header is rebuilt from the type and the redacted message");
   assert.match(cause["stack"] as string, /\n {4}at /, "its stack frames are kept");
   assert.doesNotMatch(raw, /user:pw|host:5432/);
   assert.doesNotMatch(raw, NO_SECRETS);
@@ -198,8 +198,8 @@ test("server-error: credential-shaped text in a client header never reaches the 
 test("logger: the top-level msg and the err of the real logger are scrubbed", async () => {
   const { lines, raw } = await probe("logger-error");
   const errors = lines.filter((l) => l.level === 50);
-  assert.equal(errors.length, 7, "one line per logger.error call");
-  const [bareError, wrapped, explicit, hostileBare, hostileWrapped, objectMessage, shifty] = errors as [Line, Line, Line, Line, Line, Line, Line];
+  assert.equal(errors.length, 9, "one line per logger.error call");
+  const [bareError, wrapped, explicit, hostileBare, hostileWrapped, objectMessage, shifty, fromFunction, fromProxy] = errors as [Line, Line, Line, Line, Line, Line, Line, Line, Line];
   // pino takes msg from err.message when there is no message string; that msg is redacted too.
   assert.equal(bareError.msg, "[redacted: possible secret]");
   assert.equal(wrapped.msg, "[redacted: possible secret]");
@@ -219,7 +219,12 @@ test("logger: the top-level msg and the err of the real logger are scrubbed", as
   // A getter that answers differently the second time: msg has the first answer, err the second, redacted.
   assert.equal(shifty.msg, "first read");
   assert.equal(shifty.err!["message"], "[redacted: possible secret]");
-  assert.doesNotMatch(raw, /user:pw|host:5432|sk-fake12345678|test-not-a-secret|u:p@host/);
+  // pino reads err.message for msg even when err is a function, or a Proxy whose has trap says no.
+  for (const line of [fromFunction, fromProxy]) {
+    assert.equal(line.msg, "[redacted: possible secret]");
+    assert.equal(line.err!["message"], "[redacted: possible secret]");
+  }
+  assert.doesNotMatch(raw, /user:pw|host:5432|sk-fake12345678|test-not-a-secret|u:p@host|fakepw/);
 });
 
 test("errorHandler: the client still gets the exact 500 JSON body", async () => {
