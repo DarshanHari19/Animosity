@@ -45,14 +45,18 @@ Known and deliberately not done in the prototype; none of them blocks a rig bein
   elephant (four sequences, sand, both sizes) found about 70 faults (69 to 71 depending on the narrowing), where it finds none now: the `back` anchor on
   bites and finishes (about 750 ms) and the `leg` anchor on charges and hits (about 518 ms) move past their limits.
   Leave it as it is.
-- **Croc's near foreleg** is declared off the ground for longer than the roll needs; trim the window.
+- **Croc's near foreleg** was declared off the ground for longer than the roll needs. Done: the `rear` window in
+  `rigs/crocodile.ts` closes at 1,420 ms (the foreleg is back on the floor at about 1,340; the weight ramps out over
+  the last 90). `polish.test.tsx` keeps it from closing too late or too soon.
 - **Strike and dodge cost.** Strikes and dodges are placed in closed form from `strikes.ts` (`BLOWS`: per ordered
   body-type pair and move, which anchor of the victim the blow lands on and who is painted in front); there is
   no search. At 4x CPU slowdown, every pairing, floor and size, the worst beat is 34 ms (a dodge, on the first
   call) and the worst whole six-beat bout 44 ms (mean 17 ms). A new body type needs a row and a column in `BLOWS`;
   a new rig with an existing body type needs nothing. If a blow looks wrong, change its cell, never one pair.
 - **The elephant's trunk is hard to see** when it grapples the crocodile in the shallows (the water and the
-  croc's body hide it); give it a pose that shows.
+  croc's body hide it). Done: in `heavy>long` the elephant holds its neck 12 degrees up and the croc keeps its head
+  up, so the trunk takes the face from above; at least 80% of the trunk's tip is in view at 900, 1500 and 2100 ms
+  (`polish.test.tsx`).
 - **Komodo belly support.** Not needed in the end: the Komodo dragon is drawn on legs 36 art units long (hip to sole),
   its belly 24 above the sole line, so it clears the floor at `LEG_STRETCH` and nothing had to be declared. There is
   still no way to declare a belly that rests on the floor; a rig that is drawn lower than its legs reach has to add it
