@@ -7,15 +7,51 @@
 //                               special-cases bad JSON and too-large bodies), so pino-http logs
 //                               one "request errored" line. A real failure through the real app,
 //                               no test-only route.
+//   PROBE_REQUEST=bad-json      POST /api/fight with a malformed JSON body -> 400 from the app's
+//                               error handler, one "request completed" line.
+//   PROBE_REQUEST=ok            GET /ok on a small app that uses the app's real request logger.
+//   PROBE_REQUEST=thrown-error  GET /boom on the same small app: the route throws an error that
+//                               carries sensitive-looking extra properties and a cause chain, and
+//                               the app's real error handler answers.
+//
+// The last two build a small express app from the exports of ./app (the real request logger and the
+// real error handler) because the real routes cannot be made to throw an error with chosen
+// properties. All values here are obviously fake.
+//
+// Whatever the kind, the status and body the client received go to stderr as one JSON line, so the
+// test can check the client-facing response without mixing it into the log lines on stdout.
 import { once } from "node:events";
 import type { AddressInfo } from "node:net";
-import app from "./app";
+import express from "express";
+import app, { errorHandler, requestLogger } from "./app";
 import { logger } from "./lib/logger";
 
 const kind = process.env["PROBE_REQUEST"];
-if (kind !== "not-found" && kind !== "server-error") throw new Error(`PROBE_REQUEST must be not-found or server-error, got ${kind}`);
+const kinds = ["not-found", "server-error", "bad-json", "ok", "thrown-error"];
+if (!kind || !kinds.includes(kind)) throw new Error(`PROBE_REQUEST must be one of ${kinds.join(", ")}, got ${kind}`);
 
-const server = app.listen(0, "127.0.0.1");
+class UpstreamError extends Error {
+  code = "ECONNREFUSED";
+  config = { headers: { authorization: "Bearer test-not-a-secret" } };
+  connectionString = "postgres://u:p@host/db";
+}
+
+function smallApp() {
+  const small = express();
+  small.use(requestLogger);
+  small.get("/ok", (_req, res) => { res.json({ ok: true }); });
+  small.get("/boom", () => {
+    const deeper = new Error("deeper-cause-marker");
+    const cause = new UpstreamError("cause failed for postgresql://user:pw@host:5432/db");
+    cause.cause = deeper;
+    const error = new UpstreamError("upstream failed", { cause });
+    throw error;
+  });
+  small.use(errorHandler);
+  return small;
+}
+
+const server = (kind === "ok" || kind === "thrown-error" ? smallApp() : app).listen(0, "127.0.0.1");
 await once(server, "listening");
 const { port } = server.address() as AddressInfo;
 
@@ -30,14 +66,17 @@ logger.info(
 
 // One real request through pino-http, carrying secrets in headers and the query string.
 const secrets = { authorization: "Bearer sekrit-auth", cookie: "sid=sekrit-cookie", "x-forwarded-for": "203.0.113.9" };
-const response = kind === "not-found"
-  ? await fetch(`http://127.0.0.1:${port}/api/nope?token=sekrit-query`, { headers: secrets })
-  : await fetch(`http://127.0.0.1:${port}/api/fight?token=sekrit-query`, {
-    method: "POST",
-    body: "{}",
-    headers: { ...secrets, "content-type": "application/json", "content-encoding": "sekrit-encoding" },
-  });
-await response.text();
+const base = `http://127.0.0.1:${port}`;
+const post = (body: string, headers: Record<string, string>) =>
+  fetch(`${base}/api/fight?token=sekrit-query`, { method: "POST", body, headers: { ...secrets, "content-type": "application/json", ...headers } });
+const response = kind === "not-found" ? await fetch(`${base}/api/nope?token=sekrit-query`, { headers: secrets })
+  : kind === "ok" ? await fetch(`${base}/ok?token=sekrit-query`, { headers: secrets })
+  : kind === "thrown-error" ? await fetch(`${base}/boom?token=sekrit-query`, { headers: secrets })
+  : kind === "bad-json" ? await post("{", {})
+  // The encoding value is client input and legitimately shows up in body-parser's error message.
+  : await post("{}", { "content-encoding": "bogus-encoding" });
+const body = await response.text();
+process.stderr.write(`${JSON.stringify({ status: response.status, body })}\n`);
 await new Promise((resolve) => setTimeout(resolve, 100));
 server.closeAllConnections();
 server.close();
