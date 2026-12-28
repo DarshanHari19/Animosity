@@ -149,7 +149,8 @@ test("log level: a thrown route error is logged at error with an allowlisted err
   assert.equal(err["code"], "ECONNREFUSED");
   assert.equal(typeof err["stack"], "string");
   assert.match(err["stack"] as string, /^DatabaseError: read ECONNRESET\n {4}at /);
-  assert.match(err["stack"] as string, /\(src\/logging-probe\.ts:\d+:\d+\)/, "a frame in the app is relative to the app root");
+  assert.match(err["stack"] as string, /\n {4}at artifacts\/api-server\/src\/logging-probe\.ts:\d+:\d+(\n|$)/, "a frame is path:line:column relative to the workspace root, with no function name");
+  assert.doesNotMatch(err["stack"] as string, /\(|internal\//, "no function names and no node:internal frames");
 });
 
 test("log level: the error's extra properties and credentials never reach the log", async () => {
@@ -206,9 +207,9 @@ test("server-error: every leak shape in a client header stays out of the log thr
   assert.equal(errored, encodings.length);
 });
 
-test("logger: every leak shape stays out of the real logger's msg and err, for an Error, an err and a function err", async () => {
+test("logger: every leak shape stays out of the real logger's msg and err, for an Error, an err, a function err and a Proxy whose prototype shifts", async () => {
   const { lines, raw } = await probe("logger-secrets", { PROBE_SECRETS: JSON.stringify(LEAKY) });
-  assert.equal(lines.length, LEAKY.length * 3, "one line per logger.error call");
+  assert.equal(lines.length, LEAKY.length * 4, "one line per logger.error call");
   for (const line of lines) {
     assert.equal(line.level, 50);
     assert.equal(typeof line.msg, "string", "pino always has a msg we gave it");

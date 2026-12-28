@@ -20,8 +20,8 @@
 //   PROBE_REQUEST=server-errors Like server-error, once for each Content-Encoding in PROBE_ENCODINGS
 //                               (a JSON array), one after the other on the same server.
 //   PROBE_REQUEST=logger-secrets No server: for each string in PROBE_SECRETS (a JSON array), the real
-//                               logger logs new Error(s), { err: new Error(s) } and a function err
-//                               whose message is s, so the test can look for s anywhere in the output.
+//                               logger logs new Error(s), { err: new Error(s) }, a function err
+//                               whose message is s and a Proxy whose prototype shifts, so the test can look for s anywhere in the output.
 //
 // PROBE_ENCODING sets the Content-Encoding header that server-error sends (default
 // "bogus-encoding"), so a test can put credential-shaped text in it.
@@ -88,6 +88,9 @@ if (kind === "logger-secrets") {
     logger.error(new Error(secret));
     logger.error({ err: new Error(secret) });
     logger.error({ err: Object.assign(function failing() {}, { message: secret }) });
+    // A Proxy that is an Error the first time it is asked and an Object the next.
+    let asked = 0;
+    logger.error(new Proxy(new Error(secret), { getPrototypeOf: () => (++asked === 1 ? Error.prototype : Object.prototype) }));
   }
   process.stderr.write(`${JSON.stringify({ status: 0, body: "" })}\n`);
   process.exit(0);
