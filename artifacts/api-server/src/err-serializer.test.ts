@@ -4,6 +4,7 @@ import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import net, { type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
+import vm from "node:vm";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
 import Anthropic from "@anthropic-ai/sdk";
@@ -32,6 +33,7 @@ const ROOT = realpathSync(mkdtempSync(join(HERE, ".err-serializer-root-")));
 const OUTSIDE = realpathSync(mkdtempSync(join(HERE, ".err-serializer-outside-")));
 for (const file of [
   "src/auth.ts", "src/foo.ts", "src/x.ts", "src/x.js", "src/a.ts", "src/b.ts", "dist/index.mjs",
+  "src/y.tsx", "src/z.mjs", "src/z.cjs", "src/m.mts", "src/c.cts", "src/package.json", "src/notes.txt", "src/local.env", "src/Makefile", "src/noext",
   "node_modules/.pnpm/@anthropic-ai+sdk@0.1.0/node_modules/@anthropic-ai/sdk/index.js",
   "node_modules/.pnpm/pg@8.11.0/node_modules/pg/lib/client.js",
 ]) {
@@ -134,7 +136,11 @@ test("code: only a fixed list, an integer, an SQLSTATE class on a DatabaseError,
     "UND_ERR_CONNECT_TIMEOUT", "UND_ERR_SOCKET", "UND_ERR_HEADERS_TIMEOUT", "UND_ERR_BODY_TIMEOUT", "UND_ERR_ABORTED", "UND_ERR_CLOSED",
     42, 0, -3,
   ]) assert.equal(code(kept), kept, String(kept));
-  for (const kept of ["23505", "42P01", "28P01", "57014", "08006", "22001", "25P02", "40001", "53300", "54000", "55P03", "58030", "XX000", "P0001"]) assert.equal(code(kept, "DatabaseError"), kept);
+  for (const kept of [
+    "08000", "08001", "08003", "08004", "08006", "08P01", "22001", "22003", "22007", "22012", "22P02", "23502", "23503", "23505", "23514", "25P02",
+    "28000", "28P01", "3D000", "40001", "40P01", "42501", "42601", "42703", "42704", "42P01", "42P07", "53000", "53100", "53200", "53300", "54000",
+    "55P03", "57014", "57P01", "57P02", "57P03", "58000", "XX000",
+  ]) assert.equal(code(kept, "DatabaseError"), kept, kept);
   assert.equal(code("INVALID_NARRATION", "FightError"), "INVALID_NARRATION");
   for (const dropped of [
     NaN, Infinity, 1.5, "econnrefused", "EFAKE", "EFAKEPW", "ECONNREFUSEDX", "ERR_FAKE", "ERR_X", "ERR_HTTP_HEADERS_SENT2", "UND_ERR_FAKE", "UND_ERR", "FAKE",
@@ -142,8 +148,21 @@ test("code: only a fixed list, an integer, an SQLSTATE class on a DatabaseError,
   ]) {
     assert.ok(!("code" in out(Object.assign(named("Error"), { code: dropped }))), String(dropped));
   }
-  for (const dropped of ["fakepw", "FAKEPW", "FAKEE", "7FAKE", "99999", "42P0", "42P011", "02000", "0A000", "3D000", "23505x"]) {
-    assert.ok(!("code" in out(Object.assign(named("DatabaseError"), { code: dropped }))), String(dropped));
+  // Another code of a known class: the class only, never the three characters after it.
+  for (const [value, sqlstateClass] of [["42PWD", "42"], ["28OTP", "28"], ["23FAK", "23"], ["58030", "58"], ["P0001", "P0"], ["XXFAK", "XX"], ["08FAK", "08"], ["22FAK", "22"], ["25FAK", "25"], ["40FAK", "40"], ["53FAK", "53"], ["54FAK", "54"], ["55FAK", "55"], ["57FAK", "57"]] as const) {
+    const result = out(Object.assign(named("DatabaseError"), { code: value }));
+    assert.ok(!("code" in result), value);
+    assert.equal(result["sqlstateClass"], sqlstateClass, value);
+    assert.doesNotMatch(JSON.stringify(result), /PWD|OTP|FAK|030|0001/i, value);
+  }
+  for (const dropped of ["fakepw", "FAKEPW", "FAKEE", "7FAKE", "99999", "42P0", "42P011", "02000", "0A000", "23505x", "3d000", "42pwd"]) {
+    const result = out(Object.assign(named("DatabaseError"), { code: dropped }));
+    assert.ok(!("code" in result) && !("sqlstateClass" in result), String(dropped));
+  }
+  // Not a DatabaseError: no SQLSTATE and no class either.
+  for (const value of ["42P01", "42PWD", "28OTP"]) {
+    const result = out(Object.assign(named("Error"), { code: value }));
+    assert.ok(!("code" in result) && !("sqlstateClass" in result), value);
   }
   assert.ok(!("code" in out(Object.assign(named("FightError"), { code: "FAKEPW_CODE" }))), "only the codes our code throws");
 });
@@ -157,6 +176,20 @@ test("status, statusCode, errno and port are kept only as finite integers", () =
   }
 });
 
+test("integer ranges: port 1-65535, status and statusCode 100-599, errno -4096 to 0, a code a safe integer", () => {
+  const keep = out(Object.assign(new Error("x"), { port: 65535, status: 100, statusCode: 599, errno: -4096 }));
+  assert.deepEqual([keep["port"], keep["status"], keep["statusCode"], keep["errno"]], [65535, 100, 599, -4096]);
+  assert.equal(out(Object.assign(new Error("x"), { port: 1 }))["port"], 1);
+  assert.equal(out(Object.assign(new Error("x"), { errno: 0 }))["errno"], 0);
+  for (const [key, bad] of [["port", 0], ["port", 65536], ["port", -1], ["port", 1e9], ["status", 99], ["status", 600], ["status", 0], ["statusCode", 99], ["statusCode", 1000], ["statusCode", -502],
+    ["errno", 1], ["errno", -4097], ["errno", 1e9]] as const) {
+    assert.ok(!(key in out(Object.assign(new Error("x"), { [key]: bad }))), `${key}: ${bad}`);
+  }
+  assert.equal(out(Object.assign(new Error("x"), { code: Number.MAX_SAFE_INTEGER }))["code"], Number.MAX_SAFE_INTEGER);
+  assert.equal(out(Object.assign(new Error("x"), { code: -Number.MAX_SAFE_INTEGER }))["code"], -Number.MAX_SAFE_INTEGER);
+  for (const bad of [2 ** 53, -(2 ** 53), 1e300]) assert.ok(!("code" in out(Object.assign(new Error("x"), { code: bad }))), String(bad));
+});
+
 test("syscall: only a name from a fixed list", () => {
   const syscall = (value: unknown) => out(Object.assign(new Error("x"), { syscall: value }))["syscall"];
   for (const kept of ["connect", "getaddrinfo", "read", "write", "open", "close", "listen", "bind", "accept", "spawn", "stat", "lstat", "unlink", "mkdir", "rename", "access", "shutdown", "writev", "readv", "fsync"]) assert.equal(syscall(kept), kept);
@@ -167,10 +200,26 @@ test("syscall: only a name from a fixed list", () => {
 
 test("address: an IPv4 dotted quad or localhost; IPv6 is omitted", () => {
   const address = (value: unknown) => out(Object.assign(new Error("x"), { address: value }))["address"];
-  for (const kept of ["127.0.0.1", "10.0.0.255", "0.0.0.0", "255.255.255.255", "localhost"]) assert.equal(address(kept), kept);
-  for (const dropped of ["::1", "2001:db8::1", "fe80::1%fakepw", "fe80::1%eth0", "host.example.test", "https://:fakepw@host", "127.0.0.1\nfakepw", "127.0.0.1 fakepw", "999.1.1.1", "256.1.1.1", "1.2.3", "1.2.3.4.5", "[::1]", 7, "LOCALHOST", "127.0.0.1%fakepw"]) {
+  for (const kept of ["127.0.0.1", "10.0.0.255", "0.0.0.0", "255.255.255.255", "localhost", "100.100.100.100", "1.0.10.200"]) assert.equal(address(kept), kept);
+  for (const dropped of ["::1", "2001:db8::1", "fe80::1%fakepw", "fe80::1%eth0", "host.example.test", "https://:fakepw@host", "127.0.0.1\nfakepw", "127.0.0.1 fakepw", "999.1.1.1", "256.1.1.1", "1.2.3", "1.2.3.4.5", "[::1]", 7, "LOCALHOST", "127.0.0.1%fakepw", "010.0.0.1", "127.0.0.01", "00.1.1.1", "1.2.3.004", "192.168.001.1"]) {
     assert.ok(!("address" in out(Object.assign(new Error("x"), { address: dropped }))), String(dropped));
   }
+});
+
+test("a trap that throws never breaks the serializer: instanceof, an aggregate's errors and its length", () => {
+  const protoThrows = new Proxy(new AggregateError([new Error("socket hang up")], "all failed"), { getPrototypeOf() { throw new Error("getPrototypeOf boom"); } });
+  const result = out(protoThrows);
+  assert.equal(result["type"], "Error");
+  assert.equal(result["message"], WITHHELD);
+  const aggregate = new AggregateError([], "x");
+  const lengthThrows = new Proxy([new Error("socket hang up"), new Error("fetch failed")], { get(target, key) { if (key === "length") throw new Error("length boom"); return Reflect.get(target, key); } });
+  Object.defineProperty(aggregate, "errors", { value: lengthThrows });
+  assert.ok(!("errors" in out(aggregate)));
+  const keysThrow = new Proxy(new Error("x"), { ownKeys() { throw new Error("ownKeys boom"); }, getOwnPropertyDescriptor() { throw new Error("descriptor boom"); } });
+  assert.doesNotThrow(() => out(keysThrow));
+  const proxyList = new AggregateError([], "x");
+  Object.defineProperty(proxyList, "errors", { get() { throw new Error("errors getter boom"); } });
+  assert.ok(!("errors" in out(proxyList)));
 });
 
 test("requestId is not written, from requestID, request_id or anywhere else", () => {
@@ -207,6 +256,20 @@ const TEMPLATES: Array<[string, string]> = [
   ["connect ECONNREFUSED fe80::1%fakepw:5432", "connect ECONNREFUSED"],
   ["connect ECONNREFUSED 999.1.1.1:5432", "connect ECONNREFUSED"],
   ["connect ECONNREFUSED 127.0.0.1:123456", "connect ECONNREFUSED"],
+  ["connect ECONNREFUSED 127.0.0.1:0", "connect ECONNREFUSED"],
+  ["connect ECONNREFUSED 127.0.0.1:65536", "connect ECONNREFUSED"],
+  ["connect ECONNREFUSED 127.0.0.1:65535", "connect ECONNREFUSED 127.0.0.1:65535"],
+  ["connect ECONNREFUSED 127.0.0.1:1", "connect ECONNREFUSED 127.0.0.1:1"],
+  ["connect ECONNREFUSED 010.0.0.1:80", "connect ECONNREFUSED"],
+  ["connect ECONNREFUSED 127.0.0.01:80", "connect ECONNREFUSED"],
+  ["listen EADDRINUSE: address already in use 127.0.0.1:0", "listen EADDRINUSE: address already in use"],
+  ["listen EADDRINUSE: address already in use 127.0.0.1:70000", "listen EADDRINUSE: address already in use"],
+  ["listen EADDRINUSE: address already in use 01.0.0.1:80", "listen EADDRINUSE: address already in use"],
+  ['database "animosity" does not exist', "database does not exist"],
+  ['database "fakepw" does not exist', "database does not exist"],
+  ['role "fakeuser" does not exist', "role does not exist"],
+  ['syntax error at or near "fakepw"', "syntax error"],
+  ["syntax error at end of input", "syntax error"],
   ["connect ECONNREFUSED 127.0.0.1:5432 fakepw", "connect ECONNREFUSED"],
   ["connect ECONNREFUSED fake=pw", "connect ECONNREFUSED"],
   ["getaddrinfo ENOTFOUND api.anthropic.com", "getaddrinfo ENOTFOUND"],
@@ -283,7 +346,7 @@ test("message: text that is only close to a template is withheld", () => {
   for (const text of [
     "connect EFAKE 127.0.0.1:5432", "connect ECONNREFUSEDX 127.0.0.1", "connect econnrefused 127.0.0.1:5432", "connect ECONNREFUSED  127.0.0.1:5432x\nfakepw",
     "connect ECONNREFUSED 127.0.0.1:5432\nfakepw", "read ECONNRESET\n", "reads ECONNRESET", "ping ECONNRESET", "read EFAKE",
-    'relation "x" does not exist fakepw', 'relation x does not exist', 'column "x" of relation does not exist',
+    'relation "x" does not exist fakepw', 'relation x does not exist', 'database x does not exist', 'database "x" does not exist fakepw', 'role "x" does not exist fakepw', "syntax error", "syntax error fakepw", "syntax error at or near", 'column "x" of relation does not exist',
     "Cannot read properties of object (reading 'x')", "x is not a function fakepw", "fake pw is not defined",
     "Unexpected end of JSON input fakepw", "request entity too large fakepw", "socket hang up\n",
     "fetch failed fakepw", "Connection terminated by fakepw", "Query read timeout fakepw", "401 status code (no body) fakepw", "Narration provider returned HTTP 5020.",
@@ -349,56 +412,177 @@ function sourceFiles(directory: string): string[] {
   });
 }
 
-// The text between the parenthesis at `open` and its match, skipping over quoted strings.
-function callArguments(source: string, open: number): string {
-  let depth = 0;
-  for (let i = open; i < source.length; i++) {
+// TypeScript 7 (the native port) exports no compiler API from "typescript" (there is no
+// createSourceFile), so this reads the source with a small tokenizer: comments are skipped, and string,
+// template and punctuation tokens are kept, which is all the call shapes below need.
+type Token = { kind: "word" | "string" | "template" | "punct"; text: string; value?: string };
+
+function tokenize(source: string): Token[] {
+  const tokens: Token[] = [];
+  const unescape = (body: string) => body.replace(/\\(.)/gs, "$1");
+  const parseDouble = (body: string): string => {
+    try {
+      return JSON.parse(`"${body}"`) as string;
+    } catch {
+      return unescape(body); // a raw control character the lexer swallowed: still a string for our purposes
+    }
+  };
+  // The index after the string that starts at `start` (the quote).
+  const skipString = (start: number): number => {
+    const quote = source[start];
+    let j = start + 1;
+    while (j < source.length && source[j] !== quote) j += source[j] === "\\" ? 2 : 1;
+    return j + 1;
+  };
+  // The index after the template literal whose body starts at `start`, and whether it has no `${`.
+  const skipTemplate = (start: number): { end: number; constant: boolean } => {
+    let j = start;
+    let constant = true;
+    while (j < source.length && source[j] !== "`") {
+      if (source[j] === "\\") {
+        j += 2;
+      } else if (source[j] === "$" && source[j + 1] === "{") {
+        constant = false;
+        j += 2;
+        for (let depth = 1; j < source.length && depth > 0; j++) {
+          const c = source[j]!;
+          if (c === "{") depth++;
+          else if (c === "}") depth--;
+          else if (c === '"' || c === "'") j = skipString(j) - 1;
+          else if (c === "`") j = skipTemplate(j + 1).end - 1;
+        }
+      } else {
+        j++;
+      }
+    }
+    return { end: j + 1, constant };
+  };
+  let i = 0;
+  while (i < source.length) {
     const c = source[i]!;
-    if (c === '"' || c === "'" || c === "`") {
-      for (i++; i < source.length && source[i] !== c; i++) if (source[i] === "\\") i++;
-    } else if (c === "(") depth++;
-    else if (c === ")" && --depth === 0) return source.slice(open + 1, i);
+    if (/\s/.test(c)) {
+      i++;
+    } else if (c === "/" && source[i + 1] === "/") {
+      while (i < source.length && source[i] !== "\n") i++;
+    } else if (c === "/" && source[i + 1] === "*") {
+      const close = source.indexOf("*/", i + 2);
+      i = close === -1 ? source.length : close + 2;
+    } else if (c === '"' || c === "'") {
+      const end = skipString(i);
+      const body = source.slice(i + 1, end - 1);
+      tokens.push({ kind: "string", text: source.slice(i, end), value: c === '"' ? parseDouble(body) : unescape(body) });
+      i = end;
+    } else if (c === "`") {
+      const { end, constant } = skipTemplate(i + 1);
+      tokens.push(constant ? { kind: "string", text: source.slice(i, end), value: unescape(source.slice(i + 1, end - 1)) } : { kind: "template", text: source.slice(i, end) });
+      i = end;
+    } else if (/[A-Za-z_$]/.test(c)) {
+      let j = i + 1;
+      while (j < source.length && /[\w$]/.test(source[j]!)) j++;
+      tokens.push({ kind: "word", text: source.slice(i, j) });
+      i = j;
+    } else {
+      tokens.push({ kind: "punct", text: c });
+      i++;
+    }
   }
-  return source.slice(open + 1);
+  return tokens;
 }
 
-// Every constant string literal in `text`, in order (a template literal with `${` is not constant).
-function constantLiterals(text: string): string[] {
-  const literals: string[] = [];
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i]!;
-    if (c !== '"' && c !== "'" && c !== "`") continue;
-    let end = i + 1;
-    while (end < text.length && text[end] !== c) end += text[end] === "\\" ? 2 : 1;
-    const body = text.slice(i + 1, end);
-    if (!(c === "`" && body.includes("${"))) literals.push(c === '"' ? (JSON.parse(`"${body}"`) as string) : body.replace(/\\(.)/g, "$1"));
-    i = end;
-  }
-  return literals;
+type Found = { callee: string; kind: "message" | "code"; text: string };
+
+// A string literal (or a template with no substitution) that is the whole argument at `index`.
+function wholeLiteral(tokens: Token[], index: number): string | undefined {
+  const token = tokens[index];
+  const next = tokens[index + 1];
+  return token?.kind === "string" && next?.kind === "punct" && (next.text === "," || next.text === ")") ? token.value : undefined;
 }
 
-test("guard: every constant message our own code throws, and every FightError code, is known", () => {
-  const files = [join(HERE, "server"), join(HERE, "src")].flatMap(sourceFiles);
-  const missing: string[] = [];
-  const codes = new Set<string>();
-  let checked = 0;
-  for (const file of files) {
-    const source = readFileSync(file, "utf8");
-    for (const call of source.matchAll(/(?:new\s+([A-Za-z]*Error)|\bsuper)\s*\(/g)) {
-      const name = call[1] ?? "super";
-      if (name === "JevRequestError") continue; // its message is the super() call in the class
-      const literals = constantLiterals(callArguments(source, call.index! + call[0].length - 1));
-      if (name === "FightError") codes.add(literals.shift() ?? "");
-      for (const text of literals) {
-        checked++;
-        if (message(text) !== text) missing.push(`add ${JSON.stringify(text)} to APP_MESSAGES in src/lib/err-serializer.ts (thrown in ${file.replace(HERE, "artifacts/api-server")})`);
+// The literal messages (and FightError codes) our code gives errors: the first argument of every
+// `new X(...)`, `X(...)` or `throw X(...)` whose callee name ends in Error, and of `super(...)` inside a
+// class that extends one. FightError(code, message, status) is the one constructor whose message is the second argument.
+function scanErrors(source: string): Found[] {
+  const tokens = tokenize(source);
+  const found: Found[] = [];
+  const classes: Array<{ name: string; depth: number }> = [];
+  let depth = 0;
+  let pending: string | undefined;
+  for (let i = 0; i < tokens.length; i++) {
+    const token = tokens[i]!;
+    const next = tokens[i + 1];
+    if (token.kind === "punct" && token.text === "{") {
+      depth++;
+      if (pending !== undefined) classes.push({ name: pending, depth });
+      pending = undefined;
+    } else if (token.kind === "punct" && token.text === "}") {
+      if (classes.at(-1)?.depth === depth) classes.pop();
+      depth--;
+    } else if (token.kind === "word" && token.text === "class") {
+      for (let j = i + 1; j < Math.min(tokens.length, i + 12) && tokens[j]!.text !== "{"; j++) {
+        if (tokens[j]!.text === "extends" && /Error$/.test(tokens[j + 1]?.text ?? "")) pending = tokens[i + 1]!.text;
+      }
+    } else if (token.kind === "word" && token.text === "super" && next?.text === "(" && classes.length > 0) {
+      const text = wholeLiteral(tokens, i + 2);
+      if (text !== undefined) found.push({ callee: `super in ${classes.at(-1)!.name}`, kind: "message", text });
+    } else if (token.kind === "word" && /Error$/.test(token.text) && next?.text === "(" && tokens[i - 1]?.text !== "function" && tokens[i - 1]?.text !== "class") {
+      if (token.text === "FightError") {
+        const code = wholeLiteral(tokens, i + 2);
+        if (code !== undefined) found.push({ callee: token.text, kind: "code", text: code });
+        const after = tokens[i + 3]?.text === "," ? wholeLiteral(tokens, i + 4) : undefined;
+        if (after !== undefined) found.push({ callee: token.text, kind: "message", text: after });
+      } else {
+        const text = wholeLiteral(tokens, i + 2);
+        if (text !== undefined) found.push({ callee: token.text, kind: "message", text });
       }
     }
   }
-  codes.delete("");
-  assert.ok(checked >= 20, `checked ${checked} constant messages`);
-  assert.ok(files.some((file) => file.endsWith("jev-provider.ts")), "server/jev-provider.ts is scanned");
+  return found;
+}
+
+test("guard: the scanner finds every call shape (a self-test, so the guard cannot go blind)", () => {
+  const found = scanErrors([
+    'throw Error("bare");',
+    'throw new TypeError(\'single\');',
+    "throw new RangeError(`backtick`);",
+    'new Error(`with ${substitution}`); new Error("a" + b); new Error(variable); new Error();',
+    '// new Error("in a comment")',
+    '/* throw Error("in a block comment") */',
+    'const text = "new Error(\\"in a string\\")";',
+    "class Mine extends Error { constructor() { super(\"from super\"); } other() { return foo(\"not an error\"); } }",
+    'class Plain { constructor() { super("not an error class"); } }',
+    'class After extends Error { constructor(m: string) { super(m); } }',
+    'new FightError("CODE_A", "fight message", 400); new FightError("CODE_B", `second ${x}`, 500);',
+    'function failError("not a call") {} wrapError("by function");',
+    "const nested = { a: `x ${ `y ${z}` } w`, b: new Error(\"after a nested template\") };",
+  ].join("\n"));
+  assert.deepEqual(found.map((f) => `${f.kind} ${f.callee}: ${f.text}`), [
+    "message Error: bare",
+    "message TypeError: single",
+    "message RangeError: backtick",
+    "message super in Mine: from super",
+    "code FightError: CODE_A",
+    "message FightError: fight message",
+    "code FightError: CODE_B",
+    "message wrapError: by function",
+    "message Error: after a nested template",
+  ]);
+});
+
+test("guard: every constant message our own code throws, and every FightError code, is known", () => {
+  const files = [join(HERE, "server"), join(HERE, "src")].flatMap(sourceFiles);
+  const found = files.flatMap((file) => scanErrors(readFileSync(file, "utf8")).map((item) => ({ ...item, file: file.replace(HERE, "artifacts/api-server") })));
+  // A class whose constructor passes its own constant to super() (JevRequestError) is checked there, not at `new`.
+  const ownMessage = new Set(found.filter((item) => item.callee.startsWith("super in ")).map((item) => item.callee.slice("super in ".length)));
+  const messages = found.filter((item) => item.kind === "message" && !ownMessage.has(item.callee));
+  const missing = messages.filter((item) => message(item.text) !== item.text).map((item) => `add ${JSON.stringify(item.text)} to APP_MESSAGES in src/lib/err-serializer.ts (${item.callee} in ${item.file})`);
   assert.deepEqual(missing, []);
+  assert.ok(messages.length >= 25, `checked ${messages.length} constant messages`);
+  assert.ok(ownMessage.has("JevRequestError"), "the super() in JevRequestError (server/jev-provider.ts) is found");
+  for (const file of ["server/narration-diagnostic-store.ts", "server/eval-base-url.ts", "server/jev-provider.ts", "server/routes.ts"]) {
+    assert.ok(messages.some((item) => item.file.endsWith(file)) || found.some((item) => item.file.endsWith(file)), `${file} contributes a literal`);
+  }
+  assert.ok(messages.some((item) => item.callee === "Error" && item.file.endsWith("server/narration-diagnostic-store.ts")), "throw Error(...) without new is found");
+  const codes = new Set(found.filter((item) => item.kind === "code").map((item) => item.text));
   for (const code of codes) {
     assert.equal(out(Object.assign(named("FightError"), { code }))["code"], code, `add ${JSON.stringify(code)} to FIGHT_CODES in src/lib/err-serializer.ts`);
   }
@@ -521,6 +705,11 @@ const KEPT_FRAMES = [
   [`    at async Foo.bar (${at("src/x.ts", "1:2")})`, "    at src/x.ts:1:2"],
   [`    at Object.<anonymous> (${at("src/x.js", "7:1")})`, "    at src/x.js:7:1"],
   [`    at Foo.bar [as baz] (${at("src/x.js", "7:1")})`, "    at src/x.js:7:1"],
+  [`    at f (${at("src/y.tsx", "2:3")})`, "    at src/y.tsx:2:3"],
+  [`    at f (${at("src/z.mjs", "2:3")})`, "    at src/z.mjs:2:3"],
+  [`    at f (${at("src/z.cjs", "2:3")})`, "    at src/z.cjs:2:3"],
+  [`    at f (${at("src/m.mts", "2:3")})`, "    at src/m.mts:2:3"],
+  [`    at f (${at("src/c.cts", "2:3")})`, "    at src/c.cts:2:3"],
   ["    at EventEmitter.emit (node:events:519:28)", "    at node:events:519:28"],
   ["    at Test.runInAsyncScope (node:async_hooks:227:14)", "    at node:async_hooks:227:14"],
   ["    at fs.readFileSync (node:fs:1:2)", "    at node:fs:1:2"],
@@ -533,6 +722,9 @@ const DROPPED_FRAMES = [
   `    at f (${at("src/nope.ts")})`, `    at f (${at("src/fakepw.ts")})`, `    at f (${at("src")}:1)`, `    at f (${ROOT}:1:1)`, `    at f (${ROOT}/:1:1)`,
   `    at f (${ROOT}-sibling/src/auth.ts:1:1)`, `    at f (${ROOT}/src/../src/auth.ts:1:1)`, `    at f (${ROOT}/src/./auth.ts:1:1)`, `    at f (${ROOT}/src//auth.ts:1:1)`,
   `    at f (${ROOT}/src/auth.ts/:1:1)`, "    at f (/etc/hosts:1:1)", "    at f (/etc/passwd:1:1)", "    at f (file:///etc/hosts:1:1)", `    at f (file://${OUTSIDE}/outside.js:1:1)`, `    at f (${OUTSIDE}/outside.js:1:1)`,
+  // files that exist under the root but are not code
+  `    at f (${at("src/package.json")})`, `    at f (${at("src/notes.txt")})`, `    at f (${at("src/local.env")})`, `    at f (${at("src/Makefile")})`, `    at f (${at("src/noext")})`,
+  `    at ${at("src/package.json")}`, `    at f (file://${at("src/local.env")})`,
   // symlinks that point outside the root
   `    at f (${at("src/escape.js")})`, `    at f (${at("linkdir/outside.js")})`, `    at f (file://${at("src/escape.js")})`,
   // node: internals and names that are not builtins
@@ -580,6 +772,15 @@ test("stack: the app root is the directory with pnpm-workspace.yaml above the wo
   assert.equal(findAppRoot(workspace), workspace);
   const elsewhere = realpathSync(tmpdir());
   assert.equal(findAppRoot(elsewhere), elsewhere, "no workspace file above it: the starting directory");
+});
+
+test("stack: a filesystem root is never the app root: no path frames are kept, node: builtins still are", () => {
+  const stack = `Error: read ECONNRESET\n    at f (${import.meta.filename}:1:1)\n    at g (/etc/hosts:1:1)\n    at h (node:events:1:1)`;
+  for (const root of ["/", "", "//"]) {
+    const result = createErrSerializer(root)(Object.assign(new Error("read ECONNRESET"), { stack })) as Record<string, unknown>;
+    assert.equal(result["stack"], "Error: read ECONNRESET\n    at node:events:1:1", JSON.stringify(root));
+  }
+  assert.equal(findAppRoot("/"), "/", "and walking up from the filesystem root ends there");
 });
 
 test("stack: the root is the real path, and a sibling that shares its prefix is not under it", () => {
@@ -873,17 +1074,81 @@ test("prepareLogArgs: the object is read once, so a getter that shifts cannot gi
   assert.doesNotMatch(JSON.stringify([second, supplied]), FAKE);
 });
 
-test("prepareLogArgs: every call that has its own message, or no error, is left alone", () => {
+test("prepareLogArgs: an Error with its own message is still handed over as { err }, whatever else it has", () => {
   const error = new Error("x");
-  for (const args of [[error, "explicit"], [{ err: error }, "explicit"], ["just a string"], [undefined], [null], [], [{ err: "not an object", requestId: "r1" }], [{ err: undefined }]]) {
+  assert.deepEqual(prepareLogArgs([error, "explicit"]), [{ err: error }, "explicit"]);
+  assert.deepEqual(prepareLogArgs([error, "fmt %s", "arg"]), [{ err: error }, "fmt %s", "arg"]);
+  // An error that has the shape of a request (method, headers, socket, url) would be a request to pino.
+  const requestShaped = Object.assign(new Error("failed"), { method: "GET", url: "/fake?token=fakepw", headers: { authorization: "Bearer fakepw" }, socket: { remoteAddress: "fakepw" }, config: { headers: { authorization: "Bearer fakepw" } } });
+  const [first, second, ...rest] = prepareLogArgs([requestShaped, "fixed"]);
+  assert.notEqual(first, requestShaped);
+  assert.deepEqual(Object.keys(first as object), ["err"]);
+  assert.equal((first as { err: unknown }).err, requestShaped);
+  assert.equal(second, "fixed");
+  assert.equal(rest.length, 0);
+});
+
+test("prepareLogArgs: an error is recognised by any of four signals, each read under its own guard", () => {
+  const wrapped = (value: unknown) => {
+    const prepared = prepareLogArgs([value, "explicit"]);
+    assert.deepEqual(Object.keys(prepared[0] as object), ["err"]);
+    assert.equal((prepared[0] as { err: unknown }).err, value);
+  };
+  wrapped(new Error("x")); // instanceof Error
+  wrapped(Object.create(Error.prototype)); // instanceof only
+  wrapped({ [Symbol.toStringTag]: "Error", config: { headers: "fakepw" } }); // Object.prototype.toString
+  wrapped(vm.runInNewContext("new Error('from another realm')")); // another realm: not instanceof, but a real error
+  wrapped(Object.defineProperty({ config: "fakepw" }, "stack", { value: "x", enumerable: false })); // an own stack
+  wrapped(Object.defineProperty({ config: "fakepw" }, "message", { value: "x", enumerable: false })); // an own message
+  wrapped({ message: "enumerable message", config: { headers: "fakepw" } });
+  wrapped({ stack: "enumerable stack", headers: "fakepw" });
+  // A signal that throws counts as "no": the others still decide.
+  const throwingProto = new Proxy(new Error("x"), { getPrototypeOf() { throw new Error("getPrototypeOf boom"); } });
+  wrapped(throwingProto);
+  // Objects with none of the four signals are logged as the caller wrote them.
+  for (const plain of [{ name: "worker" }, { requestId: "r1", port: 8080 }]) assert.ok(!("err" in (prepareLogArgs([plain, "explicit"])[0] as object)));
+});
+
+test("prepareLogArgs: a Proxy whose prototype is Object first and Error later is decided once, as an error", () => {
+  let asked = 0;
+  const target = Object.assign(new Error("read ECONNRESET"), { config: { headers: { authorization: "Bearer fakepw" } }, connectionString: "postgres://u:fakepw@host/db" });
+  const reversed = new Proxy(target, { getPrototypeOf: () => (++asked === 1 ? Object.prototype : Error.prototype) });
+  for (const args of [[reversed], [reversed, "explicit"]]) {
+    asked = 0;
+    const prepared = prepareLogArgs(args);
+    assert.notEqual(prepared[0], reversed);
+    assert.deepEqual(Object.keys(prepared[0] as object), ["err"], "wrapped, never copied with its enumerable config");
+    // pino serializes `err` next; only the allowlist is written.
+    assert.doesNotMatch(JSON.stringify([errSerializer((prepared[0] as { err: unknown }).err), prepared[1]]), FAKE);
+  }
+  // The serializer sees the Proxy as whatever it reports; either way only the allowlist is written.
+  asked = 0;
+  assert.doesNotMatch(JSON.stringify(errSerializer(reversed)), FAKE);
+});
+
+test("prepareLogArgs: a Proxy that hides every error signal is a plain object the caller chose to log (the documented limit)", () => {
+  const target = Object.assign(new Error("x"), { config: "visible" });
+  const hidden = new Proxy(target, {
+    getPrototypeOf: () => Object.prototype,
+    ownKeys: () => ["config"],
+    getOwnPropertyDescriptor: (_t, key) => (key === "config" ? { value: "visible", enumerable: true, configurable: true, writable: true } : undefined),
+    get: (_t, key) => (key === "config" ? "visible" : undefined),
+  });
+  const [first] = prepareLogArgs([hidden]);
+  assert.deepEqual(first, { config: "visible" });
+});
+
+test("prepareLogArgs: every call that has no error is left alone", () => {
+  const error = new Error("x");
+  for (const args of [[{ err: error }, "explicit"], ["just a string"], [undefined], [null], [], [{ err: "not an object", requestId: "r1" }], [{ err: undefined }]]) {
     assert.deepEqual(prepareLogArgs(args), args);
   }
   // An own msg is kept, and no second argument is added.
   const withMsg = prepareLogArgs([{ err: error, msg: "own" }]);
   assert.equal(withMsg.length, 1);
   assert.deepEqual(withMsg[0], { err: error, msg: "own" });
-  // Objects that merely look like errors, or have no error at all, get no msg made up for them.
-  for (const object of [{ name: "worker" }, { message: "plain failure" }, { stack: "x" }, { requestId: "r1", port: 8080 }]) {
+  // Objects with no error and none of the four signals get no msg made up for them.
+  for (const object of [{ name: "worker" }, { requestId: "r1", port: 8080 }]) {
     const prepared = prepareLogArgs([object]);
     assert.equal(prepared.length, 1);
     assert.deepEqual(prepared[0], object);
@@ -894,7 +1159,9 @@ test("prepareLogArgs: a getter, a trap or a prototype that throws never breaks t
   const hostile = new Proxy({}, { ownKeys() { throw new Error("ownKeys boom"); } });
   assert.deepEqual(prepareLogArgs([hostile]), [{}, "error"]);
   const protoThrows = new Proxy(new Error("read ECONNRESET"), { getPrototypeOf() { throw new Error("getPrototypeOf boom"); } });
-  assert.deepEqual(prepareLogArgs([protoThrows]), [{}, "error"]);
+  const wrapped = prepareLogArgs([protoThrows]);
+  assert.deepEqual(Object.keys(wrapped[0] as object), ["err"], "the other signals still see an error");
+  assert.equal(wrapped[1], "read ECONNRESET");
   const erring = { get err(): never { throw new Error("err getter boom"); } };
   assert.deepEqual(prepareLogArgs([erring]), [{}, "error"]);
   const inspected = { err: new Proxy(new Error("x"), { get() { throw new Error("get trap boom"); } }) };

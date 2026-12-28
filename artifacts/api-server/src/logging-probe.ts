@@ -69,7 +69,7 @@ if (kind === "logger-error") {
   // there is a message while get returns one: pino still derives msg from err.message for both.
   logger.error({ err: Object.assign(function failing() {}, { message: "failed with password=fakepw" }) });
   logger.error({ err: new Proxy({}, { has: () => false, get: (_target, key) => (key === "message" ? "failed with password=fakepw" : undefined) }) });
-  // An object that only looks like an error gets no msg made up for it; nor does a call with no error.
+  // An object with a `message` is taken for an error and wrapped as { err }; a call with no error gets no msg made up.
   logger.error({ message: "plain failure", requestId: "r-1" });
   logger.info({ name: "worker", requestId: "r-2" });
   logger.error({ err: new Error("with own msg"), msg: "own msg" });
@@ -78,6 +78,16 @@ if (kind === "logger-error") {
   logger.error({ requestId: "r-3", get err() { errReads++; return errReads === 1 ? new Error("read ECONNRESET") : new Error("later postgresql://user:pw@host:5432/db fakepw"); } });
   let msgReads = 0;
   logger.error({ requestId: "r-4", err: new Error("read ECONNRESET"), get msg() { msgReads++; return msgReads === 1 ? undefined : "later fakepw"; } });
+  // An error with the shape of a request (method, url, headers, socket) and a message argument: pino
+  // must not take it for a request, and its own enumerable properties must not reach the line.
+  logger.error(Object.assign(new Error("failed"), { method: "GET", url: "/fake?token=fakepw", headers: { authorization: "Bearer fakepw" }, socket: { remoteAddress: "fakepw" } }), "fixed message");
+  // A Proxy that says Object.prototype the first time it is asked and Error.prototype after, with
+  // enumerable config on the target.
+  let asked = 0;
+  const reversed = new Proxy(Object.assign(new Error("read ECONNRESET"), { config: { headers: { authorization: "Bearer fakepw" } }, connectionString: "postgres://u:fakepw@host/db" }), {
+    getPrototypeOf: () => (++asked === 1 ? Object.prototype : Error.prototype),
+  });
+  logger.error(reversed);
   process.stderr.write(`${JSON.stringify({ status: 0, body: "" })}\n`);
   process.exit(0);
 }
@@ -88,6 +98,9 @@ if (kind === "logger-secrets") {
     logger.error(new Error(secret));
     logger.error({ err: new Error(secret) });
     logger.error({ err: Object.assign(function failing() {}, { message: secret }) });
+    // An error with enumerable properties that holds the secret, behind a Proxy that is not an Error the first time it is asked.
+    let reversedAsked = 0;
+    logger.error(new Proxy(Object.assign(new Error(secret), { config: { headers: { authorization: secret } }, connectionString: secret }), { getPrototypeOf: () => (++reversedAsked === 1 ? Object.prototype : Error.prototype) }));
     // A Proxy that is an Error the first time it is asked and an Object the next.
     let asked = 0;
     logger.error(new Proxy(new Error(secret), { getPrototypeOf: () => (++asked === 1 ? Error.prototype : Object.prototype) }));

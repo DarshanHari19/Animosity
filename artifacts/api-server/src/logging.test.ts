@@ -207,9 +207,9 @@ test("server-error: every leak shape in a client header stays out of the log thr
   assert.equal(errored, encodings.length);
 });
 
-test("logger: every leak shape stays out of the real logger's msg and err, for an Error, an err, a function err and a Proxy whose prototype shifts", async () => {
+test("logger: every leak shape stays out of the real logger's msg and err, for an Error, an err, a function err and Proxies whose prototype shifts", async () => {
   const { lines, raw } = await probe("logger-secrets", { PROBE_SECRETS: JSON.stringify(LEAKY) });
-  assert.equal(lines.length, LEAKY.length * 4, "one line per logger.error call");
+  assert.equal(lines.length, LEAKY.length * 5, "one line per logger.error call");
   for (const line of lines) {
     assert.equal(line.level, 50);
     assert.equal(typeof line.msg, "string", "pino always has a msg we gave it");
@@ -221,8 +221,8 @@ test("logger: every leak shape stays out of the real logger's msg and err, for a
 test("logger: the top-level msg and the err of the real logger are templated", async () => {
   const { lines, raw } = await probe("logger-error");
   const errors = lines.filter((l) => l.level === 50);
-  assert.equal(errors.length, 13, "one line per logger.error call");
-  const [bareError, wrapped, explicit, hostileBare, hostileWrapped, objectMessage, shifty, fromFunction, fromProxy, errorLike, ownMsg, shiftingErr, shiftingMsg] = errors as [Line, Line, Line, Line, Line, Line, Line, Line, Line, Line, Line, Line, Line];
+  assert.equal(errors.length, 15, "one line per logger.error call");
+  const [bareError, wrapped, explicit, hostileBare, hostileWrapped, objectMessage, shifty, fromFunction, fromProxy, errorLike, ownMsg, shiftingErr, shiftingMsg, requestShaped, reversedProxy] = errors as [Line, Line, Line, Line, Line, Line, Line, Line, Line, Line, Line, Line, Line, Line, Line];
   // pino takes msg from err.message when there is no message string; we give it the templated message
   // so pino never reads err.message itself.
   assert.equal(bareError.msg, "[message withheld]");
@@ -249,9 +249,18 @@ test("logger: the top-level msg and the err of the real logger are templated", a
     assert.equal(line.msg, "[message withheld]");
     assert.equal(line.err!["message"], "[message withheld]");
   }
-  // An object that only looks like an error gets no msg made up for it; the object's own keys are the caller's.
-  assert.ok(!("msg" in errorLike));
-  assert.equal(errorLike["requestId"], "r-1");
+  // An object with a `message` is taken for an error: it is wrapped as { err }, so its own keys (requestId) are not logged.
+  assert.equal(errorLike.msg, "[message withheld]");
+  assert.equal(errorLike.err!["message"], "[message withheld]");
+  assert.ok(!("requestId" in errorLike));
+  // An error with the shape of a request, and a message argument: logged as an error, not as a request.
+  assert.equal(requestShaped.msg, "fixed message");
+  assert.equal(requestShaped.err!["message"], "[message withheld]");
+  for (const key of ["req", "headers", "url", "method", "socket"]) assert.ok(!(key in requestShaped), key);
+  // A Proxy that is an Object first and an Error later is decided once, as an error.
+  assert.equal(reversedProxy.msg, "read ECONNRESET");
+  assert.deepEqual(Object.keys(reversedProxy.err!).slice(0, 2), ["type", "message"]);
+  for (const key of ["config", "connectionString"]) assert.ok(!(key in reversedProxy), key);
   // An error with a msg of its own keeps it.
   assert.equal(ownMsg.msg, "own msg");
   assert.equal(ownMsg.err!["message"], "[message withheld]");

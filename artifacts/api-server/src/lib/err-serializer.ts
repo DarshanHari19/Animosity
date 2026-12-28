@@ -10,11 +10,12 @@
 //              name is on LISTED_TYPES (a trailing bundler suffix such as the 2 in NotFoundError2 is
 //              ignored); else "Error". A plain object, a function or a Proxy cannot claim a name.
 //   message    a fixed string chosen by a template, see below, else "[message withheld]"
-//   code       an integer; or a code from a fixed list (Node's E..., a few ERR_..., undici's UND_ERR_...);
-//              or a SQLSTATE of a known class on a DatabaseError; or a code our own FightError throws
-//   status, statusCode, errno, port   an integer
+//   code       a safe integer; or a code from a fixed list (Node's E..., a few ERR_..., undici's UND_ERR_...);
+//              or, on a DatabaseError, a SQLSTATE from a list of common ones; or a code our own FightError throws
+//   sqlstateClass   on a DatabaseError whose SQLSTATE is not on that list: only its two-character class
+//   status, statusCode, errno, port   an integer in its range (status 100-599, errno -4096-0, port 1-65535)
 //   syscall    a name from a fixed list
-//   address    an IPv4 dotted quad, or "localhost" (IPv6 is left out)
+//   address    an IPv4 dotted quad (no leading zeros), or "localhost" (IPv6 is left out)
 //   stack      the type and the message, then the frames, see below
 //   cause      the same, up to three levels deep, cycle safe
 //   errors     on a real AggregateError only: its first three entries, the same way
@@ -36,7 +37,8 @@
 //
 // Stacks are never V8's text. The output is `type: message` and then the frames parsed from
 // error.stack. A frame is kept only if it matches FRAME, and its path, once resolved with realpath,
-// is a file that exists under the app root (so a symlink that points out of it is dropped), or it is
+// is a code file (.js .mjs .cjs .ts .tsx .mts .cts) that exists under the app root (so a symlink that
+// points out of it is dropped, and so is package.json or anything else that is not code), or it is
 // a node: builtin (`node:fs`, never `node:internal/...`). It is rewritten from that path alone, as
 // `at <path relative to the root>:<line>:<column>`: function names are not written. At most 20 frames
 // are kept. The header of the stack must be `<name>: <the message we read>`, else (the message was
@@ -50,6 +52,9 @@
 //
 // It expects the real Error, not pino-std-serializers' flattened copy of it (which folds the whole
 // cause chain into message and stack): app.ts sets pino-http up so it is not wrapped.
+//
+// The whole serializer is guarded: if anything in it throws (a Proxy trap, say), the result is
+// { type: "Error", message: "[serializer failed]" }.
 //
 // What this is not:
 //   - Text a caller writes itself is not touched: logger.error("failed " + err.message), format
@@ -132,9 +137,16 @@ const CODES = new Set([
   "UND_ERR_NOT_SUPPORTED", "UND_ERR_REQ_CONTENT_LENGTH_MISMATCH", "UND_ERR_RES_CONTENT_LENGTH_MISMATCH", "UND_ERR_INFO",
   "UND_ERR_RES_EXCEEDED_MAX_SIZE",
 ]);
-// The classes of SQLSTATE a pg DatabaseError can carry: connection, data, integrity, transaction, auth,
-// rollback, syntax and access, resources, state, timeout, I/O, internal, and PL/pgSQL.
-const SQLSTATE = /^(?:08|22|23|25|28|40|42|53|54|55|57|58|XX|P0)[0-9A-Z]{3}$/;
+// The common SQLSTATEs a pg DatabaseError carries, written in full. Any other code of a known class
+// (connection, data, integrity, transaction, auth, rollback, syntax and access, resources, state,
+// timeout, I/O, internal, PL/pgSQL) is reduced to its two-character class, so the three characters
+// after it, which are free, are never copied.
+const SQLSTATES = new Set([
+  "08000", "08001", "08003", "08004", "08006", "08P01", "22001", "22003", "22007", "22012", "22P02", "23502", "23503", "23505", "23514", "25P02",
+  "28000", "28P01", "3D000", "40001", "40P01", "42501", "42601", "42703", "42704", "42P01", "42P07", "53000", "53100", "53200", "53300", "54000",
+  "55P03", "57014", "57P01", "57P02", "57P03", "58000", "XX000",
+]);
+const SQLSTATE_CLASS = /^(08|22|23|25|28|40|42|53|54|55|57|58|XX|P0)[0-9A-Z]{3}$/;
 // The codes server/ and src/ throw with `new FightError(code, ...)`; a test reads the source to keep this current.
 const FIGHT_CODES = new Set([
   "INVALID_ENGINE_OUTPUT", "INVALID_NARRATION", "INVALID_SCORING_INPUT", "NARRATION_NOT_APPLICABLE", "LLM_NOT_CONFIGURED", "LLM_CONFIGURATION",
@@ -145,16 +157,31 @@ const SYSCALLS = new Set([
   "rename", "access", "shutdown", "writev", "readv", "fsync",
 ]);
 
-const OCTET = "(?:25[0-5]|2[0-4]\\d|1?\\d?\\d)";
+// 0-255 with no leading zero.
+const OCTET = "(?:25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]\\d|\\d)";
 const IPV4 = new RegExp(`^${OCTET}(?:\\.${OCTET}){3}$`);
-const IPV4_PORT = new RegExp(`^${OCTET}(?:\\.${OCTET}){3}:\\d{1,5}$`);
+const IPV4_PORT = new RegExp(`^${OCTET}(?:\\.${OCTET}){3}:(\\d{1,5})$`);
+
+// `<ipv4>:<port>` with a port of 1-65535, else false.
+function isIpv4Port(text: string): boolean {
+  const match = IPV4_PORT.exec(text);
+  return match !== null && Number(match[1]) >= 1 && Number(match[1]) <= 65535;
+}
+
+const inRange = (value: unknown, low: number, high: number): value is number => Number.isInteger(value) && (value as number) >= low && (value as number) <= high;
 
 function allowedCode(code: unknown, type: string): boolean {
-  if (typeof code === "number") return Number.isInteger(code);
+  if (typeof code === "number") return Number.isSafeInteger(code);
   if (typeof code !== "string") return false;
   if (CODES.has(code)) return true;
-  if (type === "DatabaseError") return SQLSTATE.test(code);
+  if (type === "DatabaseError") return SQLSTATES.has(code);
   return type === "FightError" && FIGHT_CODES.has(code);
+}
+
+// The class of a SQLSTATE that is not written in full, on a DatabaseError.
+function sqlstateClass(code: unknown, type: string): string | undefined {
+  if (type !== "DatabaseError" || typeof code !== "string") return undefined;
+  return SQLSTATE_CLASS.exec(code)?.[1];
 }
 
 function allowedAddress(address: unknown): address is string {
@@ -191,6 +218,20 @@ const APP_MESSAGES = new Set([
   "Jev request unavailable.",
   "PORT environment variable is required but was not provided.",
   "TRUST_PROXY_HOPS must be an integer from 0 to 10.",
+  // the eval tooling in server/ (pnpm eval) and the diagnostic journal it reads
+  "Invalid base URL.",
+  "A remote eval target must use https so EVAL_TOKEN is never sent in cleartext.",
+  "--runs must be 1, 2 or 3.",
+  "A remote target requires EVAL_TOKEN (the same value the server has). Set it in .env.",
+  "Build ID mismatch. STOPPED before the next fight; restart the API and rerun.",
+  "The server build ID changed during the run (a redeploy). STOPPED before the next fight; rerun.",
+  "Invalid Retry-After header.",
+  "Missing/invalid Jev eval telemetry; check that EVAL_TOKEN matches the server (or restart the current development API). Jev counts were not guessed from logs.",
+  "Missing/invalid attempt telemetry; restart the current API. Pass rate was not guessed from logs.",
+  "Diagnostic journal was truncated during evaluation.",
+  "Diagnostic journal changed during evaluation.",
+  "Missing or ambiguous server diagnostics. Run eval beside the current API in the same workspace; do not run overlapping identical matchups.",
+  "Missing or inconsistent eval_diagnostics from the server; update and redeploy the server, then rerun.",
 ]);
 
 // The `error.type` values of the Anthropic API's error body.
@@ -218,12 +259,12 @@ const TEMPLATES: Template[] = [
     pattern: /^(connect|read|write|getaddrinfo|listen|bind) (E[A-Z_]{2,20})(?: (.{1,260}))?$/,
     emit: (match) => {
       if (!E_CODES.has(match[2]!)) return undefined;
-      return `${match[1]} ${match[2]}${match[3] !== undefined && IPV4_PORT.test(match[3]) ? ` ${match[3]}` : ""}`;
+      return `${match[1]} ${match[2]}${match[3] !== undefined && isIpv4Port(match[3]) ? ` ${match[3]}` : ""}`;
     },
   },
   {
     pattern: /^listen EADDRINUSE: address already in use(?: (.{1,100}))?$/,
-    emit: (match) => `listen EADDRINUSE: address already in use${match[1] !== undefined && IPV4_PORT.test(match[1]) ? ` ${match[1]}` : ""}`,
+    emit: (match) => `listen EADDRINUSE: address already in use${match[1] !== undefined && isIpv4Port(match[1]) ? ` ${match[1]}` : ""}`,
   },
   exact(/^socket hang up$/),
   exact(/^fetch failed$/),
@@ -236,6 +277,9 @@ const TEMPLATES: Template[] = [
   text(/^column "[^"\r\n]{1,200}"(?: of relation "[^"\r\n]{1,200}")? does not exist$/, "column does not exist"),
   text(/^duplicate key value violates unique constraint "[^"\r\n]{1,200}"$/, "duplicate key violates unique constraint"),
   text(/^password authentication failed for user "[^"\r\n]{1,200}"$/, "password authentication failed"),
+  text(/^database "[^"\r\n]{1,200}" does not exist$/, "database does not exist"),
+  text(/^role "[^"\r\n]{1,200}" does not exist$/, "role does not exist"),
+  text(/^syntax error(?: at or near .{1,200}| at end of input)$/, "syntax error"),
   exact(/^canceling statement due to statement timeout$/),
   exact(/^Connection terminated(?: unexpectedly| due to connection timeout)?$/),
   exact(/^Query read timeout$/),
@@ -315,6 +359,7 @@ function isObjectLike(value: unknown): value is object {
 // parentheses, so the match is linear.
 const FRAME = /^ +at (?:(?:async |new )?[\w$.<>[\]]{1,80}(?: \[as [A-Za-z_$][\w$]{0,40}\])? \()?((?:file:\/\/)?\/[^:()\r\n]{1,400}|node:[\w/.-]{1,100}):(\d{1,7}):(\d{1,7})\)?$/;
 const SEGMENT = /^[\w.@+-]+$/;
+const CODE_FILE = /\.(?:js|mjs|cjs|ts|tsx|mts|cts)$/;
 const DOTS = /^\.+$/;
 const BUILTINS = new Set(builtinModules);
 
@@ -343,12 +388,13 @@ function realFile(path: string): string | null {
 
 // The path to write for a frame, or undefined: `node:<builtin>`, or a file that exists under the app
 // root (after resolving symlinks), relative to it.
-function framePath(path: string, prefix: string): string | undefined {
+function framePath(path: string, prefix: string | null): string | undefined {
   if (path.startsWith("node:")) return BUILTINS.has(path.slice(5)) ? path : undefined;
+  if (prefix === null) return undefined;
   const bare = path.startsWith("file://") ? path.slice(7) : path;
   if (!bare.startsWith(prefix) || !segmentsOk(bare.slice(prefix.length))) return undefined;
   const real = realFile(bare);
-  if (real === null || !real.startsWith(prefix)) return undefined;
+  if (real === null || !real.startsWith(prefix) || !CODE_FILE.test(real)) return undefined;
   const relative = real.slice(prefix.length);
   return segmentsOk(relative) ? relative : undefined;
 }
@@ -374,7 +420,7 @@ function headerEnd(stack: string, rawMessage: string): number {
   return end === stack.length || LINE_BREAK.test(stack.charAt(end)) ? end : -1;
 }
 
-function frames(stack: string, rawMessage: string, prefix: string): string[] {
+function frames(stack: string, rawMessage: string, prefix: string | null): string[] {
   const end = headerEnd(stack, rawMessage);
   if (end === -1) return [];
   const lines = stack.slice(end, end + MAX_STACK_BODY).split(LINE_BREAK);
@@ -394,21 +440,35 @@ function frames(stack: string, rawMessage: string, prefix: string): string[] {
 // The serializer
 // ---------------------------------------------------------------------------------------------
 
-type Walk = { seen: Set<object>; nodes: number; prefix: string };
+type Walk = { seen: Set<object>; nodes: number; prefix: string | null };
 
 // The first MAX_AGGREGATE_ERRORS entries, each read under its own guard.
 function aggregateEntries(error: object): unknown[] {
   const entries: unknown[] = [];
-  const list = read(error, "errors");
-  if (!Array.isArray(list)) return entries;
-  for (let i = 0; i < Math.min(list.length, MAX_AGGREGATE_ERRORS); i++) {
-    try {
-      entries.push(list[i]);
-    } catch {
-      // An index getter that throws: skip that entry, keep the others.
+  try {
+    const list = read(error, "errors");
+    if (!Array.isArray(list)) return entries;
+    const length = Math.min(list.length, MAX_AGGREGATE_ERRORS);
+    for (let i = 0; i < length; i++) {
+      try {
+        entries.push(list[i]);
+      } catch {
+        // An index getter that throws: skip that entry, keep the others.
+      }
     }
+  } catch {
+    // A length that throws: keep what was read.
   }
   return entries;
+}
+
+// `value instanceof AggregateError`, false if a getPrototypeOf trap throws.
+function isAggregateError(value: object): boolean {
+  try {
+    return value instanceof AggregateError;
+  } catch {
+    return false;
+  }
 }
 
 function allow(value: unknown, depth: number, walk: Walk): Record<string, unknown> {
@@ -422,16 +482,20 @@ function allow(value: unknown, depth: number, walk: Walk): Record<string, unknow
 
   const code = read(value, "code");
   if (allowedCode(code, type)) result["code"] = code;
-  for (const key of ["status", "statusCode", "errno"]) {
+  else {
+    const sqlClass = sqlstateClass(code, type);
+    if (sqlClass !== undefined) result["sqlstateClass"] = sqlClass;
+  }
+  for (const [key, low, high] of [["status", 100, 599], ["statusCode", 100, 599], ["errno", -4096, 0]] as const) {
     const number = read(value, key);
-    if (Number.isInteger(number)) result[key] = number;
+    if (inRange(number, low, high)) result[key] = number;
   }
   const syscall = read(value, "syscall");
   if (typeof syscall === "string" && SYSCALLS.has(syscall)) result["syscall"] = syscall;
   const address = read(value, "address");
   if (allowedAddress(address)) result["address"] = address;
   const port = read(value, "port");
-  if (Number.isInteger(port)) result["port"] = port;
+  if (inRange(port, 1, 65535)) result["port"] = port;
 
   const stack = read(value, "stack");
   if (typeof stack === "string") {
@@ -445,7 +509,7 @@ function allow(value: unknown, depth: number, walk: Walk): Record<string, unknow
     if (cause !== undefined && cause !== null && !(isObjectLike(cause) && walk.seen.has(cause)) && walk.nodes < MAX_NODES) {
       result["cause"] = allow(cause, depth + 1, walk);
     }
-    if (value instanceof AggregateError) {
+    if (isAggregateError(value)) {
       const kept: Array<Record<string, unknown>> = [];
       for (const entry of aggregateEntries(value)) {
         if (walk.nodes >= MAX_NODES || (isObjectLike(entry) && walk.seen.has(entry))) continue;
@@ -482,11 +546,17 @@ export function findAppRoot(start: string): string {
 }
 
 // A serializer whose frames are the ones under `root`. `errSerializer` below uses the app root.
+// A filesystem root (or an empty path) is never an app root: then no path frames are kept at all.
 export function createErrSerializer(root: string): (value: unknown) => unknown {
-  const prefix = root.endsWith("/") ? root : `${root}/`;
+  const trimmed = root.replace(/\/+$/, "");
+  const prefix = trimmed === "" ? null : `${trimmed}/`;
   return (value) => {
     if (value === undefined || value === null) return value;
-    return allow(value, 0, { seen: new Set(), nodes: 0, prefix });
+    try {
+      return allow(value, 0, { seen: new Set(), nodes: 0, prefix });
+    } catch {
+      return { type: "Error", message: "[serializer failed]" };
+    }
   };
 }
 
@@ -501,30 +571,56 @@ export function safeLogMessage(value: unknown): string {
   return gateMessage(coerceMessage(read(value, "message")));
 }
 
+// Whether the first argument of a log call is an error. Decided once, broadly, from signals that are
+// each read under their own guard (a trap that throws counts as "no"): instanceof Error, the
+// Object.prototype.toString tag, Error.isError where it exists, and an own `stack` or `message`. A
+// Proxy that hides all four is indistinguishable from a plain object the caller chose to log.
+function isErrorLike(value: object): boolean {
+  const isError = (Error as { isError?: (value: unknown) => boolean }).isError;
+  const signals: Array<() => boolean> = [
+    () => value instanceof Error,
+    () => Object.prototype.toString.call(value) === "[object Error]",
+    () => typeof isError === "function" && isError(value) === true,
+    () => {
+      const keys = Reflect.ownKeys(value);
+      return keys.includes("stack") || keys.includes("message");
+    },
+  ];
+  return signals.some((signal) => {
+    try {
+      return signal();
+    } catch {
+      return false;
+    }
+  });
+}
+
 // The arguments the logger hands to pino for logger.<level>(...args). pino derives the top-level msg
 // from an error when there is no message string:
 //   logger.error(err)            msg = err.message
 //   logger.error({ err })        msg = err.message, unless the object has its own msg
-// and it reads `err` and `msg` from the object as it goes. So when there is no message argument:
-//   - an Error is handed over as { err: error } with the templated message as msg (or "error" if that
-//     is empty), so pino never classifies or reads the original object itself;
-//   - an object or function is copied once with its own getters read once, and pino gets the copy, so
-//     a getter that answers differently cannot give pino another `err` or `msg`; if the copy has an
-//     `err` that is an object or function and no `msg`, it gets the templated message of that err.
-// Everything else (a message argument, a string, no error) is passed on as it is. An object that only
-// looks like an error (a name, a message, a stack) is not an error here and gets no msg. A getter or
-// trap that throws never breaks the call: the line is then `{}` with the message "error".
+// and it reads `err` and `msg` from the object as it goes, and it takes an object with the shape of a
+// request for a request. So:
+//   - an error as the first argument (see isErrorLike) is always handed over as { err: error }, with
+//     the message argument if there is one, else the templated message as msg (or "error" if that is
+//     empty), so pino never classifies or reads the original object;
+//   - any other object or function is copied once with its own getters read once, and pino gets the
+//     copy; if there is no message argument and no own msg, and the copy has an `err` that is an object
+//     or function, it gets the templated message of that err.
+// Everything else (a string, no object) is passed on as it is. A getter or trap that throws never
+// breaks the call: the line is then `{}` with the message argument, or "error".
 export function prepareLogArgs(args: readonly unknown[]): unknown[] {
   try {
     const [first, second] = args;
-    if (second !== undefined || !isObjectLike(first)) return [...args];
-    if (first instanceof Error) return [{ err: first }, safeLogMessage(first) || "error", ...args.slice(2)];
+    if (!isObjectLike(first)) return [...args];
+    const hasMessage = second !== undefined;
+    if (isErrorLike(first)) return [{ err: first }, hasMessage ? second : safeLogMessage(first) || "error", ...args.slice(2)];
     const snapshot: Record<string, unknown> = { ...first };
-    if (snapshot["msg"] !== undefined) return [snapshot, ...args.slice(1)];
+    if (hasMessage || snapshot["msg"] !== undefined) return [snapshot, ...args.slice(1)];
     const err = snapshot["err"];
     if (isObjectLike(err)) return [snapshot, safeLogMessage(err) || "error", ...args.slice(2)];
     return [snapshot, ...args.slice(1)];
   } catch {
-    return [{}, "error", ...args.slice(2)];
+    return [{}, args[1] !== undefined ? args[1] : "error", ...args.slice(2)];
   }
 }
