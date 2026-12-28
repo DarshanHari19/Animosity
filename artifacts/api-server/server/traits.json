@@ -513,8 +513,8 @@
     "field_sources": {
       "mass_kg": {
         "citation": "Hayssen & Noonan (2021), Crocuta crocuta, Mammalian Species 53(1000):1-22, doi:10.1093/mspecies/seab002.",
-        "tier": 1,
-        "note": "Mean of 50 adult males (range 49.0-79.0 kg) from southern Africa (Botswana, Malawi, Namibia, South Africa, Zimbabwe, Zambia), pooled by the account from Deanne 1962, Wilson 1968, Smuts 1973, Racey & Skinner 1979, Mills 1984, van Jaarsveld et al. 1984 and Skinner & Chimimba 2005; the primary papers were not read. East African males in the same account average 48.7 kg (n=25), so this is a regional value, not a species mean."
+        "tier": 3,
+        "note": "Mean of 50 males (range 49.0-79.0 kg) from southern Africa (Botswana, Malawi, Namibia, South Africa, Zimbabwe, Zambia), pooled by the account from Deanne 1962, Wilson 1968, Smuts 1973, Racey & Skinner 1979, Mills 1984, van Jaarsveld et al. 1984 and Skinner & Chimimba 2005. Tier 3: a pooled reference summary, not traced to its primary sources (only the account was read; Skinner & Chimimba is a reference book). East African males in the same account average 48.7 kg (n=25), so this is a regional value, not a species mean."
       },
       "length_m": { "citation": "", "tier": null, "note": "No length supplied; left unknown rather than guessed." },
       "bite_force_n": {

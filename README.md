@@ -107,8 +107,9 @@ in production. Its scores never enforce acceptance or alter narration.
 A minimal React + Vite page and Node + Express TypeScript API, with Zod validation.
 PostgreSQL stores validated narration only. No authentication, hit points, or game loop.
 
-**This is a limited hypothetical model, not a scientific prediction.** The twelve
-animal profiles and trait values were entered from user-provided data. The
+**This is a limited hypothetical model, not a scientific prediction.** The
+animal profiles and trait values were entered from user-provided data or, for later
+roster batches, from the sources listed in SOURCES.md. The
 environment-level references have been reviewed against zoological sources, with
 uncertainties recorded; other trait sources and numerical measurements have not
 been independently verified or changed. Habitat evidence does not validate
@@ -332,9 +333,11 @@ requests over 1 KB were rejected with HTTP 415.
 
 The backend folder is **`artifacts/api-server/server/`**:
 
-- `traits.json`: twelve approved animal profiles:
+- `traits.json`: the approved animal profiles. The original twelve are
   Lion, Grizzly bear, Saltwater crocodile, Gorilla, Hippopotamus, Great white
-  shark, Rhinoceros, Tiger, Polar bear, African bush elephant, Orca, and Komodo dragon.
+  shark, Rhinoceros, Tiger, Polar bear, African bush elephant, Orca, and Komodo dragon;
+  later roster batches are listed in the METHODOLOGY.md changelog (batch 1: Spotted
+  hyena, Pantanal jaguar, Gray wolf, American plains bison).
   These are the values now sent to the animal selectors
   and API. Review the supplied numbers and URLs for accuracy before relying on
   them. `bite_force_n` accepts `null` for unknown or not applicable, and

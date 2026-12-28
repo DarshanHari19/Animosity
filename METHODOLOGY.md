@@ -96,8 +96,9 @@ water levels on coastal wolves crossing water between islands (Stronen et al.
 so none of these four can gate a matchup. The bison has no bite value (null, like
 the other null-bite animals); its horns are not scored, so its score is mass and
 environment only. The jaguar's mass is the Pantanal floodplain population (forest
-jaguars are much lighter) and the hyena's is a southern-Africa sample (East
-African males in the same account average 48.7 kg).
+jaguars are much lighter) and the hyena's is a pooled southern-Africa sample of
+50 males, tier 3 because it is a pooled summary not traced to its primary papers
+(East African males in the same account average 48.7 kg).
 
 Bull shark and giant otter were also proposed for batch 1 but are not in the
 roster yet: their mass sources could not be confirmed (SOURCES.md, roster batch 1).

@@ -43,7 +43,7 @@ test("batch-1 masses, bites, bite points and tiers match the research file", () 
       a.field_sources.bite_force_n!.tier, a.primary_weapon];
   });
   assert.deepEqual(rows, [
-    ["Spotted hyena", 60.9, 1, 565.7, "canine", 2, "bite"],
+    ["Spotted hyena", 60.9, 3, 565.7, "canine", 2, "bite"],
     ["Pantanal jaguar", 99.5, 1, 887, "canine", 2, "bite"],
     ["Gray wolf", 54, 2, 493.5, "canine", 2, "bite"],
     ["American plains bison", 816, 1, null, null, null, "horns"],
@@ -68,7 +68,10 @@ test("provenance names the exact population and keeps banned sources out", () =>
   assert.match(src("Pantanal jaguar", "mass_kg").citation, /Hoogesteijn & Mondolfi \(1996\).*39\(6\).*Table 2/);
   assert.match(src("Pantanal jaguar", "mass_kg").note!, /Pantanal.*n=24/);
   assert.match(src("Spotted hyena", "mass_kg").citation, /Hayssen & Noonan \(2021\).*seab002/);
-  assert.match(src("Spotted hyena", "mass_kg").note!, /50 adult males.*southern Africa/);
+  assert.match(src("Spotted hyena", "mass_kg").note!, /50 males.*southern Africa/);
+  assert.match(src("Spotted hyena", "mass_kg").note!, /East African.*48\.7/);
+  assert.match(src("Spotted hyena", "mass_kg").note!, /tier 3.*not traced/i);
+  assert.doesNotMatch(src("Spotted hyena", "mass_kg").citation, /Bohm/);
   assert.match(src("Gray wolf", "mass_kg").citation, /MacNulty et al\. \(2009\).*j\.1365-2656\.2008\.01517\.x/);
   assert.match(src("Gray wolf", "mass_kg").note!, /Yellowstone/);
   assert.match(src("American plains bison", "mass_kg").citation, /Licht \(2016\).*Rangelands/);

@@ -159,7 +159,7 @@ model assumptions (tier null), like the five additions above.
 
 | Animal | Mass (kg), tier | Source and population |
 |---|---:|---|
-| Spotted hyena | 60.9, 1 | Hayssen & Noonan (2021), *Mammalian Species* 53(1000):1–22, doi:10.1093/mspecies/seab002. Mean of 50 adult males (49.0–79.0 kg) from southern Africa (Botswana, Malawi, Namibia, South Africa, Zimbabwe, Zambia), pooled by the account from seven older sources that were not read. East African males in the same account average 48.7 kg (n=25), so this is a regional value |
+| Spotted hyena | 60.9, 3 | Hayssen & Noonan (2021), *Mammalian Species* 53(1000):1–22, doi:10.1093/mspecies/seab002. Population: southern Africa pooled (Botswana, Malawi, Namibia, South Africa, Zimbabwe, Zambia), 50 males, mean 60.9 kg (range 49.0–79.0), pooled by the account from seven older sources (Deanne 1962; Wilson 1968; Smuts 1973; Racey & Skinner 1979; Mills 1984; van Jaarsveld et al. 1984; Skinner & Chimimba 2005). In the same account, East African males average 48.7 kg (n=25). Tier 3: only the account was read, the seven sources were not traced, and one is a reference book, so this is a pooled reference summary rather than a traced measurement |
 | Pantanal jaguar | 99.5, 1 | Hoogesteijn & Mondolfi (1996), *Bull. Florida Mus. Nat. Hist.* 39(6):195–219, Table 2 (male mass by site). 24 Pantanal males. Read in the original PDF. Forest jaguars in the same table are much lighter (Amazon 83.6 kg, Central America 56.1 kg) |
 | Gray wolf | 54, 2 | MacNulty et al. (2009), *J. Anim. Ecol.* 78, doi:10.1111/j.1365-2656.2008.01517.x. Yellowstone male growth curve at about 5 years: a fitted estimate. The National Park Service 50 kg figure is tier 3 and not used |
 | American plains bison | 816, 1 | Licht (2016), *Rangelands* 38(3):138–144, doi:10.1016/j.rala.2016.02.003. Mean of males 10.5 years and older at three Northern Great Plains national parks (Badlands, Theodore Roosevelt, Wind Cave) |
@@ -215,10 +215,6 @@ lighter still (secondary report: 22.5 kg maximum, Rosas et al. 2009). One
 adult-male value needs an owner decision (for example 24 kg, a single animal, or
 a stated range midpoint), and a bite of 414.6 N (canine, Christiansen & Wroe
 2007) is planned.
-
-Corrections to the research file: the hyena account is Hayssen & Noonan (2021),
-not Bohm & Höner, and its 60.9 kg is the southern-Africa sample; the jaguar
-mass is Table 2 (male mass), not Table 3.
 
 ## functions_in review (historical review)
 
