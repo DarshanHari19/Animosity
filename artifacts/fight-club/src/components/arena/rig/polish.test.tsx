@@ -8,7 +8,8 @@ import { getClip } from "./clips";
 import { HOLD_AT } from "./look-audit";
 import { coveredBy, limbPolygons, sampled } from "./look";
 import { samplePose } from "./pose";
-import { fighterPolygons, layoutScene } from "./scene";
+import { RIGS } from "./rigs";
+import { fighterPolygons, layoutScene, signedDistance } from "./scene";
 import { buildTimeline, frameAt, soloSegments } from "./timeline";
 import type { Species } from "./types";
 
@@ -67,4 +68,22 @@ describe("the crocodile's near foreleg is declared off the ground only while it 
     }
     expect(late).toEqual([]);
   });
+});
+
+describe("two hippopotamuses lock up with their mouths side by side, not fused", () => {
+  /** How far the deepest corner of one head reaches into the other's, as a share of the animal's painted height, at the settled hold. */
+  function fused(size: keyof typeof SIZES, at: number): number {
+    const hippo = "Hippopotamus" as Species, s = scene(hippo, hippo, size);
+    const f = frameAt(buildTimeline(s, [{ action: "grapple", actor: null }], 4), at);
+    const face = RIGS[hippo].regions.face!;
+    const red = limbPolygons(s, "red", f.fighters.red, face), blue = limbPolygons(s, "blue", f.fighters.blue, face);
+    const depth = Math.max(...red.flat().map((p) => -signedDistance(p, blue)), ...blue.flat().map((p) => -signedDistance(p, red)));
+    const ys = fighterPolygons(s, "red", f.fighters.red).flat().map((p) => p[1]);
+    return depth / (Math.max(...ys) - Math.min(...ys));
+  }
+  for (const size of ["phone", "desktop"] as const) for (const at of HOLD_AT) {
+    it(`${size}, at ${at} ms: the heads overlap by at most 2.5% of the animal's height (it was 4.6% on the desktop)`, () => {
+      expect(fused(size, at)).toBeLessThanOrEqual(0.025);
+    });
+  }
 });

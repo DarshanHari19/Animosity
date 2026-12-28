@@ -158,7 +158,8 @@ export const LOCKS: Record<Body, { stance: Lean; depth: number; vs?: Partial<Rec
   // a gorilla or an elephant, not at all for the rest), where the two faces stay clear; the lower it is, the less the two travel alike, so no more.
   // A rhinoceros or a hippopotamus stands as a heavy body does, its head low: seeded from `heavy`.
   // Against an elephant, which holds its head higher, it tips its head up a little so the two heads are level.
-  lowhead: { stance: {}, depth: 1, vs: { heavy: { rot: 8, j: { neck: 40 } }, lowhead: { rot: -8, j: { neck: -20 } } } },
+  // Two of them meet 20 units below the midpoint of their jaw anchors: pressed anchor to anchor, two hippopotamuses' open mouths fused into one (polish.test.tsx).
+  lowhead: { stance: {}, depth: 1, vs: { heavy: { rot: 8, j: { neck: 40 } }, lowhead: { rot: -8, j: { neck: -20 } } }, low: { lowhead: 20 } },
   bear: { stance: { rot: -38, j: { neck: -38, head: -6 }, lifted: ["nf", "ff"] }, depth: 4,
     vs: {
       quad: { rot: -34, j: { neck: -38, head: -6 }, lifted: ["nf", "ff"] },
