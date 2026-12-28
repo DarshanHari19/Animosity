@@ -6,7 +6,7 @@ import { mass } from "./contact-bouts";
 import { BEAT_MS } from "./clock";
 import { getClip } from "./clips";
 import { HOLD_AT } from "./look-audit";
-import { coveredBy, limbPolygons, sampled } from "./look";
+import { coveredBy, limbPolygons, paintedShare, sampled } from "./look";
 import { samplePose } from "./pose";
 import { RIGS } from "./rigs";
 import { fighterPolygons, layoutScene, signedDistance } from "./scene";
@@ -84,6 +84,21 @@ describe("two hippopotamuses lock up with their mouths side by side, not fused",
   for (const size of ["phone", "desktop"] as const) for (const at of HOLD_AT) {
     it(`${size}, at ${at} ms: the heads overlap by at most 2.5% of the animal's height (it was 4.6% on the desktop)`, () => {
       expect(fused(size, at)).toBeLessThanOrEqual(0.025);
+    });
+  }
+});
+
+describe("an elephant's tusk does not show from behind a bear's head when it grapples the bear", () => {
+  /** The share of the elephant's tusks that the bear, painted over it, hides: the tusk is seen coming out from behind the bear. */
+  function hidden(bear: Species, size: keyof typeof SIZES, at: number): number {
+    const s = scene(ELEPHANT, bear, size);
+    const f = frameAt(buildTimeline(s, [{ action: "grapple", actor: "red" }], 4), at);
+    if (f.front !== "blue") return 0;
+    return paintedShare(limbPolygons(s, "red", f.fighters.red, ["tusk"]), fighterPolygons(s, "blue", f.fighters.blue), 2, 0);
+  }
+  for (const bear of ["Polar bear", "Grizzly bear"] as Species[]) for (const size of ["phone", "desktop"] as const) for (const at of HOLD_AT) {
+    it(`${bear}, ${size}, at ${at} ms: at most 2% of the tusk is under the bear (it was 31% and 23% for the polar bear)`, () => {
+      expect(hidden(bear, size, at)).toBeLessThanOrEqual(0.02);
     });
   }
 });

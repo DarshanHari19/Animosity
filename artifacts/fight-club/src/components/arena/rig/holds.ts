@@ -62,7 +62,8 @@ export const CELLS: Record<string, Cell> = {
   "bear>bear": { holder: { rot: -44, j: { neck: -14, head: -6 }, lifted: ["nf", "ff"] }, held: {}, on: ["face", "face"], front: "holder" },
   "quad>bear": { holder: { rot: -10 }, held: { rot: -30, j: { neck: -30, head: -24 }, lifted: ["nf", "ff"] }, on: ["leg", "leg"], front: "holder" },
   "long>bear": { holder: {}, held: { rot: -10, j: { neck: -24, head: -20 }, lifted: ["nf", "ff"] }, on: ["leg"], front: "holder" },
-  "heavy>bear": { holder: {}, held: { rot: 0, j: { neck: 0, head: 0 } }, on: ["leg"], front: "held" },
+  // The bear is painted over the elephant, so an elephant's tusk standing at the bear's head showed from behind it (a third of it, for a polar bear): it holds its head up a little.
+  "heavy>bear": { holder: { j: { neck: -6 } }, held: { rot: 0, j: { neck: 0, head: 0 } }, on: ["leg"], front: "held" },
   "swimmer>bear": { holder: {}, held: { rot: -10, j: { neck: -24, head: -20 }, lifted: ["nf", "ff"] }, on: ["leg"], front: "holder" },
   "upright>bear": { holder: { rot: -35, j: { neck: -8, head: 4 }, lifted: ["nf", "ff"] }, held: { rot: 0, j: { neck: 0, head: 0 } }, on: ["face", "face"], front: "holder" },
   // A rhinoceros or a hippopotamus: a barrel with its head low and far forward, which an elephant's cells (a high face, a trunk) do not fit. Seeded from
