@@ -3,7 +3,7 @@ import type { Animal } from "@workspace/api-client-react";
 import { boutForIndex, dailyIndex, localDateString } from "@/lib/daily";
 import { dailyStats, readDaily } from "@/lib/daily-storage";
 import { MODE_COPY, TERRAINS } from "@/lib/arena";
-import { AnimalFigure } from "./animal-figure";
+import { StillFigure } from "./still-figure";
 
 /**
  * Picker card for today's daily bout: the matchup, floor and rules, the quiet streak, and the way in.
@@ -34,12 +34,12 @@ export function DailyCard({ list, onOpen }: { list: Animal[]; onOpen: () => void
         <span className="sr-only-x" data-testid="text-daily-bout">{bout.a} vs {bout.b}</span>
         <div className="daily-card-duel" aria-hidden="true">
           <div className="daily-card-fighter">
-            <div className="daily-card-figure" data-testid="daily-figure-a"><AnimalFigure animal={a} facing="right" /></div>
+            <div className="daily-card-figure" data-testid="daily-figure-a"><StillFigure animal={a} facing="right" /></div>
             <div className="display daily-card-name" data-testid="daily-name-a">{bout.a}</div>
           </div>
           <div className="display daily-card-vs">vs</div>
           <div className="daily-card-fighter">
-            <div className="daily-card-figure" data-testid="daily-figure-b"><AnimalFigure animal={b} facing="left" /></div>
+            <div className="daily-card-figure" data-testid="daily-figure-b"><StillFigure animal={b} facing="left" /></div>
             <div className="display daily-card-name" data-testid="daily-name-b">{bout.b}</div>
           </div>
         </div>

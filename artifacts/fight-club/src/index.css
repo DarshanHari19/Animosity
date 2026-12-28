@@ -158,11 +158,15 @@ a:hover { color: var(--bronze-hi); }
 .main-nav a { white-space: nowrap; }
 .daily-card { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 16px; padding: 14px 16px; border-color: var(--bronze); }
 .daily-card-text { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1 1 220px; }
-.daily-card-duel { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: end; gap: 8px; max-width: 460px; padding: 4px 0; }
-.daily-card-fighter { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; text-align: center; }
-.daily-card-figure { width: 100%; max-width: 170px; }
-.daily-card-name { font-size: clamp(16px, 4.6vw, 22px); font-weight: 700; line-height: 1.15; overflow-wrap: anywhere; }
-.daily-card-vs { font-size: 15px; font-weight: 700; color: var(--bronze); padding-bottom: 28px; }
+/* A fighter is a figure over a name. Both figures sit in the first row and both names in the second (the fighter's own box is `contents`),
+   so a name that wraps to two lines cannot lift its figure off the other's baseline. */
+.daily-card-duel { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); grid-template-rows: auto auto; align-items: end; column-gap: 8px; row-gap: 4px; max-width: 460px; padding: 4px 0; }
+.daily-card-fighter { display: contents; }
+.daily-card-fighter:first-child > * { grid-column: 1; }
+.daily-card-fighter:last-child > * { grid-column: 3; }
+.daily-card-figure { grid-row: 1; width: 100%; max-width: 170px; justify-self: center; min-width: 0; }
+.daily-card-name { grid-row: 2; align-self: start; min-width: 0; text-align: center; font-size: clamp(16px, 4.6vw, 22px); font-weight: 700; line-height: 1.15; overflow-wrap: anywhere; }
+.daily-card-vs { grid-row: 1; grid-column: 2; font-size: 15px; font-weight: 700; color: var(--bronze); padding-bottom: 6px; }
 .daily-card-btn { min-height: 48px; flex: 0 0 auto; }
 @media (max-width: 480px) { .daily-card-btn { width: 100%; } }
 
@@ -283,7 +287,9 @@ a:hover { color: var(--bronze-hi); }
 .vs-wrap { align-items: center; gap: 36px; padding-top: 32px; }
 .vs-row { width: 100%; display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: center; gap: 24px; }
 .vs-fighter { flex: 1 1 360px; display: flex; flex-direction: column; align-items: center; gap: 14px; }
-.vs-figbox { width: 100%; height: clamp(170px, 30vw, 270px); display: flex; align-items: flex-end; justify-content: center; }
+/* The figure's column. A scaled old drawing's transparent frame reaches past it (it scrolled the page sideways by up to 7 px at in-between widths), so
+   it is clipped sideways at the column; 6 px of slack each side (padding, taken back by the margin) keeps ink and outline that touch the column's edge. */
+.vs-figbox { box-sizing: border-box; width: calc(100% + 12px); margin-inline: -6px; padding-inline: 6px; overflow-x: clip; height: clamp(170px, 30vw, 270px); display: flex; align-items: flex-end; justify-content: center; }
 .vs-figure { min-width: 70px; }
 .vs-plank { width: 86%; height: 18px; border-radius: 4px; background: #BFA06E; }
 .vs-corner { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; letter-spacing: .16em; text-transform: uppercase; }
