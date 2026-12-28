@@ -181,7 +181,7 @@ test("integer ranges: port 1-65535, status and statusCode 100-599, errno -4096 t
   assert.deepEqual([keep["port"], keep["status"], keep["statusCode"], keep["errno"]], [65535, 100, 599, -4096]);
   assert.equal(out(Object.assign(new Error("x"), { port: 1 }))["port"], 1);
   assert.equal(out(Object.assign(new Error("x"), { errno: 0 }))["errno"], 0);
-  for (const [key, bad] of [["port", 0], ["port", 65536], ["port", -1], ["port", 1e9], ["status", 99], ["status", 600], ["status", 0], ["statusCode", 99], ["statusCode", 1000], ["statusCode", -502],
+  for (const [key, bad] of [["port", "00080"], ["port", "080"], ["port", "80"], ["port", 0], ["port", 65536], ["port", -1], ["port", 1e9], ["status", 99], ["status", 600], ["status", 0], ["statusCode", 99], ["statusCode", 1000], ["statusCode", -502],
     ["errno", 1], ["errno", -4097], ["errno", 1e9]] as const) {
     assert.ok(!(key in out(Object.assign(new Error("x"), { [key]: bad }))), `${key}: ${bad}`);
   }
@@ -257,6 +257,10 @@ const TEMPLATES: Array<[string, string]> = [
   ["connect ECONNREFUSED 999.1.1.1:5432", "connect ECONNREFUSED"],
   ["connect ECONNREFUSED 127.0.0.1:123456", "connect ECONNREFUSED"],
   ["connect ECONNREFUSED 127.0.0.1:0", "connect ECONNREFUSED"],
+  ["connect ECONNREFUSED 127.0.0.1:00080", "connect ECONNREFUSED"],
+  ["connect ECONNREFUSED 127.0.0.1:080", "connect ECONNREFUSED"],
+  ["connect ECONNREFUSED 127.0.0.1:00", "connect ECONNREFUSED"],
+  ["listen EADDRINUSE: address already in use 127.0.0.1:00080", "listen EADDRINUSE: address already in use"],
   ["connect ECONNREFUSED 127.0.0.1:65536", "connect ECONNREFUSED"],
   ["connect ECONNREFUSED 127.0.0.1:65535", "connect ECONNREFUSED 127.0.0.1:65535"],
   ["connect ECONNREFUSED 127.0.0.1:1", "connect ECONNREFUSED 127.0.0.1:1"],
@@ -415,7 +419,7 @@ function sourceFiles(directory: string): string[] {
 // TypeScript 7 (the native port) exports no compiler API from "typescript" (there is no
 // createSourceFile), so this reads the source with a small tokenizer: comments are skipped, and string,
 // template and punctuation tokens are kept, which is all the call shapes below need.
-type Token = { kind: "word" | "string" | "template" | "punct"; text: string; value?: string };
+type Token = { kind: "word" | "string" | "template" | "regex" | "punct"; text: string; value?: string };
 
 function tokenize(source: string): Token[] {
   const tokens: Token[] = [];
@@ -457,6 +461,36 @@ function tokenize(source: string): Token[] {
     }
     return { end: j + 1, constant };
   };
+  // The index after the regex literal that starts at `start`, or -1 if the line ends first (then it was a division).
+  const skipRegex = (start: number): number => {
+    let j = start + 1;
+    let inClass = false;
+    while (j < source.length && source[j] !== "\n") {
+      const ch = source[j]!;
+      if (ch === "\\") {
+        j += 2;
+      } else if (inClass) {
+        if (ch === "]") inClass = false;
+        j++;
+      } else if (ch === "[") {
+        inClass = true;
+        j++;
+      } else if (ch === "/") {
+        j++;
+        while (j < source.length && /[a-z]/.test(source[j]!)) j++;
+        return j;
+      } else {
+        j++;
+      }
+    }
+    return -1;
+  };
+  // A "/" starts a regex after an operator or an opening token, a keyword like return, or nothing; after a
+  // word, a number, ")" or "]" it is a division.
+  const startsRegex = (previous: Token | undefined): boolean =>
+    previous === undefined ||
+    (previous.kind === "punct" && "(,=:[!&|?{};+-*%<>~^".includes(previous.text)) ||
+    (previous.kind === "word" && ["return", "throw", "typeof", "case", "else", "void", "delete"].includes(previous.text));
   let i = 0;
   while (i < source.length) {
     const c = source[i]!;
@@ -467,6 +501,10 @@ function tokenize(source: string): Token[] {
     } else if (c === "/" && source[i + 1] === "*") {
       const close = source.indexOf("*/", i + 2);
       i = close === -1 ? source.length : close + 2;
+    } else if (c === "/" && startsRegex(tokens.at(-1)) && skipRegex(i) !== -1) {
+      const end = skipRegex(i);
+      tokens.push({ kind: "regex", text: source.slice(i, end) });
+      i = end;
     } else if (c === '"' || c === "'") {
       const end = skipString(i);
       const body = source.slice(i + 1, end - 1);
@@ -490,6 +528,24 @@ function tokenize(source: string): Token[] {
 }
 
 type Found = { callee: string; kind: "message" | "code"; text: string };
+
+// The index of the first token of argument `n` (from 0) of the call whose "(" is at `open`, skipping
+// brackets, or undefined if the call has fewer arguments.
+function argumentIndex(tokens: Token[], open: number, n: number): number | undefined {
+  let depth = 0;
+  let argument = 0;
+  for (let j = open + 1; j < tokens.length; j++) {
+    const token = tokens[j]!;
+    if (argument === n && depth === 0) return token.kind === "punct" && token.text === ")" ? undefined : j;
+    if (token.kind !== "punct") continue;
+    if ("([{".includes(token.text)) depth++;
+    else if (")]}".includes(token.text)) {
+      if (depth === 0) return undefined;
+      depth--;
+    } else if (token.text === "," && depth === 0) argument++;
+  }
+  return undefined;
+}
 
 // A string literal (or a template with no substitution) that is the whole argument at `index`.
 function wholeLiteral(tokens: Token[], index: number): string | undefined {
@@ -526,9 +582,12 @@ function scanErrors(source: string): Found[] {
       if (text !== undefined) found.push({ callee: `super in ${classes.at(-1)!.name}`, kind: "message", text });
     } else if (token.kind === "word" && /Error$/.test(token.text) && next?.text === "(" && tokens[i - 1]?.text !== "function" && tokens[i - 1]?.text !== "class") {
       if (token.text === "FightError") {
-        const code = wholeLiteral(tokens, i + 2);
+        // constructor(code, message, status): the first two arguments, whatever they look like
+        const codeAt = argumentIndex(tokens, i + 1, 0);
+        const code = codeAt === undefined ? undefined : wholeLiteral(tokens, codeAt);
         if (code !== undefined) found.push({ callee: token.text, kind: "code", text: code });
-        const after = tokens[i + 3]?.text === "," ? wholeLiteral(tokens, i + 4) : undefined;
+        const messageAt = argumentIndex(tokens, i + 1, 1);
+        const after = messageAt === undefined ? undefined : wholeLiteral(tokens, messageAt);
         if (after !== undefined) found.push({ callee: token.text, kind: "message", text: after });
       } else {
         const text = wholeLiteral(tokens, i + 2);
@@ -554,6 +613,17 @@ test("guard: the scanner finds every call shape (a self-test, so the guard canno
     'new FightError("CODE_A", "fight message", 400); new FightError("CODE_B", `second ${x}`, 500);',
     'function failError("not a call") {} wrapError("by function");',
     "const nested = { a: `x ${ `y ${z}` } w`, b: new Error(\"after a nested template\") };",
+    // a regex literal holding a quote must not open a string
+    'const rx = /"/; throw Error("after a regex");',
+    "const classy = /[/']/g; throw Error('after a class');",
+    'if (/\'/.test(s)) throw Error("after a regex in a call");',
+    'return /"/.test(s) || new Error("after return regex");',
+    // a division is not a regex
+    'const ratio = a / 2 / 3; throw Error("after a division");',
+    'const ratio2 = (a) / 2; const t = items[0] / 4; throw Error("after a division of ) and ]");',
+    // FightError's message is its second argument, whatever the first looks like
+    'new FightError(Codes.BAD, "plain", 400); new FightError(pick(1, [2, 3]), "after a call", 500); new FightError(`T_${x}`, "after a template", 400);',
+    'new FightError(Codes.BAD, `with ${x}`, 400); new FightError(Codes.ONLY);',
   ].join("\n"));
   assert.deepEqual(found.map((f) => `${f.kind} ${f.callee}: ${f.text}`), [
     "message Error: bare",
@@ -565,6 +635,15 @@ test("guard: the scanner finds every call shape (a self-test, so the guard canno
     "code FightError: CODE_B",
     "message wrapError: by function",
     "message Error: after a nested template",
+    "message Error: after a regex",
+    "message Error: after a class",
+    "message Error: after a regex in a call",
+    "message Error: after return regex",
+    "message Error: after a division",
+    "message Error: after a division of ) and ]",
+    "message FightError: plain",
+    "message FightError: after a call",
+    "message FightError: after a template",
   ]);
 });
 

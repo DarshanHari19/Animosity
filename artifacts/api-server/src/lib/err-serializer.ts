@@ -160,9 +160,9 @@ const SYSCALLS = new Set([
 // 0-255 with no leading zero.
 const OCTET = "(?:25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]\\d|\\d)";
 const IPV4 = new RegExp(`^${OCTET}(?:\\.${OCTET}){3}$`);
-const IPV4_PORT = new RegExp(`^${OCTET}(?:\\.${OCTET}){3}:(\\d{1,5})$`);
+const IPV4_PORT = new RegExp(`^${OCTET}(?:\\.${OCTET}){3}:([1-9]\\d{0,4})$`);
 
-// `<ipv4>:<port>` with a port of 1-65535, else false.
+// `<ipv4>:<port>` with a port of 1-65535 and no leading zero, else false.
 function isIpv4Port(text: string): boolean {
   const match = IPV4_PORT.exec(text);
   return match !== null && Number(match[1]) >= 1 && Number(match[1]) <= 65535;
