@@ -160,8 +160,19 @@ function isSecretLine(line: string): boolean {
   return hasJwt(line) || WEAK_PATTERN.test(line);
 }
 
+// What a cut can leave of a secret or of its marker: the start of a strong marker, a weak-marker
+// name (pass covers password, passwd and passphrase; token covers access_token and refresh_token;
+// secret covers client_secret), or the "://", ":" and "=" that introduce a value. Lower case.
+const BOUNDARY_FRAGMENTS = [
+  "://", ":", "=",
+  "ghp_", "gho_", "ghu_", "ghs_", "ghr_", "eyj", "bearer", "basic", "-----begin", "sk-", "x-api-key", "authorization",
+  "api-key", "api_key", "apikey",
+  "token", "secret", "pass", "pwd",
+];
+
 function isBoundaryRisk(line: string): boolean {
-  return line.includes(":") || line.includes("=") || line.includes("sk-");
+  const lower = line.toLowerCase();
+  return BOUNDARY_FRAGMENTS.some((fragment) => lower.includes(fragment));
 }
 
 // Marks the lines that hold a secret. `frames[i]` lines get the frame rule, the others the line

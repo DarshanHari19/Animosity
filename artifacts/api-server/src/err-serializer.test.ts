@@ -333,6 +333,44 @@ test("errSerializer: a secret cut by the 4x window leaves no secret and no prefi
   }
 });
 
+test("errSerializer: ghp_ and JWT secrets cut at every position leave no part of the token once its prefix is visible", () => {
+  // From the prefix on (ghp_ is 4 characters, eyJ is 3) the cut line must be redacted; before it,
+  // there is nothing of the secret to see. The earlier check looked for "fake", which a JWT's first
+  // characters do not contain, so it is checked here by what the line ends with.
+  const shrinking = ("sk-" + "a".repeat(200) + "\n").repeat(36);
+  const secrets: Array<[string, number]> = [
+    ["ghp_fakefakefakefake", 4],
+    ["gho_fakefakefakefake", 4],
+    ["eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJmYWtlIn0.fakesig", 3],
+  ];
+  for (const [secret, prefixLength] of secrets) {
+    for (let kept = 0; kept <= secret.length; kept++) {
+      const text = shrinking + "x".repeat(8000 - kept - shrinking.length) + secret + "y".repeat(20);
+      const message = redactLines(text, 2000);
+      if (kept >= prefixLength) assert.ok(message.endsWith(MARK), `${secret} cut after ${kept}: ...${JSON.stringify(message.slice(-30))}`);
+      else assert.ok(message.length <= 2000, `${secret} cut after ${kept}`);
+    }
+  }
+});
+
+test("errSerializer: a cut line that ends in the start of any marker or name is redacted", () => {
+  const shrinking = ("sk-" + "a".repeat(200) + "\n").repeat(36);
+  const stubs = [
+    "ghp_", "ghp_fake", "gho_", "ghu_", "ghs_", "ghr_", "eyJ", "eyJhbGci", "bearer", "Bearer", "basic", "Basic", "-----BEGIN", "-----BEGIN PRIV",
+    "sk-", "sk-fa", "x-api-key", "authorization", "Authorization", "api-key", "api_key", "apikey",
+    "token", "secret", "password", "passwd", "pwd", "pass", "passphrase", "access_token", "refresh_token", "client_secret",
+    "://", ":", "=",
+  ];
+  for (const stub of stubs) {
+    const text = shrinking + "x".repeat(8000 - stub.length - shrinking.length) + stub + "yyyy";
+    const message = redactLines(text, 2000);
+    assert.ok(message.endsWith(MARK), `${stub}: ...${JSON.stringify(message.slice(-30))}`);
+  }
+  // A cut line that holds none of them is kept.
+  const plain = shrinking + "x".repeat(8000 - 10 - shrinking.length) + "just words";
+  assert.ok(redactLines(plain, 2000).endsWith("x".repeat(100) + "just words"));
+});
+
 test("errSerializer: a cut can leave a stub of sk-, a colon or an equals sign, and the boundary line is still redacted", () => {
   const shrinking = ("sk-" + "a".repeat(200) + "\n").repeat(36);
   for (const [tail, kept] of [["sk-fakekey123456", 3], ["https://user:fakepw@host", 9], ["=fakepw", 1]] as const) {
@@ -343,10 +381,11 @@ test("errSerializer: a cut can leave a stub of sk-, a colon or an equals sign, a
 
 test("errSerializer: a cut that removes the marker itself leaves nothing from the secret", () => {
   const shrinking = ("sk-" + "a".repeat(200) + "\n").repeat(36);
-  const text = shrinking + "x".repeat(8000 - 4 - shrinking.length) + "pass" + "word=fakepw";
-  const result = redactLines(text, 2000);
-  assert.ok(result.endsWith("x".repeat(100) + "pass"), result.slice(-30));
-  assert.doesNotMatch(result, /fake|word/);
+  // "pas" is not a marker and holds nothing; "pass" is the start of one (password, passwd, passphrase), so it goes.
+  const cutAt = (kept: number) => redactLines(shrinking + "x".repeat(8000 - kept - shrinking.length) + "password=fakepw".slice(0, kept) + "word=fakepw", 2000);
+  assert.ok(cutAt(3).endsWith("x".repeat(100) + "pas"), cutAt(3).slice(-30));
+  assert.ok(cutAt(4).endsWith(MARK));
+  assert.doesNotMatch(cutAt(3), /fake|word/);
 });
 
 // ---------------------------------------------------------------------------------------------
