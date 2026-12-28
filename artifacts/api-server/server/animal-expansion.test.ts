@@ -9,7 +9,7 @@ const animal = (name: string) => animals.find(a => a.name === name)!;
 const arena: EngineContext = { environment: "land", mode: "forced_fight", encounter: "face_off" };
 
 test("new profiles preserve supplied numbers, unknowns, provenance and temperament assumptions", () => {
-  const added = animals.slice(7);
+  const added = animals.slice(7, 12);
   assert.deepEqual(added.map(a => [a.name, a.temperament, a.field_sources.temperament!.tier]), [
     ["Tiger", "aggressive", null], ["Polar bear", "defensive", null],
     ["African bush elephant", "defensive", null], ["Orca", "aggressive", null],

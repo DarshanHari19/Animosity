@@ -75,6 +75,10 @@ Each animal has a level for each environment: full, hampered, or cannot.
 | African bush elephant | full | full | hampered |
 | Orca | cannot | cannot | full |
 | Komodo dragon | full | hampered | hampered |
+| Spotted hyena | full | hampered | hampered |
+| Pantanal jaguar | full | full | hampered |
+| Gray wolf | full | hampered | hampered |
+| American plains bison | full | hampered | hampered |
 
 The five additions use unsourced temperament labels (tier null): Tiger, Orca,
 and Komodo dragon aggressive; Polar bear and African bush elephant defensive.
@@ -82,6 +86,23 @@ These are model assumptions, not sourced behavior findings. Komodo mass and
 snout-vent length come from a sex-unrecorded sample despite the app's adult-male
 profile. Missing lengths and speeds stay null. Length definitions differ across
 sources and do not enter scoring or cube-root mass scaling.
+
+The four roster batch 1 rows (Dec 28, 2026) are owner decisions. Their
+environment sources document habitat use only and are tier null, so these levels
+are model assumptions: the jaguar's shallow-water `full` rests on Pantanal
+aquatic habitat use (Eriksson et al. 2022), the wolf's `hampered` (not `cannot`)
+water levels on coastal wolves crossing water between islands (Stronen et al.
+2014), and the hyena and bison have no water-use source at all. None is `cannot`,
+so none of these four can gate a matchup. The bison has no bite value (null, like
+the other null-bite animals); its horns are not scored, so its score is mass and
+environment only. The jaguar's mass is the Pantanal floodplain population (forest
+jaguars are much lighter) and the hyena's is a southern-Africa sample (East
+African males in the same account average 48.7 kg).
+
+Bull shark and giant otter were also proposed for batch 1 but are not in the
+roster yet: their mass sources could not be confirmed (SOURCES.md, roster batch 1).
+The owner's bull shark terrain decision (land cannot, shallow full, deep full)
+is recorded there for when they are added.
 
 ## How the outcome is calculated
 
@@ -145,6 +166,7 @@ Differences of logs are used instead of log of a ratio to avoid overflow.
 
 | Date | Change | Reason |
 |---|---|---|
+| Dec 28, 2026 | Roster batch 1 (data only): added spotted hyena, Pantanal jaguar, gray wolf, American plains bison (16 animals); bison has a null bite; no engine, scoring, existing-animal, verdict or narration change. Bull shark and giant otter held until their mass sources are confirmed | Grow the roster; owner approved the terrain levels; two mass values could not be traced to a source read in full |
 | Oct 25, 2026 | Added tiger, polar bear, African bush elephant, orca, Komodo dragon; grizzly hampered in deep water | Grow to 12 animals; consistency for strong swimmers |
 | Oct 23, 2026 | Source upgrade (6 masses to tier 1 or 2; lion bite corrected from an unsupported 5500 N); bite force compared only at the same bite point | Better provenance; avoid comparing different teeth. |
 | Oct 22, 2026 | Environment levels (full, hampered, cannot) replace functions_in; environment handicap factor of 0.8 | A lion in shallow water can fight, but not at full strength; on/off gates couldn't express that |

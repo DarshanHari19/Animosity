@@ -496,5 +496,141 @@
       "fighting_style": { "citation": "", "tier": null, "note": "Ambush label for narration; unsourced and unscored." },
       "top_speed_kmh": { "citation": "", "tier": null, "note": "No speed supplied; left unknown rather than guessed." }
     }
+  },
+  {
+    "name": "Spotted hyena",
+    "profile": "adult_male",
+    "mass_kg": 60.9,
+    "length_m": null,
+    "top_speed_kmh": null,
+    "primary_weapon": "bite",
+    "bite_force_n": 565.7,
+    "bite_point": "canine",
+    "armor": "none",
+    "temperament": "aggressive",
+    "fighting_style": "sustained",
+    "environments": { "land": "full", "shallow_water": "hampered", "deep_water": "hampered" },
+    "field_sources": {
+      "mass_kg": {
+        "citation": "Hayssen & Noonan (2021), Crocuta crocuta, Mammalian Species 53(1000):1-22, doi:10.1093/mspecies/seab002.",
+        "tier": 1,
+        "note": "Mean of 50 adult males (range 49.0-79.0 kg) from southern Africa (Botswana, Malawi, Namibia, South Africa, Zimbabwe, Zambia), pooled by the account from Deanne 1962, Wilson 1968, Smuts 1973, Racey & Skinner 1979, Mills 1984, van Jaarsveld et al. 1984 and Skinner & Chimimba 2005; the primary papers were not read. East African males in the same account average 48.7 kg (n=25), so this is a regional value, not a species mean."
+      },
+      "length_m": { "citation": "", "tier": null, "note": "No length supplied; left unknown rather than guessed." },
+      "bite_force_n": {
+        "citation": "Christiansen & Wroe (2007), Ecology 88(2):347-358, Table 1.",
+        "tier": 2,
+        "note": "Bite point: canine. Christiansen & Wroe (2007) body masses are literature averages weighted by sex ratio, not specimen masses; not the same population as this profile's mass_kg. The canine estimate omits the rear-tooth bone cracking that hyenas are known for."
+      },
+      "environments": {
+        "citation": "Hayssen & Noonan (2021), Crocuta crocuta, Mammalian Species 53(1000):1-22, doi:10.1093/mspecies/seab002.",
+        "tier": null,
+        "note": "Current model: land full; shallow water hampered; deep water hampered (owner decision, 2026-12-28). The account supports terrestrial habitat use; no water-use source was supplied, so the water levels are model assumptions, not findings."
+      },
+      "temperament": { "citation": "", "tier": null, "note": "Unsourced aggressive label, chosen from the existing enum; a model assumption, not a measured trait." },
+      "fighting_style": { "citation": "", "tier": null, "note": "Sustained label for narration; unsourced and unscored." },
+      "top_speed_kmh": { "citation": "", "tier": null, "note": "No speed supplied; left unknown rather than guessed." }
+    }
+  },
+  {
+    "name": "Pantanal jaguar",
+    "profile": "adult_male",
+    "mass_kg": 99.5,
+    "length_m": null,
+    "top_speed_kmh": null,
+    "primary_weapon": "bite",
+    "bite_force_n": 887,
+    "bite_point": "canine",
+    "armor": "none",
+    "temperament": "aggressive",
+    "fighting_style": "ambush",
+    "environments": { "land": "full", "shallow_water": "full", "deep_water": "hampered" },
+    "field_sources": {
+      "mass_kg": {
+        "citation": "Hoogesteijn & Mondolfi (1996), Bulletin of the Florida Museum of Natural History 39(6):195-219, Table 2.",
+        "tier": 1,
+        "note": "Pantanal adult males, n=24, mean 99.5 kg. This is a floodplain population; forest jaguars are much lighter in the same table (Amazon 83.6 kg, Central America 56.1 kg)."
+      },
+      "length_m": { "citation": "", "tier": null, "note": "No length supplied; left unknown rather than guessed." },
+      "bite_force_n": {
+        "citation": "Christiansen & Wroe (2007), Ecology 88(2):347-358, Table 1.",
+        "tier": 2,
+        "note": "Bite point: canine. Christiansen & Wroe (2007) body masses are literature averages weighted by sex ratio, not specimen masses; not the same population as this profile's mass_kg (not Pantanal-specific)."
+      },
+      "environments": {
+        "citation": "Eriksson et al. (2022), Ecology 103, doi:10.1002/ecy.3543.",
+        "tier": null,
+        "note": "Pantanal jaguars use aquatic habitat and prey heavily (habitat use). Current model: land full; shallow water full; deep water hampered (owner decision, 2026-12-28). Habitat use does not measure fighting performance in water."
+      },
+      "temperament": { "citation": "", "tier": null, "note": "Unsourced aggressive label, chosen from the existing enum; a model assumption, not a measured trait." },
+      "fighting_style": { "citation": "", "tier": null, "note": "Ambush label for narration; unsourced and unscored." },
+      "top_speed_kmh": { "citation": "", "tier": null, "note": "No speed supplied; left unknown rather than guessed." }
+    }
+  },
+  {
+    "name": "Gray wolf",
+    "profile": "adult_male",
+    "mass_kg": 54,
+    "length_m": null,
+    "top_speed_kmh": null,
+    "primary_weapon": "bite",
+    "bite_force_n": 493.5,
+    "bite_point": "canine",
+    "armor": "none",
+    "temperament": "aggressive",
+    "fighting_style": "sustained",
+    "environments": { "land": "full", "shallow_water": "hampered", "deep_water": "hampered" },
+    "field_sources": {
+      "mass_kg": {
+        "citation": "MacNulty et al. (2009), Journal of Animal Ecology 78, doi:10.1111/j.1365-2656.2008.01517.x.",
+        "tier": 2,
+        "note": "Yellowstone male growth curve, about 54 kg at about 5 years: a fitted estimate, not a measured sample mean. The National Park Service figure of 50 kg is a tier 3 summary and is not used."
+      },
+      "length_m": { "citation": "", "tier": null, "note": "No length supplied; left unknown rather than guessed." },
+      "bite_force_n": {
+        "citation": "Christiansen & Wroe (2007), Ecology 88(2):347-358, Table 1.",
+        "tier": 2,
+        "note": "Bite point: canine. Christiansen & Wroe (2007) body masses are literature averages weighted by sex ratio, not specimen masses; not the same population as this profile's mass_kg."
+      },
+      "environments": {
+        "citation": "Stronen et al. (2014), BMC Ecology 14:11, doi:10.1186/1472-6785-14-11.",
+        "tier": null,
+        "note": "Coastal wolves cross water between islands (habitat use). Current model: land full; shallow water hampered; deep water hampered, not cannot (owner decision, 2026-12-28). Crossing water does not measure fighting performance."
+      },
+      "temperament": { "citation": "", "tier": null, "note": "Unsourced aggressive label, chosen from the existing enum; a model assumption, not a measured trait." },
+      "fighting_style": { "citation": "", "tier": null, "note": "Sustained label for narration; unsourced and unscored." },
+      "top_speed_kmh": { "citation": "", "tier": null, "note": "No speed supplied; left unknown rather than guessed." }
+    }
+  },
+  {
+    "name": "American plains bison",
+    "profile": "adult_male",
+    "mass_kg": 816,
+    "length_m": null,
+    "top_speed_kmh": null,
+    "primary_weapon": "horns",
+    "bite_force_n": null,
+    "bite_point": null,
+    "armor": "thick_hide",
+    "temperament": "defensive",
+    "fighting_style": "charge",
+    "environments": { "land": "full", "shallow_water": "hampered", "deep_water": "hampered" },
+    "field_sources": {
+      "mass_kg": {
+        "citation": "Licht (2016), Bison Weights From National Parks in the Northern Great Plains, Rangelands 38(3):138-144, doi:10.1016/j.rala.2016.02.003.",
+        "tier": 1,
+        "note": "Mean weight of males 10.5 years and older (the age at which males reach maximum size) at three Northern Great Plains national parks (Badlands, Theodore Roosevelt, Wind Cave)."
+      },
+      "length_m": { "citation": "", "tier": null, "note": "No length supplied; left unknown rather than guessed." },
+      "bite_force_n": { "citation": "", "tier": null, "note": "No comparable bite value; not compared. Bison fight with the head and horns; horns are not scored." },
+      "environments": {
+        "citation": "Steenweg et al. (2016), PLOS ONE 11(2):e0150065, doi:10.1371/journal.pone.0150065.",
+        "tier": null,
+        "note": "Plains bison habitat selection on land. Current model: land full; shallow water hampered; deep water hampered (owner decision, 2026-12-28). No water-use source was supplied, so the water levels are model assumptions, not findings."
+      },
+      "temperament": { "citation": "", "tier": null, "note": "Unsourced defensive label, chosen from the existing enum; a model assumption, not a measured trait." },
+      "fighting_style": { "citation": "", "tier": null, "note": "Charge label for narration; unsourced and unscored." },
+      "top_speed_kmh": { "citation": "", "tier": null, "note": "No speed supplied; left unknown rather than guessed." }
+    }
   }
 ]
