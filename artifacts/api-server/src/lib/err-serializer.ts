@@ -1,149 +1,135 @@
-// The `err` serializer and the message scrubber for the logger.
+// The `err` serializer and the line redaction for the logger.
 //
 // pino's default serializer prints every own property of an error. A database or provider error
 // can carry a connection string, query parameters or a whole request config with headers, so this
 // one is an allowlist. Per error it keeps type (constructor name), message, code, status,
 // statusCode, errno, syscall, address, port and stack. It follows `cause` up to three levels deep
-// (cycle safe) and keeps the first three entries of an AggregateError's `errors`, each allowlisted
-// the same way, and never more than MAX_NODES errors in all. Everything else is ignored: config,
-// headers, request, response, detail, params, query and so on.
+// (cycle safe) and, on a real AggregateError only, keeps the first three entries of `errors`, each
+// allowlisted the same way, and never more than MAX_NODES errors in all. Everything else is
+// ignored: config, headers, request, response, detail, params, query and so on.
 //
 // It expects the real Error, not pino-std-serializers' flattened copy of it (which folds the whole
 // cause chain into message and stack): app.ts sets pino-http up so it is not wrapped. An error-shaped
 // plain object, or any other thrown value, is allowlisted the same way.
 //
-// Every string that is kept (type, message, stack, code, syscall, address) is cut to four times its
-// final cap, scrubbed with scrubSecrets, then cut to the cap. The scrub comes before the final cut
-// so the cut cannot leave half a secret behind; the first cut only bounds the cost, and a URL that
-// runs to the end of the cut input is redacted whole because its credentials may have been cut off.
+// A message is read once and coerced to a string: a string stays, a number, boolean or bigint goes
+// through String(), anything else (an object with config and headers in it, say) becomes
+// "[non-string message]".
 //
-// scrubSecrets is a heuristic for the shapes secrets usually take in error text:
-//   - database URLs (postgres, postgresql, redis, rediss), whole: scheme through the host, path and
-//     query string. With an @ on the same line the redaction runs through the last @ (up to 512
-//     characters ahead) and the rest of that word, so a password with a space or any other
-//     character still goes. A line with a database URL and a later @ loses text up to that @;
-//   - any other URL with an @ in its whitespace-delimited run: everything between the scheme and
-//     the last @ becomes [redacted], keeping the scheme and host. A URL like
-//     https://host/@scope/pkg is redacted too, which is the safe side;
-//   - Bearer tokens, authorization and x-api-key header values, sk- style keys, and
-//     api_key / token / password / passwd / secret given as name=value or "name":"value".
-// Secrets that look like none of these (a bare token or password in prose, a secret in a free-form
-// sentence) are out of scope, and so is anything a caller formats into a message string of its own.
-// Treat it as defense in depth, not a guarantee.
+// Redaction is by line, not by span. Every string that is kept (type, message, stack, code,
+// syscall, address) is cut to its cap first, then split into lines, and a line that holds a secret
+// marker is replaced whole with "[redacted: possible secret]". Chasing the exact extent of a
+// secret inside a line is how earlier versions leaked, so no attempt is made. The markers
+// (case-insensitive):
+//   - "://" with an "@" anywhere later on the line;
+//   - a postgres, postgresql, redis, rediss, mysql, mongodb or amqp(s) scheme, with or without a
+//     "+" suffix such as postgresql+asyncpg or mongodb+srv;
+//   - password, passwd, pwd=, secret, token, authorization, bearer, api-key, api_key, apikey,
+//     cookie, sk-, private_key.
+// In a stack, a frame line ("    at fn (file:line:col)") is only redacted for a URL with
+// credentials in its authority (user:pass@host, :pass@host) or a database scheme, never for a
+// keyword, so paths such as node_modules/.pnpm/@scope+pkg@1.0.0 stay readable.
+// A line with "://" and no "@" is followed by up to three lines looking for the "@": credentials
+// can run over a line break, and the lines between are redacted with it.
+// Cutting first means a cut only shortens a line, so a marker that is still there still redacts it.
+// The last line of a cut text is redacted if it holds "://", ":", "=" or "sk-" whatever else it
+// holds, because the cut may have removed the marker and left the start of a secret.
 //
-// The scrub is linear in the length of its input: URLs are found with indexOf and a bounded
-// scan, not with a backtracking pattern, and the remaining patterns have no nested quantifiers.
+// What this is not: a guarantee. It is a coarse heuristic. A secret that sits on a different line
+// from its keyword, or that has none of the markers (a bare token in prose), is not caught. Text a
+// caller writes itself is not touched: logger.error("failed " + err.message) and format arguments
+// bypass the serializer, so always pass the error as `err`.
+//
+// Every step is a single pass over the lines or a bounded look at them (indexOf, a literal
+// alternation, at most 32 characters back from a "://"), so the cost is linear in the length.
 
 const MAX_MESSAGE = 2_000;
 const MAX_STACK = 4_000;
 const MAX_TYPE = 200;
 const MAX_FIELD = 200; // code, syscall, address
-const PRE_CAP_FACTOR = 4;
 const MAX_CAUSE_DEPTH = 3;
 const MAX_AGGREGATE_ERRORS = 3;
 const MAX_NODES = 10;
-const REDACTED = "[redacted]";
-
-const DATABASE_SCHEMES = new Set(["postgres", "postgresql", "redis", "rediss"]);
-const DATABASE_LOOKAHEAD = 512;
+const MAX_LINE_BREAKS_IN_CREDENTIALS = 3;
 const MAX_SCHEME_LENGTH = 32;
+const REDACTED_LINE = "[redacted: possible secret]";
+const NON_STRING_MESSAGE = "[non-string message]";
+
+// \r\n, \n, \r and the Unicode line and paragraph separators (U+2028, U+2029), by code point so no escape is needed in source.
+const LINE_BREAK = new RegExp(`\\r\\n|[\\n\\r${String.fromCharCode(0x2028, 0x2029)}]`);
+// A real frame ends in file:line:col, <anonymous>, (native) or (index N), optionally in a ")".
+const FRAME = /^\s+at .+(?::\d+:\d+\)?|<anonymous>\)?|\(native\)|\(index \d+\))$/;
+const KEYWORD = /password|passwd|pwd=|secret|token|authorization|bearer|api-key|api_key|apikey|cookie|sk-|private_key/i;
+const DATABASE_SCHEMES = new Set(["postgres", "postgresql", "redis", "rediss", "mysql", "mongodb", "amqp", "amqps"]);
 
 function isSpace(code: number): boolean {
   return code === 32 || (code >= 9 && code <= 13) || code === 0xa0 || code === 0x2028 || code === 0x2029 || code === 0xfeff;
 }
 
-function isLetter(code: number): boolean {
-  return (code >= 65 && code <= 90) || (code >= 97 && code <= 122);
-}
-
 function isSchemeChar(code: number): boolean {
-  return isLetter(code) || (code >= 48 && code <= 57) || code === 43 || code === 45 || code === 46;
+  return (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || (code >= 48 && code <= 57) || code === 43 || code === 45 || code === 46;
 }
 
-function wordEnd(text: string, from: number): number {
-  let i = from;
-  while (i < text.length && !isSpace(text.charCodeAt(i))) i++;
-  return i;
+function isDatabaseScheme(line: string, colon: number): boolean {
+  let start = colon;
+  while (start > 0 && colon - start < MAX_SCHEME_LENGTH && isSchemeChar(line.charCodeAt(start - 1))) start--;
+  const scheme = line.slice(start, colon).toLowerCase();
+  const plus = scheme.indexOf("+");
+  return DATABASE_SCHEMES.has(plus === -1 ? scheme : scheme.slice(0, plus));
 }
 
-function lastAtBetween(text: string, from: number, to: number): number {
-  for (let i = to - 1; i >= from; i--) if (text.charCodeAt(i) === 64) return i;
-  return -1;
+// The text between "://" and the next "/", "?", "#", ")" or whitespace holds an "@".
+function authorityHasAt(line: string, from: number): boolean {
+  for (let i = from; i < line.length; i++) {
+    const code = line.charCodeAt(i);
+    if (code === 64) return true;
+    if (code === 47 || code === 63 || code === 35 || code === 41 || isSpace(code)) return false;
+  }
+  return false;
 }
 
-// `truncated` says the text was cut off at its end, so a URL running to the end may have lost the
-// @ that would have marked its credentials.
-function scrubUrls(text: string, truncated: boolean): string {
-  let out = "";
-  let copied = 0; // text before this index has been copied to `out`
-  let pos = 0; // where to look for the next "://"
-  let runEnd = -1; // end of the whitespace-delimited run last examined
-  let runLastAt = -1; // its last "@"
-  for (;;) {
-    const colon = text.indexOf("://", pos);
+// Whether the line holds a database scheme or a URL with credentials, and where its first "://" is.
+function inspectUrls(line: string, frame: boolean): { marker: boolean; first: number } {
+  let first = -1;
+  let credentials = false;
+  for (let from = 0; ;) {
+    const colon = line.indexOf("://", from);
     if (colon === -1) break;
-    let start = colon;
-    while (start > pos && colon - start < MAX_SCHEME_LENGTH && isSchemeChar(text.charCodeAt(start - 1))) start--;
-    while (start < colon && !isLetter(text.charCodeAt(start))) start++;
-    if (start === colon) {
-      pos = colon + 3;
-      continue;
-    }
-    const auth = colon + 3;
+    if (first === -1) first = colon;
+    if (isDatabaseScheme(line, colon)) return { marker: true, first };
+    if (frame && authorityHasAt(line, colon + 3)) credentials = true;
+    from = colon + 3;
+  }
+  if (!frame && first !== -1 && line.indexOf("@", first + 3) !== -1) credentials = true;
+  return { marker: credentials, first };
+}
 
-    if (DATABASE_SCHEMES.has(text.slice(start, colon).toLowerCase())) {
-      // Whole: scheme, userinfo (spaces and all, up to the last @ on the line), host, path, query.
-      const ahead = text.slice(auth, auth + DATABASE_LOOKAHEAD);
-      const lineBreak = ahead.search(/[\r\n]/);
-      const line = lineBreak === -1 ? ahead : ahead.slice(0, lineBreak);
-      const at = line.lastIndexOf("@");
-      const end = wordEnd(text, at === -1 ? auth : auth + at);
-      out += text.slice(copied, start) + REDACTED;
-      copied = pos = end;
-      continue;
-    }
+function isBoundaryRisk(line: string): boolean {
+  return line.includes(":") || line.includes("=") || line.includes("sk-");
+}
 
-    if (runEnd < auth) {
-      runEnd = wordEnd(text, auth);
-      runLastAt = lastAtBetween(text, auth, runEnd);
-    }
-    if (runLastAt >= auth) {
-      out += text.slice(copied, auth) + REDACTED;
-      copied = runLastAt; // the "@" and what follows stay
-      pos = runLastAt + 1;
-    } else if (truncated && runEnd === text.length) {
-      out += text.slice(copied, auth) + REDACTED;
-      copied = pos = runEnd;
-    } else {
-      pos = auth;
+export function redactLines(text: string, max: number, options: { frames?: boolean } = {}): string {
+  const truncated = text.length > max;
+  const lines = (truncated ? text.slice(0, max) : text).split(LINE_BREAK);
+  const frames = lines.map((line) => options.frames === true && FRAME.test(line));
+  const hit = lines.map(() => false);
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]!;
+    const frame = frames[i]!;
+    const { marker, first } = inspectUrls(line, frame);
+    if (marker || (!frame && KEYWORD.test(line)) || (truncated && i === lines.length - 1 && isBoundaryRisk(line))) hit[i] = true;
+    if (!frame && first !== -1 && line.indexOf("@", first + 3) === -1) {
+      // "://" and no "@": the credentials may carry on after a line break.
+      for (let j = i + 1; j < lines.length && j <= i + MAX_LINE_BREAKS_IN_CREDENTIALS && !frames[j]; j++) {
+        if (lines[j]!.includes("@")) {
+          for (let k = i; k <= j; k++) hit[k] = true;
+          break;
+        }
+      }
     }
   }
-  return out + text.slice(copied);
-}
-
-const BEARER = /\bBearer[ \t]+[^\s"',;]+/gi;
-const HEADER_VALUE = /\b(authorization|proxy-authorization|x-api-key)([ \t]*:[ \t]*)(?:(?:bearer|basic|token)[ \t]+)?[^\s"',;]+/gi;
-const API_KEY = /sk-[A-Za-z0-9_-]{8,}/g;
-const NAMED_VALUE = /(api[_-]?key|token|password|passwd|secret)((?:["']?[ \t]*=[ \t]*["']?)|(?:["'][ \t]*:[ \t]*["']?))[^\s&,;"']+/gi;
-
-function scrub(text: string, truncated: boolean): string {
-  return scrubUrls(text, truncated)
-    .replace(BEARER, `Bearer ${REDACTED}`)
-    .replace(HEADER_VALUE, `$1$2${REDACTED}`)
-    .replace(API_KEY, REDACTED)
-    .replace(NAMED_VALUE, `$1$2${REDACTED}`);
-}
-
-export function scrubSecrets(text: string): string {
-  return scrub(text, false);
-}
-
-// Cut to four times the cap, scrub, cut to the cap.
-function clean(text: string, max: number): string {
-  const limit = max * PRE_CAP_FACTOR;
-  const truncated = text.length > limit;
-  const scrubbed = scrub(truncated ? text.slice(0, limit) : text, truncated);
-  return scrubbed.length > max ? scrubbed.slice(0, max) : scrubbed;
+  const joined = lines.map((line, i) => (hit[i] ? REDACTED_LINE : line)).join("\n");
+  return joined.length > max ? joined.slice(0, max) : joined;
 }
 
 // A property read that cannot throw: a getter on a hostile error must not break logging.
@@ -153,6 +139,13 @@ function read(source: object, key: string): unknown {
   } catch {
     return undefined;
   }
+}
+
+function coerceMessage(message: unknown): string {
+  if (typeof message === "string") return message;
+  if (message === undefined) return "";
+  if (typeof message === "number" || typeof message === "boolean" || typeof message === "bigint") return String(message);
+  return NON_STRING_MESSAGE;
 }
 
 function describeType(source: object): string {
@@ -167,18 +160,31 @@ function describeType(source: object): string {
 
 type Walk = { seen: Set<object>; nodes: number };
 
+function aggregateEntries(error: object): unknown[] {
+  const entries: unknown[] = [];
+  const list = read(error, "errors");
+  if (!Array.isArray(list)) return entries;
+  for (let i = 0; i < Math.min(list.length, MAX_AGGREGATE_ERRORS); i++) {
+    try {
+      entries.push(list[i]);
+    } catch {
+      // An index getter that throws: skip that entry, keep the others.
+    }
+  }
+  return entries;
+}
+
 function allow(value: unknown, depth: number, walk: Walk): Record<string, unknown> {
   walk.nodes++;
   if (typeof value !== "object" || value === null) {
-    return { type: typeof value, message: clean(String(value), MAX_MESSAGE) };
+    return { type: typeof value, message: redactLines(coerceMessage(value), MAX_MESSAGE) };
   }
   walk.seen.add(value);
-  const result: Record<string, unknown> = { type: clean(describeType(value), MAX_TYPE) };
-  const message = read(value, "message");
-  result["message"] = clean(typeof message === "string" ? message : "", MAX_MESSAGE);
+  const result: Record<string, unknown> = { type: redactLines(describeType(value), MAX_TYPE) };
+  result["message"] = redactLines(coerceMessage(read(value, "message")), MAX_MESSAGE);
 
   const code = read(value, "code");
-  if (typeof code === "string") result["code"] = clean(code, MAX_FIELD);
+  if (typeof code === "string") result["code"] = redactLines(code, MAX_FIELD);
   else if (typeof code === "number") result["code"] = code;
   for (const key of ["status", "statusCode", "errno"]) {
     const number = read(value, key);
@@ -186,23 +192,22 @@ function allow(value: unknown, depth: number, walk: Walk): Record<string, unknow
   }
   for (const key of ["syscall", "address"]) {
     const text = read(value, key);
-    if (typeof text === "string") result[key] = clean(text, MAX_FIELD);
+    if (typeof text === "string") result[key] = redactLines(text, MAX_FIELD);
   }
   const port = read(value, "port");
   if (typeof port === "number") result["port"] = port;
 
   const stack = read(value, "stack");
-  if (typeof stack === "string") result["stack"] = clean(stack, MAX_STACK);
+  if (typeof stack === "string") result["stack"] = redactLines(stack, MAX_STACK, { frames: true });
 
   if (depth < MAX_CAUSE_DEPTH) {
     const cause = read(value, "cause");
     if (cause !== undefined && cause !== null && !(typeof cause === "object" && walk.seen.has(cause)) && walk.nodes < MAX_NODES) {
       result["cause"] = allow(cause, depth + 1, walk);
     }
-    const errors = read(value, "errors");
-    if (Array.isArray(errors)) {
+    if (value instanceof AggregateError) {
       const kept: Array<Record<string, unknown>> = [];
-      for (const entry of errors.slice(0, MAX_AGGREGATE_ERRORS)) {
+      for (const entry of aggregateEntries(value)) {
         if (walk.nodes >= MAX_NODES || (typeof entry === "object" && entry !== null && walk.seen.has(entry))) continue;
         kept.push(allow(entry, depth + 1, walk));
       }
@@ -218,15 +223,15 @@ export function errSerializer(value: unknown): unknown {
 }
 
 // The message pino puts in the top-level `msg` when it is not given one: err.message, which
-// bypasses the err serializer. undefined means "leave it to pino". A getter that throws gives "",
-// because pino would read the getter again and throw.
+// bypasses the err serializer. undefined means "leave it to pino": there is no message property.
+// Otherwise it is always a string, read once; a getter that throws gives "", because pino would read
+// it again and throw.
 export function safeLogMessage(value: unknown): string | undefined {
   if (typeof value !== "object" || value === null) return undefined;
-  let message: unknown;
   try {
-    message = (value as { message?: unknown }).message;
+    if (!("message" in value)) return undefined;
+    return redactLines(coerceMessage((value as { message?: unknown }).message), MAX_MESSAGE);
   } catch {
     return "";
   }
-  return typeof message === "string" ? clean(message, MAX_MESSAGE) : undefined;
 }

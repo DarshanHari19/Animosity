@@ -30,7 +30,8 @@ export const requestLogger = pinoHttp({
   // pino-http would wrap each serializer in pino-std-serializers' wrapper. For req and res that is
   // what the serializers below expect, so they are wrapped here, the same way. For err it would
   // flatten the whole cause chain into message and stack and drop `cause`, before errSerializer
-  // could apply its one-level allowlist, so err is passed through unwrapped.
+  // could apply its allowlist (the error, three causes deep, and the line redaction), so err is
+  // passed through unwrapped.
   wrapSerializers: false,
   serializers: {
     err: errSerializer,

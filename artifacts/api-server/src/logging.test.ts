@@ -152,9 +152,11 @@ test("log level: the error's extra properties and credentials never reach the lo
   assert.doesNotMatch(raw, /test-not-a-secret/);
   assert.doesNotMatch(raw, /u:p@host/);
   assert.ok(!("config" in err) && !("connectionString" in err));
-  // A URL inside a message is redacted, in the message and in the stack that repeats it.
+  // A line holding a database URL is redacted whole, in the message and in the stack that repeats it.
   const cause = err["cause"] as Record<string, unknown>;
-  assert.equal(cause["message"], "cause failed for [redacted]");
+  assert.equal(cause["message"], "[redacted: possible secret]");
+  assert.equal((cause["stack"] as string).split("\n")[0], "[redacted: possible secret]");
+  assert.match(cause["stack"] as string, /\n {4}at /, "its stack frames are kept");
   assert.doesNotMatch(raw, /user:pw|host:5432/);
   assert.doesNotMatch(raw, NO_SECRETS);
 });
@@ -188,7 +190,7 @@ test("server-error: credential-shaped text in a client header never reaches the 
     assert.equal(response.status, 500);
     const line = lines.find((l) => l.msg === "request errored")!;
     assert.equal(line.err!["type"], "UnsupportedMediaTypeError");
-    assert.match(line.err!["message"] as string, /\[redacted\]/);
+    assert.equal(line.err!["message"], "[redacted: possible secret]");
     assert.doesNotMatch(raw, /fakepw|fake'pw|fake\)pw|fake pw|::1/, encoding);
   }
 });
@@ -196,22 +198,28 @@ test("server-error: credential-shaped text in a client header never reaches the 
 test("logger: the top-level msg and the err of the real logger are scrubbed", async () => {
   const { lines, raw } = await probe("logger-error");
   const errors = lines.filter((l) => l.level === 50);
-  assert.equal(errors.length, 5, "one line per logger.error call");
-  const [bareError, wrapped, explicit, hostileBare, hostileWrapped] = errors as [Line, Line, Line, Line, Line];
-  // pino takes msg from err.message when there is no message string; that msg is scrubbed too.
-  assert.equal(bareError.msg, "connect failed [redacted] with [redacted]");
-  assert.equal(wrapped.msg, "connect failed [redacted] with [redacted]");
+  assert.equal(errors.length, 7, "one line per logger.error call");
+  const [bareError, wrapped, explicit, hostileBare, hostileWrapped, objectMessage, shifty] = errors as [Line, Line, Line, Line, Line, Line, Line];
+  // pino takes msg from err.message when there is no message string; that msg is redacted too.
+  assert.equal(bareError.msg, "[redacted: possible secret]");
+  assert.equal(wrapped.msg, "[redacted: possible secret]");
   assert.equal(explicit.msg, "explicit message");
   for (const line of [bareError, wrapped, explicit]) {
     assert.deepEqual(Object.keys(line.err!), ["type", "message", "code", "stack"]);
-    assert.equal(line.err!["message"], "connect failed [redacted] with [redacted]");
+    assert.equal(line.err!["message"], "[redacted: possible secret]");
   }
-  assert.doesNotMatch(raw, /user:pw|host:5432|sk-fake12345678|test-not-a-secret|u:p@host/);
   // A message getter that throws must not break the call or the line.
   assert.equal(hostileBare.err!["message"], "");
   assert.equal(hostileWrapped.err!["message"], "");
-  assert.equal(typeof hostileBare.msg, "string");
+  assert.equal(hostileBare.msg, "");
   assert.equal(typeof hostileWrapped.msg, "string");
+  // An object message is replaced in msg and in err, so its config and headers never get out.
+  assert.equal(objectMessage.msg, "[non-string message]");
+  assert.equal(objectMessage.err!["message"], "[non-string message]");
+  // A getter that answers differently the second time: msg has the first answer, err the second, redacted.
+  assert.equal(shifty.msg, "first read");
+  assert.equal(shifty.err!["message"], "[redacted: possible secret]");
+  assert.doesNotMatch(raw, /user:pw|host:5432|sk-fake12345678|test-not-a-secret|u:p@host/);
 });
 
 test("errorHandler: the client still gets the exact 500 JSON body", async () => {

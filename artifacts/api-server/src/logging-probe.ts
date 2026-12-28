@@ -51,6 +51,13 @@ if (kind === "logger-error") {
   Object.defineProperty(hostile, "message", { get() { throw new Error("getter boom"); } });
   logger.error(hostile);
   logger.error({ err: hostile });
+  // A message that is an object carrying config and headers.
+  logger.error(Object.assign(new Error("x"), { message: { config: { headers: { authorization: "Bearer test-not-a-secret" } } } }));
+  // A getter that returns something else the second time it is read.
+  let reads = 0;
+  const shifty = new Error("x");
+  Object.defineProperty(shifty, "message", { get() { reads++; return reads === 1 ? "first read" : "second read postgresql://user:pw@host:5432/db"; } });
+  logger.error(shifty);
   process.stderr.write(`${JSON.stringify({ status: 0, body: "" })}\n`);
   process.exit(0);
 }
