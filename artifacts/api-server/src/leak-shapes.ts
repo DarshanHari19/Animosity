@@ -64,6 +64,25 @@ export const LEAKY: readonly string[] = [
   "sk\u2011fakekey1234567",
   "postgres:\u2215\u2215user:fakepw@host",
   "a\u00a0Bearer fakekey",
+  // short secrets, and names the earlier rules did not list
+  "pwd: fakepw",
+  "passphrase: fakepw",
+  "auth: fakepw",
+  "fakefakefake1234567", // 19 characters
+  "fakepw",
+  "x".repeat(290) + " pwd=fakepw", // the secret near the old cut
+  "x ".repeat(145) + "pwd: fakepw",
+  // next to a template, or inside one
+  "connect ECONNREFUSED pwd=fakepw",
+  "connect ECONNREFUSED fake=pw",
+  'relation "fake-secret" does not exist',
+  'password authentication failed for user "fake:pw"',
+  "Cannot read properties of undefined (reading 'fake pw')",
+  // templates that write fixed text and never the part they matched
+  'unsupported content encoding "fakepw"',
+  'Unexpected token \'f\', "fakepw" is not valid JSON',
+  "Expected property name or '}' in JSON at position 1 fakepw",
+  '401 {"type":"error","error":{"type":"authentication_error","message":"fakepw"}}',
   // a secret past a long, harmless start
   `${"x ".repeat(240)}https://user:fake\npw@host`,
   `${"x ".repeat(5000)}postgres://user:fakepw@host/db`,

@@ -87,13 +87,13 @@ test("pino-http: a 500 logs one request-errored line with the same allowlisted r
   assert.deepEqual(line.res, { statusCode: 500 });
   // The handler attaches the real cause (here body-parser's), so the line says what went wrong.
   // Only the allowlisted keys are logged (status and statusCode are on it), not body-parser's own
-  // expose or encoding properties. Its message quotes the client's header, so the gate withholds it;
-  // the type and the status still say what failed.
+  // expose or encoding properties. Its message quotes the client's header, so the template writes
+  // only the fixed text "unsupported content encoding", never the header's.
   assert.deepEqual(Object.keys(line.err!).sort(), ["message", "stack", "status", "statusCode", "type"]);
   assert.equal(line.err!["type"], "UnsupportedMediaTypeError");
-  assert.equal(line.err!["message"], "[message withheld]");
+  assert.equal(line.err!["message"], "unsupported content encoding");
   assert.equal(line.err!["status"], 415);
-  assert.equal((line.err!["stack"] as string).split("\n")[0], "UnsupportedMediaTypeError: [message withheld]");
+  assert.equal((line.err!["stack"] as string).split("\n")[0], "UnsupportedMediaTypeError: unsupported content encoding");
   assert.match(line.err!["stack"] as string, /\n {4}at /, "its frames are kept");
   assert.equal(line.msg, "request errored");
   assert.doesNotMatch(raw, NO_SECRETS, "nothing from the headers, query string or client IP reaches the log");
@@ -144,11 +144,12 @@ test("log level: a thrown route error is logged at error with an allowlisted err
 
   const err = line.err!;
   assert.deepEqual(Object.keys(err).sort(), ["cause", "code", "message", "stack", "type"]);
-  assert.equal(err["type"], "UpstreamError");
-  assert.equal(err["message"], "upstream failed");
+  assert.equal(err["type"], "DatabaseError");
+  assert.equal(err["message"], "read ECONNRESET");
   assert.equal(err["code"], "ECONNREFUSED");
   assert.equal(typeof err["stack"], "string");
-  assert.match(err["stack"] as string, /^UpstreamError: upstream failed\n {4}at /);
+  assert.match(err["stack"] as string, /^DatabaseError: read ECONNRESET\n {4}at /);
+  assert.match(err["stack"] as string, /\(src\/logging-probe\.ts:\d+:\d+\)/, "a frame in the app is relative to the app root");
 });
 
 test("log level: the error's extra properties and credentials never reach the log", async () => {
@@ -161,7 +162,7 @@ test("log level: the error's extra properties and credentials never reach the lo
   // A message holding a database URL is withheld, in the message and in the stack header built from it.
   const cause = err["cause"] as Record<string, unknown>;
   assert.equal(cause["message"], "[message withheld]");
-  assert.equal((cause["stack"] as string).split("\n")[0], "UpstreamError: [message withheld]", "the stack header is built from the type and the gated message");
+  assert.equal((cause["stack"] as string).split("\n")[0], "DatabaseError: [message withheld]", "the stack header is built from the type and the gated message");
   assert.match(cause["stack"] as string, /\n {4}at /, "its stack frames are kept");
   assert.doesNotMatch(raw, /user:pw|host:5432/);
   assert.doesNotMatch(raw, NO_SECRETS);
@@ -171,14 +172,14 @@ test("log level: the cause chain is serialized three levels deep and stops", asy
   const { lines, raw } = await probe("thrown-error");
   const c1 = lines.find((l) => l.msg === "request errored")!.err!["cause"] as Record<string, unknown>;
   assert.deepEqual(Object.keys(c1).sort(), ["cause", "code", "message", "stack", "type"]);
-  assert.equal(c1["type"], "UpstreamError");
+  assert.equal(c1["type"], "DatabaseError");
   const c2 = c1["cause"] as Record<string, unknown>;
   const c3 = c2["cause"] as Record<string, unknown>;
-  assert.equal(c2["message"], "deeper-marker");
-  assert.equal(c3["message"], "deepest-marker");
+  assert.equal(c2["message"], "socket hang up");
+  assert.equal(c3["message"], "fetch failed");
   assert.deepEqual(Object.keys(c2).sort(), ["cause", "message", "stack", "type"]);
   assert.ok(!("cause" in c3), "the fourth cause is dropped");
-  assert.doesNotMatch(raw, /too-deep-marker/);
+  assert.doesNotMatch(raw, /Connection error/);
 });
 
 test("server-error: every leak shape in a client header stays out of the log through the real /api/fight error handler", async () => {
@@ -197,9 +198,9 @@ test("server-error: every leak shape in a client header stays out of the log thr
     for (const line of failed) {
       assert.equal(line.level, 50);
       assert.equal(line.err!["type"], "UnsupportedMediaTypeError");
-      assert.equal(line.err!["message"], "[message withheld]");
+      assert.equal(line.err!["message"], "unsupported content encoding");
     }
-    assert.doesNotMatch(raw, /fake/, chunk.join(" | "));
+    assert.doesNotMatch(raw, /fake/i, chunk.join(" | "));
     errored += failed.length;
   }
   assert.equal(errored, encodings.length);
@@ -213,21 +214,22 @@ test("logger: every leak shape stays out of the real logger's msg and err, for a
     assert.equal(typeof line.msg, "string", "pino always has a msg we gave it");
     assert.ok(typeof line.err!["message"] === "string");
   }
-  assert.doesNotMatch(raw, /fake/);
+  assert.doesNotMatch(raw, /fake/i);
 });
 
-test("logger: the top-level msg and the err of the real logger are gated", async () => {
+test("logger: the top-level msg and the err of the real logger are templated", async () => {
   const { lines, raw } = await probe("logger-error");
   const errors = lines.filter((l) => l.level === 50);
-  assert.equal(errors.length, 11, "one line per logger.error call");
-  const [bareError, wrapped, explicit, hostileBare, hostileWrapped, objectMessage, shifty, fromFunction, fromProxy, errorLike, ownMsg] = errors as [Line, Line, Line, Line, Line, Line, Line, Line, Line, Line, Line];
-  // pino takes msg from err.message when there is no message string; we give it the gated message
+  assert.equal(errors.length, 13, "one line per logger.error call");
+  const [bareError, wrapped, explicit, hostileBare, hostileWrapped, objectMessage, shifty, fromFunction, fromProxy, errorLike, ownMsg, shiftingErr, shiftingMsg] = errors as [Line, Line, Line, Line, Line, Line, Line, Line, Line, Line, Line, Line, Line];
+  // pino takes msg from err.message when there is no message string; we give it the templated message
   // so pino never reads err.message itself.
   assert.equal(bareError.msg, "[message withheld]");
   assert.equal(wrapped.msg, "[message withheld]");
   assert.equal(explicit.msg, "explicit message");
   for (const line of [bareError, wrapped, explicit]) {
     assert.deepEqual(Object.keys(line.err!), ["type", "message", "code", "stack"]);
+    assert.equal(line.err!["type"], "DatabaseError");
     assert.equal(line.err!["message"], "[message withheld]");
   }
   // A message getter that throws must not break the call or the line: nothing to show, so msg is "error".
@@ -238,24 +240,31 @@ test("logger: the top-level msg and the err of the real logger are gated", async
   // An object message is replaced in msg and in err, so its config and headers never get out.
   assert.equal(objectMessage.msg, "error");
   assert.equal(objectMessage.err!["message"], "");
-  // A getter that answers differently the second time: msg has the first answer, err the second, gated.
-  assert.equal(shifty.msg, "first read");
+  // A getter that answers differently the second time: msg has the first answer, err the second, templated.
+  assert.equal(shifty.msg, "read ECONNRESET");
   assert.equal(shifty.err!["message"], "[message withheld]");
   // pino reads err.message for msg even when err is a function, or a Proxy whose has trap says no.
   for (const line of [fromFunction, fromProxy]) {
     assert.equal(line.msg, "[message withheld]");
     assert.equal(line.err!["message"], "[message withheld]");
   }
-  // An error-like object that is not an Error gets a gated msg; the object's own keys are the caller's.
-  assert.equal(errorLike.msg, "plain failure");
+  // An object that only looks like an error gets no msg made up for it; the object's own keys are the caller's.
+  assert.ok(!("msg" in errorLike));
   assert.equal(errorLike["requestId"], "r-1");
   // An error with a msg of its own keeps it.
   assert.equal(ownMsg.msg, "own msg");
-  assert.equal(ownMsg.err!["message"], "with own msg");
+  assert.equal(ownMsg.err!["message"], "[message withheld]");
+  // Getters on the logged object itself are read once: pino gets the first answer, never a later one.
+  assert.equal(shiftingErr["requestId"], "r-3");
+  assert.equal(shiftingErr.msg, "read ECONNRESET");
+  assert.equal(shiftingErr.err!["message"], "read ECONNRESET");
+  assert.equal(shiftingMsg["requestId"], "r-4");
+  assert.equal(shiftingMsg.msg, "read ECONNRESET");
   // A call with no error is left alone: no msg is made up for it.
   const unrelated = lines.find((l) => l.level === 30 && l["requestId"] === "r-2")!;
   assert.ok(unrelated && !("msg" in unrelated));
-  assert.doesNotMatch(raw, /user:pw|host:5432|sk-fake12345678|test-not-a-secret|u:p@host|fakepw/);
+  assert.equal(unrelated["name"], "worker");
+  assert.doesNotMatch(raw, /user:pw|host:5432|sk-fake12345678|test-not-a-secret|u:p@host|fakepw|later/);
 });
 
 test("errorHandler: the client still gets the exact 500 JSON body", async () => {

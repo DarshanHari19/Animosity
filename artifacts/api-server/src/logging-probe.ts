@@ -15,7 +15,8 @@
 //                               the app's real error handler answers.
 //   PROBE_REQUEST=logger-error  No server: calls the real logger directly with errors, in the ways
 //                               that give pino a top-level msg of its own (logger.error(err),
-//                               logger.error({ err }), and an error whose message getter throws).
+//                               logger.error({ err }), an error whose message getter throws, and
+//                               objects whose own err and msg getters answer differently each time).
 //   PROBE_REQUEST=server-errors Like server-error, once for each Content-Encoding in PROBE_ENCODINGS
 //                               (a JSON array), one after the other on the same server.
 //   PROBE_REQUEST=logger-secrets No server: for each string in PROBE_SECRETS (a JSON array), the real
@@ -41,14 +42,15 @@ const kind = process.env["PROBE_REQUEST"];
 const kinds = ["not-found", "server-error", "server-errors", "bad-json", "ok", "thrown-error", "logger-error", "logger-secrets"];
 if (!kind || !kinds.includes(kind)) throw new Error(`PROBE_REQUEST must be one of ${kinds.join(", ")}, got ${kind}`);
 
-class UpstreamError extends Error {
+// Named like pg's class, so that its name is one the serializer keeps.
+class DatabaseError extends Error {
   code = "ECONNREFUSED";
   config = { headers: { authorization: "Bearer test-not-a-secret" } };
   connectionString = "postgres://u:p@host/db";
 }
 
 if (kind === "logger-error") {
-  const failure = () => new UpstreamError("connect failed postgresql://user:pw@host:5432/db with sk-fake12345678");
+  const failure = () => new DatabaseError("connect failed postgresql://user:pw@host:5432/db with sk-fake12345678");
   logger.error(failure());
   logger.error({ err: failure() });
   logger.error({ err: failure() }, "explicit message");
@@ -61,16 +63,21 @@ if (kind === "logger-error") {
   // A getter that returns something else the second time it is read.
   let reads = 0;
   const shifty = new Error("x");
-  Object.defineProperty(shifty, "message", { get() { reads++; return reads === 1 ? "first read" : "second read postgresql://user:pw@host:5432/db"; } });
+  Object.defineProperty(shifty, "message", { get() { reads++; return reads === 1 ? "read ECONNRESET" : "second read postgresql://user:pw@host:5432/db"; } });
   logger.error(shifty);
   // An err that is a function with a credential message, and a Proxy whose has trap denies that
   // there is a message while get returns one: pino still derives msg from err.message for both.
   logger.error({ err: Object.assign(function failing() {}, { message: "failed with password=fakepw" }) });
   logger.error({ err: new Proxy({}, { has: () => false, get: (_target, key) => (key === "message" ? "failed with password=fakepw" : undefined) }) });
-  // An error-like object that is not an Error gets a gated msg too; a call with no error is left alone.
+  // An object that only looks like an error gets no msg made up for it; nor does a call with no error.
   logger.error({ message: "plain failure", requestId: "r-1" });
-  logger.info({ requestId: "r-2" });
+  logger.info({ name: "worker", requestId: "r-2" });
   logger.error({ err: new Error("with own msg"), msg: "own msg" });
+  // Getters on the object itself, which answer differently the second time they are read.
+  let errReads = 0;
+  logger.error({ requestId: "r-3", get err() { errReads++; return errReads === 1 ? new Error("read ECONNRESET") : new Error("later postgresql://user:pw@host:5432/db fakepw"); } });
+  let msgReads = 0;
+  logger.error({ requestId: "r-4", err: new Error("read ECONNRESET"), get msg() { msgReads++; return msgReads === 1 ? undefined : "later fakepw"; } });
   process.stderr.write(`${JSON.stringify({ status: 0, body: "" })}\n`);
   process.exit(0);
 }
@@ -92,12 +99,13 @@ function smallApp() {
   small.get("/ok", (_req, res) => { res.json({ ok: true }); });
   small.get("/boom", () => {
     // Four causes down: the first three are logged, the fourth is not.
-    const tooDeep = new Error("too-deep-marker");
-    const deepest = new Error("deepest-marker", { cause: tooDeep });
-    const deeper = new Error("deeper-marker", { cause: deepest });
-    const cause = new UpstreamError("cause failed for postgresql://user:pw@host:5432/db");
+    // The messages are known templates, so each level can be told apart.
+    const tooDeep = new Error("Connection error.");
+    const deepest = new Error("fetch failed", { cause: tooDeep });
+    const deeper = new Error("socket hang up", { cause: deepest });
+    const cause = new DatabaseError("cause failed for postgresql://user:pw@host:5432/db");
     cause.cause = deeper;
-    const error = new UpstreamError("upstream failed", { cause });
+    const error = new DatabaseError("read ECONNRESET", { cause });
     throw error;
   });
   small.use(errorHandler);
