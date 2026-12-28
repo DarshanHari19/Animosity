@@ -584,7 +584,7 @@
       "mass_kg": {
         "citation": "MacNulty et al. (2009), Journal of Animal Ecology 78, doi:10.1111/j.1365-2656.2008.01517.x.",
         "tier": 2,
-        "note": "Yellowstone male growth curve, about 54 kg at about 5 years: a fitted estimate, not a measured sample mean. The National Park Service figure of 50 kg is a tier 3 summary and is not used."
+        "note": "Yellowstone male growth curve: the fitted value for males at the ~4.75-year breakpoint (prime age), about 54 kg. It is a fitted estimate, not an adult mean and not a measured sample mean. The National Park Service figure of 50 kg is a tier 3 summary and is not used."
       },
       "length_m": { "citation": "", "tier": null, "note": "No length supplied; left unknown rather than guessed." },
       "bite_force_n": {
@@ -626,7 +626,7 @@
       "environments": {
         "citation": "Steenweg et al. (2016), PLOS ONE 11(2):e0150065, doi:10.1371/journal.pone.0150065.",
         "tier": null,
-        "note": "Plains bison habitat selection on land. Current model: land full; shallow water hampered; deep water hampered (owner decision, 2026-12-28). No water-use source was supplied, so the water levels are model assumptions, not findings."
+        "note": "Steenweg et al. is a Banff reintroduction habitat and carrying-capacity model for plains bison, a modeled assessment rather than a measurement of how bison use land or water. Current model: land full; shallow water hampered; deep water hampered (owner decision, 2026-12-28). No water-use source was supplied, so the water levels are model assumptions, not findings."
       },
       "temperament": { "citation": "", "tier": null, "note": "Unsourced defensive label, chosen from the existing enum; a model assumption, not a measured trait." },
       "fighting_style": { "citation": "", "tier": null, "note": "Charge label for narration; unsourced and unscored." },

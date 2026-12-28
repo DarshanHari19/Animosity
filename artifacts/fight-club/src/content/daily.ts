@@ -81,7 +81,8 @@ export const DAILY_BOUTS: readonly DailyBout[] = [
   { a: "African bush elephant", b: "Orca", environment: "deep_water", mode: "realistic" },
   { a: "Grizzly bear", b: "Komodo dragon", environment: "land", mode: "forced_fight" },
   { a: "Lion", b: "Gorilla", environment: "shallow_water", mode: "realistic" },
-  // Roster batch 1 (appended, so every existing day keeps its bout).
+  // Roster batch 1, appended after the first 64 entries: days 0-63 (2026-12-07 to 2027-02-08) keep their
+  // bouts, and the rotation changes from day 64 (2027-02-09), which used to wrap back to the first bout.
   { a: "Spotted hyena", b: "Lion", environment: "land", mode: "realistic" },
   { a: "Pantanal jaguar", b: "Tiger", environment: "land", mode: "forced_fight" },
   { a: "American plains bison", b: "Polar bear", environment: "deep_water", mode: "forced_fight" },

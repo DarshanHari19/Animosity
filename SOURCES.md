@@ -161,7 +161,7 @@ model assumptions (tier null), like the five additions above.
 |---|---:|---|
 | Spotted hyena | 60.9, 3 | Hayssen & Noonan (2021), *Mammalian Species* 53(1000):1–22, doi:10.1093/mspecies/seab002. Population: southern Africa pooled (Botswana, Malawi, Namibia, South Africa, Zimbabwe, Zambia), 50 males, mean 60.9 kg (range 49.0–79.0), pooled by the account from seven older sources (Deanne 1962; Wilson 1968; Smuts 1973; Racey & Skinner 1979; Mills 1984; van Jaarsveld et al. 1984; Skinner & Chimimba 2005). In the same account, East African males average 48.7 kg (n=25). Tier 3: only the account was read, the seven sources were not traced, and one is a reference book, so this is a pooled reference summary rather than a traced measurement |
 | Pantanal jaguar | 99.5, 1 | Hoogesteijn & Mondolfi (1996), *Bull. Florida Mus. Nat. Hist.* 39(6):195–219, Table 2 (male mass by site). 24 Pantanal males. Read in the original PDF. Forest jaguars in the same table are much lighter (Amazon 83.6 kg, Central America 56.1 kg) |
-| Gray wolf | 54, 2 | MacNulty et al. (2009), *J. Anim. Ecol.* 78, doi:10.1111/j.1365-2656.2008.01517.x. Yellowstone male growth curve at about 5 years: a fitted estimate. The National Park Service 50 kg figure is tier 3 and not used |
+| Gray wolf | 54, 2 | MacNulty et al. (2009), *J. Anim. Ecol.* 78, doi:10.1111/j.1365-2656.2008.01517.x. Yellowstone male growth curve: the fitted value for males at the ~4.75-year breakpoint (prime age), not an adult mean. The National Park Service 50 kg figure is tier 3 and not used |
 | American plains bison | 816, 1 | Licht (2016), *Rangelands* 38(3):138–144, doi:10.1016/j.rala.2016.02.003. Mean of males 10.5 years and older at three Northern Great Plains national parks (Badlands, Theodore Roosevelt, Wind Cave) |
 
 | Animal | Bite (N) | Tier | Bite point | Attribution |
@@ -181,40 +181,43 @@ cracking that hyenas are known for.
 | Spotted hyena | full | hampered | hampered | Hayssen & Noonan (2021) for terrestrial habitat; no water-use source |
 | Pantanal jaguar | full | full | hampered | Eriksson et al. (2022), *Ecology* 103, doi:10.1002/ecy.3543 (Pantanal jaguars use aquatic habitat and prey heavily) |
 | Gray wolf | full | hampered | hampered | Stronen et al. (2014), *BMC Ecol.* 14:11, doi:10.1186/1472-6785-14-11 (coastal wolves cross water between islands); `hampered`, not `cannot` |
-| American plains bison | full | hampered | hampered | Steenweg et al. (2016), *PLOS ONE* 11(2):e0150065, doi:10.1371/journal.pone.0150065 (habitat on land); no water-use source |
+| American plains bison | full | hampered | hampered | Steenweg et al. (2016), *PLOS ONE* 11(2):e0150065, doi:10.1371/journal.pone.0150065 (a Banff reintroduction habitat and carrying-capacity model, not a measurement of land or water use); no water-use source |
 
 All four environment levels are owner decisions (Dec 28, 2026) and model
 assumptions. Habitat use does not measure fighting performance in water.
 
 ### Held back: bull shark and giant otter
 
-Both were proposed for this batch but are **not in `traits.json`**. A value is
-not added until it traces to a source that was read.
+Both were proposed for this batch and stay **out of `traits.json`** for now. The
+sources are no longer the blocker (below); two representativeness questions are
+open and are the owner's call.
 
-**Bull shark.** The planned values were 193.0 kg (a specimen) and 2,128 N
-anterior (front-teeth) bite, Habegger et al. (2012), *Zoology* 115:354–364,
-doi:10.1016/j.zool.2012.04.007. The abstract (read) confirms 2,128 N is the
-maximum theoretical anterior bite over the series (73–285 cm total length, 36 to
-2,128 N anterior and 170 to 5,914 N posterior). The 193.0 kg mass, the sex and
-the length of the specimen could not be confirmed: the full text is paywalled and
-the author's open thesis copy sat behind a bot challenge. Owner terrain decision
-for when it is added: land cannot, shallow water full, deep water full, citing
-habitat-use sources (Daly et al. 2014, *PLOS ONE*; NOAA species guide) the way
-existing rows do. The great white stays `cannot` in shallows. Use the anterior
-bite only; the posterior value stays out of scoring.
+**Bull shark.** Planned values: a specimen mass and a 2,128 N anterior
+(front-teeth) bite, Habegger et al. (2012), *Zoology* 115:354–364,
+doi:10.1016/j.zool.2012.04.007. The abstract confirms 2,128 N as the maximum
+theoretical anterior bite over the series (73–285 cm total length, 36 to 2,128 N
+anterior and 170 to 5,914 N posterior). The Builder could not read the full text
+(paywalled; the author's open thesis copy sat behind a bot challenge). Review
+checked it: the paper gives 192,976 g and 285 cm for the largest shark, sex
+unverified. Open question: that is a single specimen, probably female, and the
+other animals use male masses. Is it representative, or does the profile need a
+different source? Owner terrain decision for when it is added: land cannot,
+shallow water full, deep water full, citing habitat-use sources (Daly et al.
+2014, *PLOS ONE*; NOAA species guide) the way existing rows do. The great white
+stays `cannot` in shallows. Use the anterior bite only; the posterior value stays
+out of scoring.
 
-**Giant otter.** The planned value was the 26–32 kg historical adult-male range,
+**Giant otter.** Planned value: the 26–32 kg historical adult-male range,
 Duplaix (1980), *Rev. Ecol. (Terre Vie)* 34(4), doi:10.3406/revec.1980.4073,
-cited by Noonan, Prout & Hayssen (2017), *Mammalian Species*, doi:10.1093/mspecies/sex012.
-Read in Duplaix (p. 508): "Adult males ... weigh 26-32 kg ... These are tentative
-data as the actual size of the 'giant' otter has raised much speculation." That is
-a range, not a sample mean, and Duplaix's Table III (p. 510) has one individually
-weighed adult male, 24 kg (Sanderson 1950). The 2017 account was not readable.
-Handbook of the Mammals of the World repeats 26–32 kg. Captive adult males are
-lighter still (secondary report: 22.5 kg maximum, Rosas et al. 2009). One
-adult-male value needs an owner decision (for example 24 kg, a single animal, or
-a stated range midpoint), and a bite of 414.6 N (canine, Christiansen & Wroe
-2007) is planned.
+cited by Noonan, Prout & Hayssen (2017), *Mammalian Species*,
+doi:10.1093/mspecies/sex012. Read in Duplaix (p. 508): "Adult males ... weigh
+26-32 kg ... These are tentative data as the actual size of the 'giant' otter has
+raised much speculation." Review confirmed the range in Noonan et al. (2017) and
+that the captive maximum is 22.5 kg (Rosas et al. 2009, as cited there).
+Duplaix's Table III (p. 510) also has one individually weighed adult male, 24 kg
+(Sanderson 1950). Open question: which value represents an adult male, one
+animal, a range endpoint or midpoint, or a captive figure? A bite of 414.6 N
+(canine, Christiansen & Wroe 2007) is planned.
 
 ## functions_in review (historical review)
 

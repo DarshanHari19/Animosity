@@ -74,12 +74,15 @@ test("provenance names the exact population and keeps banned sources out", () =>
   assert.doesNotMatch(src("Spotted hyena", "mass_kg").citation, /Bohm/);
   assert.match(src("Gray wolf", "mass_kg").citation, /MacNulty et al\. \(2009\).*j\.1365-2656\.2008\.01517\.x/);
   assert.match(src("Gray wolf", "mass_kg").note!, /Yellowstone/);
+  assert.match(src("Gray wolf", "mass_kg").note!, /4\.75.*prime age.*not an adult mean/);
   assert.match(src("American plains bison", "mass_kg").citation, /Licht \(2016\).*Rangelands/);
   assert.match(src("American plains bison", "mass_kg").note!, /10\.5/);
   assert.match(src("American plains bison", "bite_force_n").note!, /horns are not scored/i);
   assert.match(src("Pantanal jaguar", "environments").citation, /Eriksson et al\. \(2022\).*ecy\.3543/);
   assert.match(src("Gray wolf", "environments").citation, /Stronen et al\. \(2014\).*1472-6785-14-11/);
   assert.match(src("American plains bison", "environments").citation, /Steenweg et al\. \(2016\).*journal\.pone\.0150065/);
+  assert.match(src("American plains bison", "environments").note!, /Banff reintroduction.*carrying-capacity model/);
+  assert.doesNotMatch(src("American plains bison", "environments").note!, /habitat selection/);
   for (const name of batch) {
     for (const [field, source] of Object.entries(animal(name).field_sources)) {
       assert.doesNotMatch(`${source.citation} ${source.note ?? ""}`, /reddit|youtube|facebook|wikipedia/i, `${name} ${field}`);
@@ -142,16 +145,51 @@ test("jaguar vs lion in shallows applies the hampered factor to the lion only", 
 test("hyena and wolf are hampered in both water environments, jaguar only in deep water", () => {
   const lion = animal("Lion"); // hampered shallow, cannot deep
   const grizzly = animal("Grizzly bear"); // full shallow, hampered deep
+  // The engine lists an Environment factor whenever either animal is hampered; two hampered
+  // animals give a listed factor of exactly zero. It is absent only when neither is hampered.
   const env = (a: Animal, b: Animal, e: EngineContext["environment"]) =>
-    // No Environment factor is listed when both animals are at the same level.
-    scoreMatchup(a, b, ctx(e)).factors.find(f => f.name === "Environment")?.value ?? 0;
+    scoreMatchup(a, b, ctx(e)).factors.find(f => f.name === "Environment");
   for (const name of ["Spotted hyena", "Gray wolf"]) {
-    assert.equal(env(animal(name), grizzly, "shallow_water"), -0.8, `${name} vs grizzly, shallows`);
-    assert.equal(env(animal(name), lion, "shallow_water"), 0, `${name} vs lion, shallows (both hampered)`);
-    assert.equal(env(animal(name), grizzly, "deep_water"), 0, `${name} vs grizzly, deep (both hampered)`);
+    assert.equal(env(animal(name), grizzly, "shallow_water")?.value, -0.8, `${name} vs grizzly, shallows`);
+    const bothShallow = env(animal(name), lion, "shallow_water");
+    assert.equal(bothShallow?.value, 0, `${name} vs lion, shallows (both hampered): listed, zero`);
+    assert.match(bothShallow!.reason, new RegExp(`${name}.*hampered.*Lion.*hampered`), name);
+    assert.equal(env(animal(name), grizzly, "deep_water")?.value, 0, `${name} vs grizzly, deep (both hampered): listed, zero`);
   }
-  assert.equal(env(animal("Pantanal jaguar"), grizzly, "shallow_water"), 0);
-  assert.equal(env(animal("Pantanal jaguar"), grizzly, "deep_water"), 0);
+  assert.equal(env(animal("Pantanal jaguar"), grizzly, "shallow_water"), undefined, "both full: no Environment factor");
+  assert.equal(env(animal("Pantanal jaguar"), grizzly, "deep_water")?.value, 0, "both hampered: listed, zero");
+});
+
+test("realistic mode: the Gorilla (avoids, bluffs) engages the three aggressive predators but backs off from the defensive bison", () => {
+  const gorilla = animal("Gorilla");
+  const real = (a: Animal, b: Animal, e: EngineContext["environment"]) => scoreMatchup(a, b, ctx(e, "realistic"));
+  // Pinned engine output for every new animal x land and shallow water x both orders.
+  const expected: Record<string, Record<string, { kind: string; animal?: string; animals?: string[] }>> = {
+    "Spotted hyena": { land: { kind: "favored", animal: "Gorilla" }, shallow_water: { kind: "favored", animal: "Gorilla" } },
+    "Pantanal jaguar": { land: { kind: "favored", animal: "Gorilla" }, shallow_water: { kind: "even" } },
+    "Gray wolf": { land: { kind: "favored", animal: "Gorilla" }, shallow_water: { kind: "favored", animal: "Gorilla" } },
+    "American plains bison": {
+      land: { kind: "no_engagement", animals: ["Gorilla"] },
+      shallow_water: { kind: "no_engagement", animals: ["Gorilla"] },
+    },
+  };
+  for (const name of batch) for (const e of ["land", "shallow_water"] as const) {
+    for (const [a, b] of [[gorilla, animal(name)], [animal(name), gorilla]] as const) {
+      const result = real(a, b, e);
+      assert.deepEqual(result.outcome, expected[name]![e], `${a.name} vs ${b.name}, ${e}`);
+      if (name === "American plains bison") {
+        assert.equal(result.deciding_factor, "behavior");
+        assert.equal(result.advantage_score, null);
+      } else {
+        assert.notEqual(result.outcome.kind, "no_engagement", `${a.name} vs ${b.name}, ${e}`);
+        assert.notEqual(result.deciding_factor, "behavior");
+      }
+    }
+  }
+  // The labels are what decide this: the bison and the three predators carry unsourced (tier null) temperaments.
+  assert.deepEqual(batch.map(n => animal(n).temperament), ["aggressive", "aggressive", "aggressive", "defensive"]);
+  // Forced fights skip the behavior check entirely, so the bison fights the Gorilla there.
+  assert.notEqual(scoreMatchup(gorilla, animal("American plains bison"), ctx("land", "forced_fight")).outcome.kind, "no_engagement");
 });
 
 test("swap-order symmetry holds for every batch-1 pairing, terrain and mode", () => {
@@ -160,10 +198,22 @@ test("swap-order symmetry holds for every batch-1 pairing, terrain and mode", ()
       for (const mode of ["realistic", "forced_fight"] as const) {
         const ab = scoreMatchup(a, b, ctx(environment, mode));
         const ba = scoreMatchup(b, a, ctx(environment, mode));
-        assert.equal(ab.outcome.kind, ba.outcome.kind, `${a.name}/${b.name}`);
-        if (ab.advantage_score !== null) {
-          assert.ok(Math.abs(ab.advantage_score + ba.advantage_score!) < 1e-12, `${a.name}/${b.name}`);
+        const where = `${a.name}/${b.name}, ${environment}, ${mode}`;
+        // Same outcome, winner (or the same animals backing off), deciding factor and evidence label.
+        assert.equal(ab.outcome.kind, ba.outcome.kind, where);
+        if (ab.outcome.kind === "favored") assert.equal(ab.outcome.animal, (ba.outcome as typeof ab.outcome).animal, where);
+        if (ab.outcome.kind === "no_engagement") {
+          assert.deepEqual([...ab.outcome.animals].sort(), [...(ba.outcome as typeof ab.outcome).animals].sort(), where);
         }
+        assert.equal(ab.deciding_factor, ba.deciding_factor, where);
+        assert.equal(ab.evidence_quality, ba.evidence_quality, where);
+        // Score nullability matches, and the score and every factor value change sign on reversal.
+        assert.equal(ab.advantage_score === null, ba.advantage_score === null, where);
+        if (ab.advantage_score !== null) {
+          assert.ok(Math.abs(ab.advantage_score + ba.advantage_score!) < 1e-12, where);
+        }
+        assert.deepEqual(ab.factors.map(f => f.name), ba.factors.map(f => f.name), where);
+        ab.factors.forEach((f, i) => assert.ok(Math.abs(f.value + ba.factors[i]!.value) < 1e-12, `${where}: ${f.name}`));
       }
     }
   }

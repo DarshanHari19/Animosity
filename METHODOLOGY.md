@@ -100,10 +100,26 @@ jaguars are much lighter) and the hyena's is a pooled southern-Africa sample of
 50 males, tier 3 because it is a pooled summary not traced to its primary papers
 (East African males in the same account average 48.7 kg).
 
-Bull shark and giant otter were also proposed for batch 1 but are not in the
-roster yet: their mass sources could not be confirmed (SOURCES.md, roster batch 1).
-The owner's bull shark terrain decision (land cannot, shallow full, deep full)
-is recorded there for when they are added.
+**Temperament changes realistic-mode outcomes.** In realistic mode (Step 2 below)
+an animal whose temperament is `avoids` or whose fighting style is `bluff` is
+reluctant and backs off unless the other animal is `aggressive`; that is the only
+way temperament acts, and forced fights skip it. Today the Gorilla is the only
+reluctant animal (engine.ts, the `reluctant` check). The batch 1 labels (hyena,
+jaguar and wolf aggressive; bison defensive) therefore decide these pairings: the
+Gorilla engages the spotted hyena, the Pantanal jaguar and the gray wolf in
+realistic mode on land and in shallow water, and the Gorilla versus the American
+plains bison is no_engagement (the Gorilla backs off) in realistic mode, in either
+order. The labels are unsourced model assumptions (tier null), approved by the
+owner on Dec 28, 2026; they are not findings about these species. Armor is stored
+but not scored, and has no source entry.
+
+Bull shark and giant otter were also proposed for batch 1 and stay out of the
+roster for now. Bull shark: the specimen's sex is unverified, and it is one
+specimen (probably female) while the other animals use male masses, so whether it
+is representative is open. Giant otter: the historical adult-male range of 26–32
+kg is confirmed, so the open question is which value to use as the representative
+mass (SOURCES.md, roster batch 1). The owner's bull shark terrain decision (land
+cannot, shallow full, deep full) is recorded there for when they are added.
 
 ## How the outcome is calculated
 
@@ -167,7 +183,7 @@ Differences of logs are used instead of log of a ratio to avoid overflow.
 
 | Date | Change | Reason |
 |---|---|---|
-| Dec 28, 2026 | Roster batch 1 (data only): added spotted hyena, Pantanal jaguar, gray wolf, American plains bison (16 animals); bison has a null bite; no engine, scoring, existing-animal, verdict or narration change. Bull shark and giant otter held until their mass sources are confirmed | Grow the roster; owner approved the terrain levels; two mass values could not be traced to a source read in full |
+| Dec 28, 2026 | Roster batch 1 (data only): added spotted hyena, Pantanal jaguar, gray wolf, American plains bison (16 animals); bison has a null bite; no engine, scoring, existing-animal, verdict or narration change. Bull shark and giant otter held for owner decisions (bull shark specimen sex and representativeness; a representative otter mass); temperament labels approved, and they decide realistic Gorilla pairings | Grow the roster; owner approved the terrain levels and temperament labels; two representativeness questions remain open |
 | Oct 25, 2026 | Added tiger, polar bear, African bush elephant, orca, Komodo dragon; grizzly hampered in deep water | Grow to 12 animals; consistency for strong swimmers |
 | Oct 23, 2026 | Source upgrade (6 masses to tier 1 or 2; lion bite corrected from an unsupported 5500 N); bite force compared only at the same bite point | Better provenance; avoid comparing different teeth. |
 | Oct 22, 2026 | Environment levels (full, hampered, cannot) replace functions_in; environment handicap factor of 0.8 | A lion in shallow water can fight, but not at full strength; on/off gates couldn't express that |
