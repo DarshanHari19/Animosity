@@ -1,11 +1,15 @@
+import { useCallback, useState } from "react";
 import type { Animal } from "@workspace/api-client-react";
 import { ArcadeBand } from "./arcade-band";
-import { AnimalFigure, FIGURE_REFERENCE, figureSize } from "./animal-figure";
+import { StillFigure } from "./still-figure";
+import { columnReduction, STILL_REFERENCE, stillSize } from "./still-fit";
 import { cornerLine } from "@/lib/announcer";
 import { callLabel, cubeRootScale, fitFigureScales, formatMass, LEVELS, MODE_COPY, STYLE_LABEL, TERRAINS, type Call, type Selection } from "@/lib/arena";
 
 /** `scale` is the cube-root mass scale (shown as data-scale); `fit` is the box fraction that makes the drawn animal, not its margin, that size. */
-function Fighter({ animal, side, scale, fit, sel }: { animal: Animal; side: "red" | "blue"; scale: number; fit: number; sel: Selection }) {
+function Fighter({ animal, side, scale, fit, sel, onStandIn }: {
+  animal: Animal; side: "red" | "blue"; scale: number; fit: number; sel: Selection; onStandIn: (standIn: boolean) => void;
+}) {
   const level = LEVELS[animal.environments[sel.environment]];
   const Heading = side === "red" ? "h1" : "h2";
   return (
@@ -13,7 +17,7 @@ function Fighter({ animal, side, scale, fit, sel }: { animal: Animal; side: "red
       <div className="vs-figbox">
         <div className="vs-figure" data-testid={`vs-figure-${side}`} data-scale={scale.toFixed(3)}
           style={{ width: `${Math.round(100 * fit)}%`, maxWidth: Math.round(430 * fit) }}>
-          <AnimalFigure animal={animal} facing={side === "red" ? "right" : "left"} />
+          <StillFigure animal={animal} facing={side === "red" ? "right" : "left"} matchRig onStandIn={onStandIn} />
         </div>
       </div>
       <div aria-hidden="true" className="vs-plank" />
@@ -39,7 +43,14 @@ export function VsStage({ sel, red, blue, call, daily = null, onCall, onRing, on
   onRing: () => void; onChange: () => void;
 }) {
   const [rs, bs] = cubeRootScale(red.mass_kg, blue.mass_kg);
-  const [rf, bf] = fitFigureScales([rs, bs], [figureSize(red), figureSize(blue)], FIGURE_REFERENCE);
+  const [fr, fb] = fitFigureScales([rs, bs], [stillSize(red), stillSize(blue)], STILL_REFERENCE);
+  // An old drawing standing in for a rig can be wider than the box reserved for the rig: when it is, both figures give up the same share.
+  const [standIn, setStandIn] = useState({ red: false, blue: false });
+  const reduce = columnReduction([{ animal: red, fit: fr, standIn: standIn.red }, { animal: blue, fit: fb, standIn: standIn.blue }]);
+  const [rf, bf] = [fr * reduce, fb * reduce];
+  // One callback to each corner for as long as the screen is up: a new one on every render would draw both figures again on every call picked.
+  const toldRed = useCallback((v: boolean) => setStandIn((now) => (now.red === v ? now : { ...now, red: v })), []);
+  const toldBlue = useCallback((v: boolean) => setStandIn((now) => (now.blue === v ? now : { ...now, blue: v })), []);
   return (
     <div className="page" data-testid="stage-vs">
       <div className="vs-band"><ArcadeBand height={150} viewH={200} /></div>
@@ -52,13 +63,13 @@ export function VsStage({ sel, red, blue, call, daily = null, onCall, onRing, on
           </div>
         </div>
         <div className="vs-row">
-          <Fighter animal={red} side="red" scale={rs} fit={rf} sel={sel} />
+          <Fighter animal={red} side="red" scale={rs} fit={rf} sel={sel} onStandIn={toldRed} />
           <div aria-hidden="true" className="vs-divider">
             <div className="vs-rule" />
             <div className="display slam vs-text" style={{ animationDelay: ".35s" }}>VS</div>
             <div className="vs-rule" />
           </div>
-          <Fighter animal={blue} side="blue" scale={bs} fit={bf} sel={sel} />
+          <Fighter animal={blue} side="blue" scale={bs} fit={bf} sel={sel} onStandIn={toldBlue} />
         </div>
         {daily?.blurb && <p className="muted" style={{ margin: 0, fontSize: 15, textAlign: "center" }} data-testid="text-vs-blurb">{daily.blurb}</p>}
         <div className="dim" style={{ fontSize: 14, textAlign: "center" }}>Silhouettes drawn to scale by body mass.</div>

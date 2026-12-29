@@ -9,7 +9,7 @@ import { createFightRouter } from "../server/routes";
 // production mounts, minus its Postgres narration cache, because src/app.ts needs a database). The test
 // preload strips provider keys, so a favored or even bout cannot reach a model (narration comes back
 // unavailable); nothing here uses the network.
-type Result = { outcome: { kind: string; animal?: string; animals?: string[] }; deciding_factor: string | null; factors: { name: string; reason: string }[] };
+type Result = { outcome: { kind: string; animal?: string; animals?: string[] }; deciding_factor: string | null; advantage_score: number | null; factors: { name: string; reason: string }[] };
 type Animal = { name: string; mass_kg: number; primary_weapon: string; environments: Record<string, string> };
 type Sel = { a: string; b: string; environment: "land" | "shallow_water" | "deep_water"; mode: "forced_fight" | "realistic" };
 type PosterCopyModule = {
@@ -58,7 +58,10 @@ test("poster sentences equal the real API's explanation, or the verdict page's l
         assert.equal(sentence, body.explanation, where);
       } else if (body.result.outcome.kind === "favored") {
         const size = body.result.factors.find(f => f.name === "Size")!;
-        assert.equal(sentence, `${body.result.outcome.animal} is favored on the scored factors. ${size.reason}`, where);
+        // The grade from the API's own unrounded score, spelled out here on purpose rather than through the helper.
+        const margin = Math.abs(body.result.advantage_score!);
+        const phrase = margin >= 2.4 ? "clearly favored" : margin >= 1.2 ? "favored" : "narrowly favored";
+        assert.equal(sentence, `${body.result.outcome.animal} is ${phrase} on the scored factors. ${size.reason}`, where);
       } else {
         assert.equal(body.result.outcome.kind, "even", where);
         assert.equal(sentence, "Scored factors (body mass, comparable bite force, environment) don't separate these two.", where);

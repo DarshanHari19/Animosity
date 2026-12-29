@@ -1,9 +1,23 @@
-import { render, screen, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { render, screen, waitFor, within } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Animal } from "@workspace/api-client-react";
 import { FighterCard } from "./fighter-card";
 import { animals } from "../../test/fixtures";
 import { parseGridTracks } from "../../test/css";
+import { forgetStills } from "./still-load";
+import * as kit from "./rig/rigs/registry";
+
+const actual = vi.hoisted(() => ({ loadRigs: null as null | ((names: readonly string[]) => Promise<void>) }));
+vi.mock("./rig/rigs/registry", async (original) => {
+  const real = await original<typeof import("./rig/rigs/registry")>();
+  actual.loadRigs = real.loadRigs;
+  return { ...real, loadRigs: vi.fn(real.loadRigs) };
+});
+
+beforeEach(() => {
+  forgetStills();
+  vi.mocked(kit.loadRigs).mockImplementation(actual.loadRigs!);
+});
 
 const lion: Animal = {
   ...animals[0]!,
@@ -112,5 +126,22 @@ describe("FighterCard", () => {
     expect(within(myth).getByRole("link")).toHaveAttribute("href", "https://doi.org/10.1890/06-0103");
     rerender(<FighterCard animal={lion} />);
     expect(screen.queryByTestId("card-myth-lion")).toBeNull();
+  });
+
+  it("draws the fighter as a rig still, hidden from assistive tech, loading only that animal", async () => {
+    render(<FighterCard animal={lion} />);
+    const card = screen.getByTestId("card-fighter-lion");
+    expect(card.querySelector('[data-still="loading"]')).not.toBeNull();
+    await waitFor(() => expect(card.querySelector('[data-still="rig"]')).not.toBeNull(), { timeout: 8000 });
+    expect(card.querySelector("[data-still]")!.closest('[aria-hidden="true"]')).not.toBeNull();
+    expect(screen.queryByRole("img")).toBeNull();
+    expect(vi.mocked(kit.loadRigs).mock.calls.flatMap(([names]) => [...names])).toEqual(["Lion"]);
+  });
+
+  it("shows the old drawing when the rigs cannot be loaded", async () => {
+    vi.mocked(kit.loadRigs).mockRejectedValue(new Error("offline"));
+    render(<FighterCard animal={lion} />);
+    await waitFor(() => expect(screen.getByTestId("card-fighter-lion").querySelector('[data-still="fallback"]')).not.toBeNull(), { timeout: 8000 });
+    expect(screen.getByRole("heading", { level: 2, name: "Lion" })).toBeInTheDocument();
   });
 });

@@ -27,8 +27,8 @@ async function serve(t: { after: (fn: () => void) => void }) {
   return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 }
 
-// Posters are unhashed files cached for an hour (the same rule as og-image.png), so a changed verdict
-// reaches crawlers within an hour of a deploy. Share pages themselves are no-cache.
+// Posters are unhashed files cached for an hour (the same rule as og-image.png). Share pages themselves are
+// no-cache, and a verdict-wording change gets a new poster URL (see the versioned-URL test below).
 test("share posters: PNG content type, the same short cache as og-image.png, standard security headers", async t => {
   const url = await serve(t);
   for (const name of ["a-vs-b-land.png", "a-vs-b-land-wild.png", "daily-0.png"]) {
@@ -40,6 +40,23 @@ test("share posters: PNG content type, the same short cache as og-image.png, sta
     assert.equal(response.headers.get("content-security-policy"), CONTENT_SECURITY_POLICY, name);
     assert.deepEqual(Buffer.from(await response.arrayBuffer()), PNG_MAGIC, name);
   }
+});
+
+// Share pages point at /share/<poster>.png?v=<wording revision>, so a wording change is a new image URL for
+// crawlers and caches; the server serves the very same file, with the same headers, whatever the query says.
+test("share posters: the versioned image URL in the og tags is served exactly like the plain one", async t => {
+  const url = await serve(t);
+  for (const query of ["?v=2", "?v=3", "?v="]) {
+    const plain = await fetch(`${url}/share/a-vs-b-land.png`);
+    const versioned = await fetch(`${url}/share/a-vs-b-land.png${query}`);
+    assert.equal(versioned.status, 200, query);
+    for (const header of ["content-type", "cache-control", "x-content-type-options", "content-security-policy"]) {
+      assert.equal(versioned.headers.get(header), plain.headers.get(header), `${query} ${header}`);
+    }
+    assert.deepEqual(Buffer.from(await versioned.arrayBuffer()), PNG_MAGIC, query);
+  }
+  const missing = await fetch(`${url}/share/nope-vs-nope-land.png?v=2`);
+  assert.equal(missing.status, 404);
 });
 
 test("share posters: a missing poster is a 404, never the app shell", async t => {

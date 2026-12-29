@@ -114,3 +114,53 @@ describe("a bout that will never show the stage", () => {
     expect(vi.mocked(samplePose).mock.calls.length).toBeGreaterThan(0);
   });
 });
+
+// The two tests above mount straight into a state that never shows the stage, so they never see the claim being held and then let go.
+// This is the transition that matters: a fight is being scored (the claim is held, the animals' load is still on its way), and then it
+// comes back with no story, or fails. The claim must go with it, so the load that lands afterwards finds nobody holding it.
+// Measured reach persists for the page's life, so each test has a pair none of the tests before it has measured, in the way it will
+// be measured: the first on two animals nobody has seen; the second on swimmers in the shallows, where they float, and an animal's
+// float is measured once for each kind of floor (every other test floats them in deep water).
+describe("a fight that stops being scored while its animals are still arriving", () => {
+  const LATE = [
+    { a: "African bush elephant", b: "Saltwater crocodile", environment: "deep_water" },
+    { a: "Orca", b: "Great white shark", environment: "shallow_water" },
+  ] as const;
+  let late = 0;
+
+  // The bout on screen, rendered again with whatever came back; the same component, so its effects see the change and not a new mount.
+  const scored = () => {
+    const { a, b, environment } = LATE[late++]!;
+    const sel: Selection = { a, b, environment, mode: "forced_fight" };
+    const beats = response.beats.map((beat) => ({ ...beat, animal: beat.animal === red.name ? a : beat.animal === blue.name ? b : beat.animal }));
+    const props = (over: Partial<ComponentProps<typeof BoutStage>>): ComponentProps<typeof BoutStage> => ({
+      sel, red: { ...red, name: a, mass_kg: 188 }, blue: { ...blue, name: b, mass_kg: 270 }, response: { ...response, beats }, error: null,
+      onRetry: () => {}, reducedMotion: false, onVerdict: vi.fn(), onChange: () => {}, ...over,
+    });
+    const view = render(<BoutStage {...props({ response: null })} />);
+    return { again: (over: Partial<ComponentProps<typeof BoutStage>>) => view.rerender(<BoutStage {...props(over)} />) };
+  };
+  const quiet = async () => {
+    seam.open();
+    await act(flush);
+    expect(vi.getTimerCount(), "no measuring is waiting to run").toBe(0);
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+    expect(vi.mocked(samplePose)).not.toHaveBeenCalled();
+  };
+
+  it("measures nothing once the narration has failed, when the animals arrive afterwards", async () => {
+    const view = scored();
+    await flush();
+    view.again({ response: { ...response, beats: [], narration_status: "unavailable", narration_reason: "NARRATION_FAILED" } });
+    expect(screen.getByTestId("text-narration-unavailable")).toBeInTheDocument();
+    await quiet();
+  });
+
+  it("measures nothing once the request has failed, when the animals arrive afterwards", async () => {
+    const view = scored();
+    await flush();
+    view.again({ response: null, error: "Network down" });
+    expect(screen.getByTestId("status-fight-error")).toBeInTheDocument();
+    await quiet();
+  });
+});

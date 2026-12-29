@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import type { Animal } from "@workspace/api-client-react";
-import { AnimalFigure } from "./animal-figure";
+import { StillFigure } from "./still-figure";
 import { TIER_LABEL } from "./tale-of-the-tape";
 import { ENVIRONMENTS, TERRAINS, formatBite, formatMass, sourceLinks, sourceNote } from "@/lib/arena";
 import type { FighterContent } from "@/content/fighters";
@@ -41,7 +41,7 @@ export function FighterCard({ animal, content }: { animal: Animal; content?: Fig
     <article className="panel" data-testid={`card-fighter-${id}`}
       style={{ display: "flex", flexDirection: "column", gap: 14, padding: 18, minWidth: 0 }}>
       <div aria-hidden="true" style={{ maxWidth: 240, width: "100%", margin: "0 auto" }}>
-        <AnimalFigure animal={animal} />
+        <StillFigure animal={animal} />
       </div>
       <div style={{ minWidth: 0 }}>
         <h2 className="display" style={{ margin: 0, fontSize: 22, fontWeight: 700, overflowWrap: "anywhere" }}>{animal.name}</h2>

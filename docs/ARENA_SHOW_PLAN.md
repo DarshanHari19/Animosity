@@ -127,6 +127,12 @@ Tests first, at least:
 - Narration checks are reviewed, because the verdict sentence is appended to the finish beat.
 - **YOU:** approve the labels and the paid eval.
 
+Approved by the owner on 2026-12-22 (labels and thresholds; the paid eval is still a separate yes):
+- "[Animal] narrowly favored" (|advantage| 0.50 to under 1.20), "[Animal] favored" (1.20 to under 2.40), "[Animal] clearly favored" (2.40 and up). The engine's 0.5 cutoff and scoring are unchanged; even stays "Too close to call".
+- A terrain-gated favorite (`environmental_advantage`) has no numeric margin and stays plain "[Animal] favored". The short announcer call stays generic, and the meter keeps its ±0.5 lean with no tier marks.
+- No probabilities and no mass-equivalent claims on posters or in narration; the thresholds and their size-only equivalents appear only in METHODOLOGY.md ("Verdict grades") and How it works.
+- Built on branch `feature/graded-verdicts`: one pure helper (`artifacts/api-server/server/verdict-grade.ts`), no API field, and a finish-format revision in the narration cache key. **Not done until the owner approves and runs the paid eval** (`pnpm eval`, 75 fights, compared with staging eval 9).
+
 ## Phase 9: Narrator voice tune (optional; paid eval with permission)
 
 **Goal:** narrated beats match the show's voice. This is a prompt-style change only; the checks stay unchanged.

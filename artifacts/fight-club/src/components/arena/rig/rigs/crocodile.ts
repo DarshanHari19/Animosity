@@ -30,8 +30,9 @@ const DEATH_ROLL: Override = (base) => ({
   ...base,
   duration: 1500,
   recover: 1160,
-  // It throws itself over: all four leave the ground, and the near foreleg reaches as it takes hold.
-  lifts: [{ why: "roll", feet: ["nf", "nh", "ff", "fh"], from: 500, to: 1160 }, { why: "rear", feet: ["nf"], from: 0, to: 1500 }],
+  // It throws itself over: all four leave the ground, and the near foreleg reaches as it takes hold. The foreleg is back on the floor at 1,340 ms,
+  // so its window closes at 1,420 (the weight ramps out over the last 90), not at the end of the clip.
+  lifts: [{ why: "roll", feet: ["nf", "nh", "ff", "fh"], from: 500, to: 1160 }, { why: "rear", feet: ["nf"], from: 0, to: 1420 }],
   keys: [
     base.keys[0]!, base.keys[1]!, base.keys[2]!,
     { t: 660, ease: "in", root: { advance: 1, sy: 0.55, lift: 4 }, j: { ...legs([-30, 20], [30, -16]), jaw: 4, tail2: 20, tail3: 24 } },

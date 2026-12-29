@@ -29,7 +29,7 @@ describe("poster copy from the real engine", () => {
   it("uses the engine's headline wording for every pair, floor and ruleset", () => {
     expect.hasAssertions();
     for (const { result, copy, sel } of everyBout()) {
-      expect(copy.headline, `${sel.a} vs ${sel.b} ${sel.environment} ${sel.mode}`).toBe(outcomeTitle(result.outcome));
+      expect(copy.headline, `${sel.a} vs ${sel.b} ${sel.environment} ${sel.mode}`).toBe(outcomeTitle(result));
     }
   });
 
@@ -57,8 +57,8 @@ describe("poster copy from the real engine", () => {
   it("differs between Arena and In the wild where the engine differs", () => {
     const arena = bout("Gorilla", "Komodo dragon", "land", "forced_fight");
     const wild = bout("Gorilla", "Komodo dragon", "land", "realistic");
-    expect(arena.copy.headline).toBe(outcomeTitle(arena.result.outcome));
-    expect(wild.copy.headline).toBe(outcomeTitle(wild.result.outcome));
+    expect(arena.copy.headline).toBe(outcomeTitle(arena.result));
+    expect(wild.copy.headline).toBe(outcomeTitle(wild.result));
     expect(arena.copy.context).toContain(MODE_COPY.forced_fight.rules);
     expect(wild.copy.context).toContain(MODE_COPY.realistic.rules);
     let differing = 0;

@@ -21,8 +21,15 @@ describe("great white shark", () => {
 
   it("banks into a dodge", () => {
     const rolls = getClip(SHARK, "dodge").keys.map((k) => k.root?.rot ?? 0);
-    expect(Math.min(...rolls)).toBeLessThanOrEqual(-35);
-    expect(Math.max(...rolls)).toBeGreaterThanOrEqual(20);
+    expect(Math.min(...rolls)).toBeLessThanOrEqual(-20);
+    expect(Math.max(...rolls)).toBeGreaterThanOrEqual(12);
+  });
+
+  it("banks no steeper than the other swimmers do: the nose never pitches past 30 degrees either way", () => {
+    // The orca's dodge climbs 24 degrees and comes down 14; the shark's was 38 and 22, a leap out of the water at a steep angle.
+    const rolls = getClip(SHARK, "dodge").keys.map((k) => k.root?.rot ?? 0);
+    expect(Math.min(...rolls)).toBeGreaterThanOrEqual(-30);
+    expect(Math.max(...rolls)).toBeLessThanOrEqual(20);
   });
 
   it("has a stout tail stock", () => {

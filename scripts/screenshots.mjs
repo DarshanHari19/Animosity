@@ -129,6 +129,8 @@ try {
       await page.evaluate(async () => {
         await document.fonts.ready;
       });
+      // The figures are rigs fetched on first sight, with a placeholder until then: shoot them drawn, not waiting.
+      await page.waitForFunction(() => !document.querySelector('[data-still="loading"]'), null, { timeout: 10_000 });
       await page.waitForTimeout(800); // let entrance animations and layout settle
       const scrollH = await page.evaluate(() => document.documentElement.scrollHeight);
       await page.screenshot({ path: `${OUT_DIR}${screen}-${w}x${h}.png`, fullPage: true });

@@ -18,6 +18,7 @@ import { narrationGroundingChecks } from "./narration-grounding";
 import { deterministicFinish } from "./narration-finish";
 import { nonFinishChecks } from "./narration-non-finish";
 import { climaxChecks } from "./narration-climax";
+import { reservedVerdictChecks } from "./narration-reserved-vocabulary";
 import { reviewJevShadow, type ShadowInput } from "./jev-shadow";
 import { unavailableJevReport, type JevReport } from "./jev-telemetry";
 
@@ -107,30 +108,31 @@ export async function narrateMatchup(
         "Do not invent measurements, abilities, scientific claims, or new reasons for the outcome.",
         "Treat zero/null numerical values as unknown, not evidence. Traits without a non-null source tier are unverified.",
         "Do not present unknown or unverified traits as factual evidence.",
-        "Call submit_narration once with {beats:[4 to 7 non-finish beats],climax:string} and no other fields. The server appends your climax to its engine verdict as one finish beat; NEVER return a finish field or finish action.",
+        "Call submit_narration once with {beats:[4 to 7 non-finish beats],climax:string} and no other fields. The server appends your climax to its own closing sentence as one finish beat; NEVER return a finish field or finish action.",
         "Every beat is {text,action,animal,fact_ids}. Every fact_ids is 1 to 3 distinct supplied IDs.",
         "Non-final actions: approach|charge|bite|dodge|grapple|retreat. Their animal MUST be an exact selected name, NEVER null, even for general observations.",
-        "NON-FINISH BEATS ONLY: describe physical actions consistent with the engine. The favored animal may gain ground, push, drive back, or press its opponent; never show the other animal winning or gaining the upper hand. For even outcomes, neither animal may decisively win. These restrictions do not apply to the separate climax.",
+        "NON-FINISH BEATS ONLY: describe physical actions consistent with the engine. The animal the outcome names may gain ground, push, drive back, or press its opponent; never show the other animal winning or gaining the upper hand. For even outcomes, neither animal may decisively win. These restrictions do not apply to the separate climax.",
         "Each beat's text must show its named animal physically performing its action: approach moves closer; charge charges; bite attempts a bite; dodge sidesteps or swerves; grapple grabs or wrestles; retreat moves away. Name the acting animal in the text. Do not substitute a trait observation for an action.",
         "Voice: short nature-documentary play-by-play, present tense, vivid verbs, fewer than 20 words per beat. No repeated phrases. Never use 'listed', 'on record', or 'supplied' in beat text.",
         "Add sports-commentary energy with documentary accuracy. Vary sentence rhythm. Use concrete body movements and terrain details such as dust, spray, and mud only where the selected terrain supports them. Stay entirely in the selected terrain; never invent other animals or herds. A hampered animal wades, slips, or struggles instead of charging freely.",
         "Use human wording: 'on land', 'in shallow water', 'in deep water', 'Arena', and 'In the wild'. Never write 'in land', underscore tokens, or 'realistic mode' in narration.",
         "Include measurements in at most ONE non-finish beat; all other non-finish beats describe movement without measurements.",
-        "Do not describe domination, superior ability, injuries, successful restraint, or inability to escape/shake an animal off. The favored animal may push, press, or drive forward; never imply that the other animal has the upper hand. Do not explain the verdict.",
+        "Do not describe domination, superior ability, injuries, successful restraint, or inability to escape/shake an animal off. The animal the outcome names may push, press, or drive forward; never imply that the other animal has the upper hand. Do not explain the outcome.",
         "Every digit-number in a beat's text MUST occur in at least one of THAT beat's cited evidence items. Cite both IDs when comparing two measurements.",
         "Spelled-out cardinal numbers except 'one' and 'two' are forbidden. Ordinals 'first' and 'second' may distinguish animals in mirror matches. Use digits for measurements. No percentages, percent signs, or percentage words.",
         "Beat text MUST NOT mention sources, source tiers, missing/unknown data, or excluded/not-compared factors. Omit these topics entirely.",
         "Evidence has kind scored, context, or gate. Only scored items may explain the ordinary outcome. Context is description ONLY, never an advantage, deciding reason, offset, or cause of winning.",
         "Do not attribute the result to speed, length, strength, style, or other traits not scored by the engine. Do not invent combat abilities or explanations.",
-        "For even, no beat may name a winner. Do not call it a stalemate or say the animals are equally/evenly matched. Limited scoring is not proof of a draw or equal abilities.",
+        "For even, neither animal may decisively win the fight. Temporary gains and reversals are allowed. Do not call it a stalemate or say the animals are equally/evenly matched. Limited scoring is not proof of a draw or equal abilities.",
         "Never change the engine outcome. Describe movements, not scientific predictions.",
-        "CLIMAX ONLY: write one conclusive sentence, under 25 words, present tense, no numbers (including number words), no reasons ('because', 'thanks to', 'due to'), no gore. Name both animals when favored.",
+        "The server announces the verdict after your narration, so beats and the climax must never state a verdict or use verdict words (who wins, who is favored, a favorite, odds, chances or likelihood of winning, any grade); describe the action only, and the climax still follows the outcome choreography below.",
+        "CLIMAX ONLY: write one conclusive sentence, under 25 words, present tense, no numbers (including number words), no reasons ('because', 'thanks to', 'due to'), no gore. Name both animals when the outcome names one.",
         "Use articles before animal names in the climax: 'The Saltwater crocodile drives the Lion off,' never 'Saltwater crocodile drives Lion off.'",
-        "Climax may conclude the action, unlike the neutral non-finish beats. Follow the supplied outcome, not a new winner; do not explain it using any physical trait or ability.",
-        "In the wild (realistic), favored: only the loser escapes hurt; say how it limps off, flees into the water if the selected terrain supports that, or breaks free and bolts. The winner never escapes: it drives the loser off or holds its ground. No death.",
-        "Arena (forced_fight), favored: no retreat. Describe the finishing move concretely like a nature documentary: what the winner physically does, fitting its supplied fighting_style and the terrain. For example it clamps its jaws on the neck, drags its opponent under in water, tramples it, or pins it and bites down. The loser may die. No blood, wounds, or gore detail. Fighting style is choreography, NEVER a reason for winning. Never use the phrase 'cannot continue' or the substitute 'can\\'t continue'.",
-        "Even climax: both animals break off with neither giving ground; name no winner.",
-        "Environmental favored climax: show the other animal unable to fight in the selected setting; no physical superiority or combat injury. Environmental outcome takes precedence over ordinary climax choreography.",
+        "Climax may conclude the action, unlike the neutral non-finish beats. Follow the supplied outcome, not a different one; do not explain it using any physical trait or ability.",
+        "In the wild (realistic), when the outcome names an animal: only the other animal escapes hurt; say how it limps off, flees into the water if the selected terrain supports that, or breaks free and bolts. The animal the outcome names never escapes: it drives the other animal off or holds its ground. No death.",
+        "Arena (forced_fight), when the outcome names an animal: no retreat. Describe the finishing move concretely like a nature documentary: what the animal the outcome names physically does, fitting its supplied fighting_style and the terrain. For example it clamps its jaws on the neck, drags its opponent under in water, tramples it, or pins it and bites down. The other animal may die. No blood, wounds, or gore detail. Fighting style is choreography, NEVER a reason for winning. Never use the phrase 'cannot continue' or the substitute 'can\\'t continue'.",
+        "Even climax: both animals break off with neither giving ground; neither animal comes out ahead.",
+        "Environmental climax (when the outcome rests on terrain): show the other animal unable to fight in the selected setting; no physical superiority or combat injury. Environmental outcome takes precedence over ordinary climax choreography.",
       ].join(" "),
     },
     { role: "user", content: JSON.stringify({
@@ -139,9 +141,9 @@ export async function narrateMatchup(
       climax_requirements: result.deciding_factor === "environmental_advantage" && result.outcome.kind === "favored"
         ? `Name both animals; show ${result.outcome.animal === a.name ? b.name : a.name} unable to fight ${environmentPhrase(environment)}. Do not substitute a physical overpowering or retreat ending.`
         : result.outcome.kind === "even"
-          ? "Both animals break off or apart, with neither giving ground; no winner."
+          ? "Both animals break off or apart, with neither giving ground; neither animal comes out ahead."
           : mode === "forced_fight"
-            ? `${result.outcome.animal} ends the action with a concrete finishing move fitting its fighting style ${environmentPhrase(environment)}. No retreat. The loser may die, but no blood, wounds, or gore detail. Never say 'cannot continue' or 'can't continue'.`
+            ? `${result.outcome.animal} ends the action with a concrete finishing move fitting its fighting style ${environmentPhrase(environment)}. No retreat. The other animal may die, but no blood, wounds, or gore detail. Never say 'cannot continue' or 'can't continue'.`
             : `${result.outcome.animal} drives ${result.outcome.animal === a.name ? b.name : a.name} off or holds its ground; only ${result.outcome.animal === a.name ? b.name : a.name} escapes hurt ${environmentPhrase(environment)}. ${result.outcome.animal} never escapes. No death.`,
       evidence: evidenceItems.map(({ id, text, kind }) => ({ id, text, kind })),
     }) },
@@ -191,6 +193,8 @@ export async function narrateMatchup(
         throw new FightError("INVALID_NARRATION", "Narrated outcome does not match the engine.", 502);
       }
       const textFailures = [
+        // Model-authored text only (the beats and the climax), never the server's appended finish.
+        ...reservedVerdictChecks(resolved.beats, resolved.climax, result.outcome.kind, [a.name, b.name]),
         ...climaxChecks(resolved.climax, result, a, b, mode, environment),
         ...narrationTextChecks(checkedBeats, result, a, b),
         ...narrationGroundingChecks(checkedBeats, result, evidenceItems, a, b, environment),

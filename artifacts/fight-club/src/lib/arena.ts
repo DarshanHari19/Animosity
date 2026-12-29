@@ -2,6 +2,8 @@ import type {
   Animal, Beat, BeatAction, EnvironmentLevel, Factor, FightInputEnvironment, FightInputMode,
   FightResponse, MatchupResult,
 } from "@workspace/api-client-react";
+// One pure helper shared with the server's finish template and the static share build (see verdict-grade.ts).
+import { FAVORED_PHRASES, favoredPhrase } from "../../../api-server/server/verdict-grade";
 
 /** Presentation-only helpers. Nothing here recalculates or changes an engine verdict. */
 
@@ -113,9 +115,15 @@ export function fitFigureScales(scales: [number, number], sizes: [number, number
   return [raw[0] / top, raw[1] / top];
 }
 
-export function outcomeTitle(outcome: MatchupResult["outcome"]): string {
+/**
+ * The verdict headline. A scored favorite is graded from its engine score ("Orca narrowly favored",
+ * "Orca favored", "Orca clearly favored"; METHODOLOGY.md, Verdict grades); a terrain-gated favorite
+ * has no numeric margin and stays plain "Orca favored". Takes the whole result so the grade cannot be forgotten.
+ */
+export function outcomeTitle(result: Pick<MatchupResult, "outcome" | "advantage_score" | "deciding_factor">): string {
+  const { outcome } = result;
   switch (outcome.kind) {
-    case "favored": return `${outcome.animal} favored`;
+    case "favored": return `${outcome.animal} ${favoredPhrase(result)}`;
     case "even": return "Too close to call";
     case "indeterminate": return "Indeterminate";
     case "no_contest": return "No contest";
@@ -313,13 +321,26 @@ export function selectionSearch(sel: Partial<Selection>): string {
 
 /**
  * The server appends a deterministic verdict suffix to the finish beat. Split it so the
- * narrated part is the climax and the exact server suffix is the verdict sentence.
+ * narrated part is the climax and the exact server suffix is the verdict sentence. Any of the
+ * three graded markers splits (the plain "is favored:" is also the pre-grade suffix), whichever grade
+ * the result now has, so an older suffix never ends up inside the climax. With `current` (the result's
+ * own phrase, from favoredPhrase) a recognized older marker is rewritten to it, keeping the evidence
+ * sentence, so the explanation can never disagree with the headline grade.
  */
-export function splitFinish(text: string, outcome: MatchupResult["outcome"]): { climax: string | null; verdict: string | null } {
-  const marker = outcome.kind === "favored" ? `The ${outcome.animal} is favored:`
-    : outcome.kind === "even" ? "Too close to call." : null;
-  const at = marker ? text.lastIndexOf(marker) : -1;
-  if (at < 0) return { climax: text, verdict: null };
+export function splitFinish(
+  text: string, outcome: MatchupResult["outcome"], current?: string,
+): { climax: string | null; verdict: string | null } {
+  const markers = outcome.kind === "favored" ? FAVORED_PHRASES.map((phrase) => ({ phrase, marker: `The ${outcome.animal} is ${phrase}:` }))
+    : outcome.kind === "even" ? [{ phrase: null, marker: "Too close to call." }] : [];
+  let at = -1, found: (typeof markers)[number] | null = null;
+  for (const candidate of markers) {
+    const index = text.lastIndexOf(candidate.marker);
+    if (index > at) { at = index; found = candidate; }
+  }
+  if (at < 0 || !found) return { climax: text, verdict: null };
   const climax = text.slice(0, at).trim();
-  return { climax: climax || null, verdict: text.slice(at) };
+  const verdict = text.slice(at);
+  const rewritten = outcome.kind === "favored" && current && found.phrase !== current
+    ? `The ${outcome.animal} is ${current}:${verdict.slice(found.marker.length)}` : verdict;
+  return { climax: climax || null, verdict: rewritten };
 }

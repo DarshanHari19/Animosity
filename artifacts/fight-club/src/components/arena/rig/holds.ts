@@ -36,7 +36,9 @@ export const CELLS: Record<string, Cell> = {
   "long>swimmer": { holder: {}, held: {}, on: ["face"], front: "holder" },
   "long>upright": { holder: { j: { neck: -12, head: -14 } }, held: { rot: -10, j: { neck: -24, head: -20 }, lifted: ["nf", "ff"] }, on: ["leg"], front: "holder" },
   "heavy>quad": { holder: {}, held: {}, on: ["neck"], front: "held" },
-  "heavy>long": { holder: {}, held: { j: { neck: 30, head: 26 } }, on: ["face"], front: "held" },
+  // An elephant's trunk reaching down to a crocodile's face, with the crocodile's head lowered to it, lay in the water under the crocodile: it holds
+  // its head up a little instead (neck -12) and the crocodile keeps its own, so the trunk takes it from above, in view (polish.test.tsx).
+  "heavy>long": { holder: { j: { neck: -12 } }, held: {}, on: ["face"], front: "held" },
   "heavy>upright": { holder: {}, held: {}, on: ["neck"], front: "held" },
   "swimmer>quad": { holder: {}, held: { rot: -10, j: { neck: -24, head: -20 }, lifted: ["nf", "ff"] }, on: ["face"], front: "held" },
   "swimmer>upright": { holder: {}, held: { rot: -10, j: { neck: -24, head: -20 }, lifted: ["nf", "ff"] }, on: ["leg"], front: "holder" },
@@ -60,7 +62,8 @@ export const CELLS: Record<string, Cell> = {
   "bear>bear": { holder: { rot: -44, j: { neck: -14, head: -6 }, lifted: ["nf", "ff"] }, held: {}, on: ["face", "face"], front: "holder" },
   "quad>bear": { holder: { rot: -10 }, held: { rot: -30, j: { neck: -30, head: -24 }, lifted: ["nf", "ff"] }, on: ["leg", "leg"], front: "holder" },
   "long>bear": { holder: {}, held: { rot: -10, j: { neck: -24, head: -20 }, lifted: ["nf", "ff"] }, on: ["leg"], front: "holder" },
-  "heavy>bear": { holder: {}, held: { rot: 0, j: { neck: 0, head: 0 } }, on: ["leg"], front: "held" },
+  // The bear is painted over the elephant, so an elephant's tusk standing at the bear's head showed from behind it (a third of it, for a polar bear): it holds its head up a little.
+  "heavy>bear": { holder: { j: { neck: -6 } }, held: { rot: 0, j: { neck: 0, head: 0 } }, on: ["leg"], front: "held" },
   "swimmer>bear": { holder: {}, held: { rot: -10, j: { neck: -24, head: -20 }, lifted: ["nf", "ff"] }, on: ["leg"], front: "holder" },
   "upright>bear": { holder: { rot: -35, j: { neck: -8, head: 4 }, lifted: ["nf", "ff"] }, held: { rot: 0, j: { neck: 0, head: 0 } }, on: ["face", "face"], front: "holder" },
   // A rhinoceros or a hippopotamus: a barrel with its head low and far forward, which an elephant's cells (a high face, a trunk) do not fit. Seeded from
@@ -156,7 +159,8 @@ export const LOCKS: Record<Body, { stance: Lean; depth: number; vs?: Partial<Rec
   // a gorilla or an elephant, not at all for the rest), where the two faces stay clear; the lower it is, the less the two travel alike, so no more.
   // A rhinoceros or a hippopotamus stands as a heavy body does, its head low: seeded from `heavy`.
   // Against an elephant, which holds its head higher, it tips its head up a little so the two heads are level.
-  lowhead: { stance: {}, depth: 1, vs: { heavy: { rot: 8, j: { neck: 40 } }, lowhead: { rot: -8, j: { neck: -20 } } } },
+  // Two of them meet 20 units below the midpoint of their jaw anchors: pressed anchor to anchor, two hippopotamuses' open mouths fused into one (polish.test.tsx).
+  lowhead: { stance: {}, depth: 1, vs: { heavy: { rot: 8, j: { neck: 40 } }, lowhead: { rot: -8, j: { neck: -20 } } }, low: { lowhead: 20 } },
   bear: { stance: { rot: -38, j: { neck: -38, head: -6 }, lifted: ["nf", "ff"] }, depth: 4,
     vs: {
       quad: { rot: -34, j: { neck: -38, head: -6 }, lifted: ["nf", "ff"] },

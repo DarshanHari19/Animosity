@@ -1,5 +1,5 @@
 import type { Animal } from "@workspace/api-client-react";
-import { AnimalFigure } from "./animal-figure";
+import { StillFigure } from "./still-figure";
 import { slug } from "./fighter-card";
 
 const CORNER_TEXT = { a: "Red corner", b: "Blue corner" } as const;
@@ -28,7 +28,7 @@ export function FighterGrid({ list, a, b, onPick }: {
             <button type="button" className="tile" data-state={state} aria-pressed={isRed || isBlue}
               aria-describedby={note ? `tile-note-${id}` : undefined}
               onClick={() => onPick(animal.name)} data-testid={`tile-${id}`}>
-              <span aria-hidden="true" className="tile-art"><AnimalFigure animal={animal} /></span>
+              <span aria-hidden="true" className="tile-art"><StillFigure animal={animal} /></span>
               <span className="tile-name">{animal.name}</span>
               {note && (
                 <span aria-hidden="true" className="tile-tags">

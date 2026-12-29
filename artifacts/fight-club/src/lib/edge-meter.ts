@@ -113,7 +113,8 @@ export function nullScoreCaption(outcome: MatchupResult["outcome"], { red, blue,
       const other = outcome.animal === red ? blue : red;
       return `Floor decides: ${other} can't fight ${where(env)}`;
     }
-    case "no_engagement": return outcomeTitle(outcome);
-    default: return `${outcomeTitle(outcome)}: no edge to show`;
+    // Only unscored outcomes reach here, so there is no grade to carry.
+    case "no_engagement": return outcomeTitle({ outcome, advantage_score: null, deciding_factor: null });
+    default: return `${outcomeTitle({ outcome, advantage_score: null, deciding_factor: null })}: no edge to show`;
   }
 }

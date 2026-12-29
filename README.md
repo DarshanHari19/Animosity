@@ -479,6 +479,10 @@ the setting. Style is choreography, not a new scoring factor.
 
 Server verdict templates (only already-compared evidence is cited):
 - Fighting ability, for example: `The Hippopotamus is favored: it outweighs the Lion about 7.9 to 1 (1500 kg vs 190 kg).`
+  The phrase after `is` is graded from the size of the engine's unrounded `advantage_score`:
+  `narrowly favored` (0.50 to under 1.20), `favored` (1.20 to under 2.40) or `clearly favored` (2.40 and up);
+  see "Verdict grades" in METHODOLOGY.md. `verdictGrade` in `artifacts/api-server/server/verdict-grade.ts`
+  is the one function the template, the frontend and the share build all use.
   Append the bite comparison only when bite was compared. Ratios are copied
   from the engine's size reason, not recalculated. If the favored animal is
   lighter, the sentence accurately names the other animal as heavier.
@@ -486,6 +490,7 @@ Server verdict templates (only already-compared evidence is cited):
   if the other animal is hampered, or `despite being hampered in {environment}`
   if the favored animal is hampered.
 - Environmental: `The {Winner} is favored: the {Other} can't function {environment phrase}.`
+  Never graded: there is no numeric margin.
   Environment phrases are `on land`, `in shallow water`, and `in deep water`.
   Gate citations use readable text, e.g. `Environment: Great white shark can't function on land.`
 - Even: `Too close to call. Scored factors (body mass, comparable bite force, environment) don't separate these two.`
@@ -593,7 +598,9 @@ These deterministic English checks are conservative, not semantic fact proof.
 ## Persistent narration cache
 
 PostgreSQL stores one validated narration per **ordered**
-animal A, animal B, environment, mode, and build ID. A cache hit returns the
+animal A, animal B, environment, mode, build ID, and finish-format revision
+(`FINISH_FORMAT_REVISION` in `narration-cache.ts`; bump it whenever the server's verdict
+sentence changes, so a reused build ID never serves an older suffix; old rows are left in place). A cache hit returns the
 same beats without calling the provider or reserving daily-cap budget. Failed
 or unavailable narrations are never cached. Non-narrated outcomes bypass the
 cache entirely. Request rate limits still apply to cache hits.
