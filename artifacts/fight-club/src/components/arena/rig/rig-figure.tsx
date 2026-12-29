@@ -50,7 +50,7 @@ export function rigFigureBottom(species: Species): number {
   return fit(species).bottom;
 }
 
-/** A still rig in the same 240 x 140, right-facing frame as AnimalFigure, so it can replace one later. */
+/** A still rig in a 240 x 140, right-facing frame (mirrored for `facing="left"`). */
 export function RigFigure({ species, pose, facing = "right", viewBox = `0 0 ${WIDTH} ${HEIGHT}` }: {
   species: Species; pose?: Pose; facing?: "left" | "right"; viewBox?: string;
 }) {

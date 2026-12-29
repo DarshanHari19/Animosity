@@ -1,4 +1,4 @@
-import { FIGURE_REFERENCE, figureSize } from "../components/arena/animal-figure";
+import { STILL_REFERENCE, stillSize } from "../components/arena/still-fit";
 import { cubeRootScale, fitFigureScales, type Env } from "./arena";
 import type { PosterAnimal, PosterCopy } from "./poster-copy";
 
@@ -19,7 +19,7 @@ export const WORDMARK = "ANIMOSITY";
 const C = { bg: "#16110D", text: "#F1E6D3", text2: "#E6D8C2", muted: "#B9A88F", bronze: "#C99A4E", red: "#D06A3E", blue: "#6FA3C4" };
 const DISPLAY = "Cinzel", BODY = "Inter";
 
-/** Floor stripe colours from the arena stage (index.css: floor-sand, floor-shallows-water, floor-ocean). */
+/** Floor stripe colours: the arena's sand, shallows and ocean. */
 const FLOOR: Record<Env, { fill: string; edge: string }> = {
   land: { fill: "#C9A877", edge: "#A88A5C" },
   shallow_water: { fill: "#2E6274", edge: "#AAD4DE" },
@@ -55,7 +55,7 @@ export function posterTree(
   },
 ): PosterNode {
   const [rs, bs] = cubeRootScale(red.mass_kg, blue.mass_kg);
-  const [rf, bf] = fitFigureScales([rs, bs], [figureSize(red), figureSize(blue)], FIGURE_REFERENCE);
+  const [rf, bf] = fitFigureScales([rs, bs], [stillSize(red), stillSize(blue)], STILL_REFERENCE);
   const floor = FLOOR[environment];
   const name = (animal: PosterAnimal, color: string) =>
     el("div", { fontFamily: DISPLAY, fontWeight: 700, fontSize: nameSize(animal.name), color, letterSpacing: 1.5 }, animal.name);

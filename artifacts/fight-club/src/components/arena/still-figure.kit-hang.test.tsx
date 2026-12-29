@@ -21,13 +21,16 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
 describe("a still whose drawing never arrives", () => {
-  it("waits a bounded time, then shows the old drawing with its name", async () => {
+  it("waits a bounded time, then shows the named placeholder", async () => {
     const { container } = render(<StillFigure animal={lion} />);
     await settle();
     await wait(STILL_PATIENCE_MS - 1);
     expect(state(container)).toBe("loading");
     await wait(1);
     expect(state(container)).toBe("fallback");
-    expect(screen.getByRole("img", { name: "Lion" }).getAttribute("data-body")).toBe("cat");
+    const placeholder = screen.getByRole("img", { name: "Lion" });
+    expect(placeholder.hasAttribute("data-body"), "the old drawing is gone").toBe(false);
+    expect(placeholder.getAttribute("viewBox")).toBe("0 0 240 140");
+    expect(placeholder.querySelectorAll("polygon")).toHaveLength(0);
   });
 });

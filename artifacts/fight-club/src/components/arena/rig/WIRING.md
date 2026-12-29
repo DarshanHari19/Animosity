@@ -1,8 +1,8 @@
 # Wiring the rigs into the live bout
 
-Notes for the step that replaces the current figures. Step 2 (the live bout plays on the rigs, `BoutStage`) and step 3 (the
-picker tiles, the corners, the VS screen, the daily card and the fighter cards draw rig stills, `StillFigure`) are done; what they
-decided and measured is marked below. The posters and the deletion of `ArenaStage` and `AnimalFigure` (step 4) are still to do.
+Notes on replacing the old figures with the rigs. All the steps are done: step 2 (the live bout plays on the rigs, `BoutStage`), step 3
+(the picker tiles, the corners, the VS screen, the daily card and the fighter cards draw rig stills, `StillFigure`) and step 4 (the share
+posters draw the rigs, and `ArenaStage` and `AnimalFigure` are gone); what each decided and measured is marked below.
 
 ## Decided
 
@@ -16,7 +16,6 @@ decided and measured is marked below. The posters and the deletion of `ArenaStag
 
 - ~~Restore the hold status ("The verdict is in") on the stage banner, which keeps naming the last action.~~ Done: the rig banner shows
   it during the hold (`holding` in `rig-stage.tsx`), and still names the last action.
-- Size posters with `rigFigureExtent`, not the `AnimalFigure` extents.
 - ~~Keep `onVerdict` with the live owner: latest callback, skip, manual verdict, replay cancellation and
   unmount cleanup.~~ Done in `bout-stage.tsx`; `bout-stage.live.test.tsx` covers each.
 - Measure frame times on an Android phone. They have not been measured.
@@ -32,7 +31,7 @@ decided and measured is marked below. The posters and the deletion of `ArenaStag
   Time in the foreground is counted in full (a slow frame advances the bout by as long as it took); time spent in a hidden tab is
   not counted, so the bout resumes where it left off. A seek or timestamp that is not a finite number is ignored.
 - ~~Load the rigs a picker figure needs (`loadRigs([...])`) before rendering the `RigFigure`s of the picker.~~ Done: see "Stills" below.
-- Populate the rig registry before rendering a poster, and size it with `rigFigureExtent`.
+- ~~Populate the rig registry before rendering a poster, and size it with `rigFigureExtent`.~~ Done: see "Posters and animals with no rig (step 4)".
 
 ## Left for the rollout (fifth review)
 
@@ -195,47 +194,31 @@ Neither side may be favoured when neither wins the beat, whatever the pair.
 ## Stills (step 3)
 
 Pages draw an animal's picture with `StillFigure` (`arena/still-figure.tsx`), never `RigFigure` directly. It draws the rig standing neutral
-(`neutralPose`, the pose the rig is authored in: every body type stands, the swimmers rest on their lowest fin) on the 240 x 140 frame the
-old drawing used. `AnimalFigure` stays: it is the fallback, and the posters still use it until step 4.
+(`neutralPose`, the pose the rig is authored in: every body type stands, the swimmers rest on their lowest fin) on a 240 x 140 frame.
 
 - **Load before render, lazily.** The page's chunk holds only `still-figure.tsx`, `still-load.ts`, `still-fit.ts` and the registry (the bout's
   preload already carries it). The drawing (`RigFigure`, the posing and the art) is one lazy import, `rig/still-kit.ts`; each animal is fetched
   through `loadRigs([name])` the first time a figure of it mounts, together with the kit and not after it. Figures of the same animal share
   one load. `still-figure.test.tsx` follows the imports and fails if anything under `rig/` but the registry lands in the page's chunk.
 - **One state at a time, always the same box.** `data-still` on the figure's wrapper is `loading` (a named placeholder, a faint ground shadow),
-  `rig`, or `fallback` (the old drawing). All three lay out as 240 x 140, as wide as their parent, so nothing moves when a rig arrives. The
-  accessible name (`role="img"`, `aria-label` the animal's name) is the same in all three; the wrappers that hid the old art from assistive
-  tech still do.
-- **Failure, stalls and unknown animals.** A load that fails shows the old drawing for as long as that figure is mounted; the failed attempt is
+  `rig`, or `fallback` (the same named placeholder, kept). All three lay out as 240 x 140, as wide as their parent, so nothing moves when a rig
+  arrives or can't. The accessible name (`role="img"`, `aria-label` the animal's name) is the same in all three.
+- **Failure, stalls and unknown animals.** A load that fails shows the placeholder for as long as that figure is mounted; the failed attempt is
   forgotten, so the next figure to mount tries again (nothing retries by itself). A load that *stalls* never fails, so each figure waits
   `STILL_PATIENCE_MS` (7 s. Measured on a cold Chrome at 390 x 844, 4x CPU, 50 kB/s over HTTP/1.1 with 2 s of latency, the last of the twelve
   rigs arrives at about 6.4 s, so 5 s gave up on four tiles that were on their way; over HTTP/2 everything is there in about 3 s. 7 s is still
-  under the live stage's 8 s, which waits for far more) and then shows the old drawing, ignoring whatever lands later (the load is
+  under the live stage's 8 s, which waits for far more) and then shows the placeholder, ignoring whatever lands later (the load is
   kept for the next figure to mount); the timer goes when the figure does or is given another animal. Whatever throws while a rig is
-  measured or drawn is caught by a guard around that one figure (`DrawingGuard`), which shows the old drawing; the page and its buttons
-  carry on. An animal with no rig yet (a roster batch before its rigs are
-  authored) shows the old drawing at once and loads nothing, and is sized by its old extent. On the VS screen (and only there, `matchRig`) the old drawing standing in for a rig is scaled
-  (`fallbackScale`, about its feet) to the painted size of the rig, so the box reserved for the rig is right for it and the mass ratio holds
-  when one or both rigs are missing. The old drawings are not centred in their frames (`FIGURE_SPAN`, measured as `FIGURE_EXTENT` was), and
-  the Komodo dragon's is small and to one side, so scaled up (1.58x) it reaches 1.36 times half its box from the middle: wider than its column
-  when its box is nearly the column, as in a mirror match (the picker starts those like any other) or against a lion.
-  Each figure tells the page (`onStandIn`) when it is standing in; the VS screen then gives both fighters the same reduction
-  (`columnReduction`) when one would reach past its column, so the ratio holds and nothing crosses the VS label or the screen's edge. With
-  both rigs drawn nothing changes. In a tile or card, whose box is no wider than the art, the old drawing is shown as it always was, since
-  nothing there is sized by mass. The transparent frame of a scaled drawing reaches past its column and scrolled the page sideways by up to 7 px
-  at in-between widths (720 to 1024, with the Komodo dragon in the blue corner), so `.vs-figbox` clips sideways at the column, with 6 px of
-  slack each side (padding, taken back by an equal negative margin) so ink at the column's edge is not cut; `overflow-clip-margin` does not
-  apply to one axis, hence the slack. Checked on the production build with the drawing refused, at 360, 390, 720, 768, 900, 940, 1024 and 1280
-  wide: all 132 pairs of different animals and all 12 mirror matches, no sideways scroll, ink inside its own column, the two clear of each other
-  and of the VS label. `FIGURE_SPAN` is checked against the old drawings as the poster renderer paints them (`still-fit.span.test.tsx`).
-- **Step 4 removes all of this together.** `FIGURE_SPAN`, `fallbackScale`, `standInReach`, `columnReduction`, the stand-in scaling in
-  `StillFigure` (`matchRig`) and its `onStandIn` reporting, and the `.vs-figbox` clip exist only to make `AnimalFigure` a faithful stand-in for a
-  rig. When `AnimalFigure` goes, the fallback becomes a named placeholder and they go with it.
+  measured or drawn is caught by a guard around that one figure (`DrawingGuard`), which shows the placeholder; the page and its buttons
+  carry on. An animal with no rig yet (a roster batch before its rigs are authored) shows the placeholder at once and loads nothing: see
+  "Posters and animals with no rig (step 4)".
 - **Mass fitting.** `still-fit.ts` carries each rig's painted size (`STILL_EXTENT`, what `rigFigureExtent` measures) so the VS screen can size
   its figures before the rigs have arrived; `figure-fit.test.tsx` checks every row against the rig itself, so a redrawn rig fails there until
   its new numbers are copied in. The fit is the one it always was (the geometric mean of width and height, divided into the cube-root mass
   scale), on the new extents: the larger of the two fills the surface's width cap and the visible ratio is the cube root of the mass ratio.
-  The other surfaces (tiles, corners, daily card, fighter cards) have one size each, as before.
+  The other surfaces (tiles, corners, daily card, fighter cards) have one size each, as before. An animal with no rig is laid out as
+  `PLACEHOLDER_EXTENT` (220 x 110, a typical rig's size), so its placeholder is neither lost beside the other fighter nor outgrows it and the
+  cube-root mass ratio still holds.
 - **Feet on the edge of the box.** A rig's frame keeps room under the feet for its outline, and the outline is 2.25 px wide at any size, so
   with the frame as it is the bigger of two figures stands higher above the same plank. A still shifts its view down by the rig's own bottom
   (`rigFigureBottom`: today 136 for all twelve), which puts the feet on the bottom edge of the box at every size.
@@ -256,6 +239,33 @@ old drawing used. `AnimalFigure` stays: it is the fallback, and the posters stil
   figure the ink's real extent (the polygons plus the 2.25 px of outline) stayed inside its box, its column and the screen; no page scrolled
   sideways; tiles and cards of a row, the two daily figures and the two VS figures stood on one baseline (the VS feet within 1 px of each
   other); and the painted VS sizes (outline taken off) followed the cube root of the mass ratio within 8%. The script is not kept in the repo.
+
+## Posters and animals with no rig (step 4)
+
+- **Posters draw the rigs.** They are made at build time by the `sharePages` Vite plugin (`share-pages.ts` -> `poster.ts`: satori lays the
+  tree out, resvg-wasm paints it), not by a server, so no response header, CSP or cache rule is involved: the PNGs are static assets under
+  `share/`, served as before. `createPosterRenderer().png()` loads the two animals' rigs (`loadRigs`) before it draws; `figureDataUri` draws
+  the rig through `RigFigure` standing neutral, the view shifted so the feet stand on one line (136 of 140, the outline inside the image),
+  mirrored for the blue corner. It throws if a rig that should be there is not loaded: a build must fail, not ship a poster without its picture.
+  Figures are sized as the VS screen sizes them (`stillSize`, `STILL_REFERENCE`: the same numbers `rigFigureExtent` measures, which
+  `figure-fit.test.tsx` holds to the rigs themselves), so `poster-tree.ts` stays plain data that needs no registry.
+- **The poster URL is `?v=3`.** `POSTER_REVISION` in `share-pages.ts` is the verdict wording revision plus `POSTER_ART_REVISION` (1: the rigs),
+  so a new wording or new art each moves it. The wording revision itself, which also keys the narration cache, is untouched.
+- **An animal with no rig is a case, not an error.** `hasRig(name)` (registry) says whether there is one, and `loadRigs` passes over a name
+  that has none instead of throwing. Then: `StillFigure` shows the named placeholder at once and loads nothing; `claimBout` with such an
+  animal rejects its `ready` at once, with nothing fetched, held or remembered; `LazyRigStage` shows its `still` from the first render and
+  calls `onError` once for the bout (no claim, no 8 s wait), so `BoutStage` shows its names-and-banner still and starts the clock the way a
+  failed load does; posters draw the placeholder, in the poster's own ink. The page's own text names the animal wherever it is shown.
+- **The placeholder** (`placeholder-figure.tsx`) is the loading placeholder kept: the same 240 x 140 box with the animal's name as its
+  accessible name and a faint ground shadow, nothing that could be mistaken for the animal. It stands in for a load that failed, a stall past
+  `STILL_PATIENCE_MS`, a throw caught by `DrawingGuard`, an animal with no rig yet, and a poster. The stage's own fallback was already
+  the names and the banner (`StageStill`); it was never the old drawing.
+- **What went.** `ArenaStage` and `AnimalFigure` (and the CSS only they used: the old floors, `.fighter*`, the `fx-*` effects, the hit marks),
+  `FIGURE_SPAN`, `fallbackScale`, `standInReach`, `columnReduction`, the stand-in scaling in `StillFigure` (`matchRig`, `onStandIn`), the
+  `.vs-figbox` clip (the box keeps its height and its bottom-aligned figure), `scripts/measure-figures.mjs`, and the lab's "current vs new" view.
+  `Phase` moved to `clock.ts`, which is where the clock's phases are defined.
+- **Adding an animal takes four things** (a `rigs/` file, `registry.ts`, `rigs/index.ts`, and a `STILL_EXTENT` row in `still-fit.ts`): until the
+  last is there the stills show its placeholder, and `figure-fit.test.tsx` fails if the rows and the registry disagree.
 
 ## Preparation
 
@@ -296,13 +306,17 @@ commit before it:
   after); every tile and the daily figures drawn: 380 ms before (the old art came with the page), 550 to 580 ms after (+170 to 200 ms: the
   fetch of 14 small chunks and four figures to a frame); no long task over 50 ms in either (the only ones are the page's own boot, 50 to 55 ms
   in both).
+- At wiring (step 4), against main (`4912264`, before the posters): entry chunk 158,967 B -> 155,494 B gzip (-3.5 kB: `AnimalFigure`, `ArenaStage`, the
+  span and stand-in tables and the stand-in scaling are gone; the placeholder is a few hundred bytes), CSS 17,969 B -> 16,948 B (-1.0 kB: the old stage's
+  floors, fighters, effects and hit marks). The lazy stage is unchanged to within 3 bytes (`rig-stage` 14,285 B, `scene` 12,590 -> 12,587 B,
+  `rig-art` 4,169 -> 4,167 B). The posters are build output, not part of the app's download.
 - The screenshots reach the live bout and the verdict through `/?fixture=bout` (development only; it scores the pair with the real
   engine and the real traits, as the lab does, and tells a canned story; it never posts). `pnpm screenshots` fails if the fixture answers
   and the bout, the clock or the verdict can't be reached, and also shoots an ocean bout.
 
 ## Contact rules a new rig has to meet
 
-- A new animal is one file in `rigs/`, a loader line in `rigs/registry.ts` and a line in `rigs/index.ts`.
+- A new animal is one file in `rigs/`, a loader line in `rigs/registry.ts`, a line in `rigs/index.ts` and a `STILL_EXTENT` row in `still-fit.ts`.
   Its own moves go in its `signature`.
 - Every grapple `strike` anchor is required and needs a limb in `chains`. A two-handed clinch lists two.
 - Every other attack lists exactly one `strike` anchor.
@@ -509,4 +523,3 @@ Known, measured, and not done in the step that wired the live bout (the Reviewer
   where main had none. The stage waits behind the stand-in for the sliced measuring so that no long task lands in the first layout;
   a faster route would be to ship the measurements precomputed for each animal and floor, or to start the stage chunk from the HTML.
 - **Android frame times** are not measured.
-- **StrictMode can drop a shared-link response** (`pages/home.tsx`). It predates this wiring and production does not use StrictMode.

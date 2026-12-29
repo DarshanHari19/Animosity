@@ -1,9 +1,8 @@
 /** Dev-only rig lab at /lab: the owner's judging bench. Never part of a production build (see App.tsx). */
-import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useReducedMotion } from "@/hooks/use-reduced-motion";
 import { ringCall } from "@/lib/announcer";
 import { actionTag, ENVIRONMENTS, MODE_COPY, MODES, TERRAINS, type Env, type Mode } from "@/lib/arena";
-import { AnimalFigure } from "../animal-figure";
 import { CallBanner } from "../call-banner";
 import { EdgeMeter } from "../edge-meter";
 import { buildBout, soloBout } from "./bout";
@@ -17,7 +16,6 @@ import type { ActionName, Move, Side, Species } from "./types";
 
 type Solo = Extract<ActionName, Move>;
 const SOLO_ACTIONS = ACTIONS.filter((a): a is Solo => !["hit", "grappled", "threat", "flee"].includes(a));
-const WEAPON: Record<Species, string> = { Lion: "bite", "Saltwater crocodile": "bite", "African bush elephant": "tusks", Orca: "bite", Gorilla: "knuckles", "Great white shark": "bite", Tiger: "bite", "Grizzly bear": "swipe", "Polar bear": "swipe", Rhinoceros: "horn", Hippopotamus: "jaws", "Komodo dragon": "bite" };
 
 /** The frame that says what an action is: the wind-up, the contact, the held end, or the top of the jump. */
 function keyTime(species: Species, action: ActionName): number {
@@ -95,20 +93,6 @@ function Story({ playhead, fight, red, blue, env, reduced }: {
   );
 }
 
-const Compare = memo(function Compare() {
-  return (
-    <section className="rl-card">
-      <h2>Current vs new</h2>
-      {SPECIES.map((species) => (
-        <div key={species} className="rl-compare" data-testid={`compare-${species}`}>
-          <figure><AnimalFigure animal={{ name: species, primary_weapon: WEAPON[species] as never }} /><figcaption>current {species}</figcaption></figure>
-          <figure><RigFigure species={species} /><figcaption>new {species}</figcaption></figure>
-        </div>
-      ))}
-    </section>
-  );
-});
-
 type Show = { move: Solo | "full"; side: Side | null; run: number; autoplay: boolean };
 
 export default function RigLab() {
@@ -153,13 +137,12 @@ export default function RigLab() {
   }
 
   if (view === "sheet") return <main className="rl-page">{SPECIES.map((s) => <PoseSheet key={s} species={s} />)}</main>;
-  if (view === "compare") return <main className="rl-page"><Compare /></main>;
 
   return (
     <main className="rl-page">
       <header className="rl-head">
         <h1>Rig lab</h1>
-        <p>Prototype, not wired into the live bout. <a href="?view=sheet">Pose sheets</a> · <a href="?view=compare">Current vs new</a></p>
+        <p>Prototype, not wired into the live bout. <a href="?view=sheet">Pose sheets</a></p>
       </header>
       <div className="rl-picks">
         {picker<Species>("red", "red corner", red, SPECIES, setRed)}
@@ -201,8 +184,6 @@ export default function RigLab() {
           <button key={a} type="button" data-testid={`play-${a}`} aria-pressed={show.move === a} onClick={() => play(a)}>{a}</button>
         ))}
       </div>
-
-      <Compare />
     </main>
   );
 }

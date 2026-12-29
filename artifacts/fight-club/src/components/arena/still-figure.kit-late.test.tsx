@@ -1,4 +1,4 @@
-// The drawing's own import (the kit) lands after the figure gave up: the figure keeps the old drawing, the kit is kept, and the next figure
+// The drawing's own import (the kit) lands after the figure gave up: the figure keeps the placeholder, the kit is kept, and the next figure
 // to mount draws its rig at once. (A file of its own: the mocked import is held for as long as a file lives.)
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";

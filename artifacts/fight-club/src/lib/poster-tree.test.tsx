@@ -4,7 +4,7 @@ import type { Animal, MatchupResult } from "@workspace/api-client-react";
 import { boutPosterCopy, dailyPosterCopy } from "./poster-copy";
 import { POSTER_HEIGHT, POSTER_WIDTH, posterTree, WORDMARK, type PosterNode } from "./poster-tree";
 import { cubeRootScale, fitFigureScales } from "./arena";
-import { FIGURE_REFERENCE, figureSize } from "@/components/arena/animal-figure";
+import { STILL_REFERENCE, stillSize } from "@/components/arena/still-fit";
 
 const roster = traits as unknown as Animal[];
 const find = (name: string) => roster.find((x) => x.name === name)!;
@@ -62,12 +62,22 @@ describe("poster tree", () => {
   it("draws the pair to scale the way the VS screen does", () => {
     const [r, b] = images(boutTree("African bush elephant", "Komodo dragon")).map((n) => Number(n.props.width));
     const [rs, bs] = cubeRootScale(find("African bush elephant").mass_kg, find("Komodo dragon").mass_kg);
-    const [rf, bf] = fitFigureScales([rs, bs], [figureSize(find("African bush elephant")), figureSize(find("Komodo dragon"))], FIGURE_REFERENCE);
+    const [rf, bf] = fitFigureScales([rs, bs], [stillSize(find("African bush elephant")), stillSize(find("Komodo dragon"))], STILL_REFERENCE);
     expect(r! / b!).toBeCloseTo(rf / bf, 1);
     expect(r).toBeGreaterThan(b!);
     expect(Math.max(r!, b!)).toBeLessThanOrEqual(420);
     const [x, y] = images(boutTree("Lion", "Lion")).map((n) => n.props.width);
     expect(x).toBe(y);
+  });
+
+  it("sizes an animal that has no rig yet as a typical rig, in the cube-root mass ratio, and never fails", () => {
+    const hyena = { ...find("Lion"), name: "Spotted hyena", mass_kg: 60 };
+    const tree = posterTree(boutPosterCopy(hyena, find("Lion"), { ...sel, a: "Spotted hyena", b: "Lion" }, result), { red: hyena, blue: find("Lion"), figures, environment: "land" });
+    const [r, b] = images(tree).map((n) => Number(n.props.width));
+    const [rs, bs] = cubeRootScale(hyena.mass_kg, find("Lion").mass_kg);
+    const [rf, bf] = fitFigureScales([rs, bs], [stillSize(hyena), stillSize(find("Lion"))], STILL_REFERENCE);
+    expect(r! / b!).toBeCloseTo(rf / bf, 1);
+    expect(Math.max(r!, b!)).toBeLessThanOrEqual(420);
   });
 
   it("puts the red drawing on the left and the blue on the right", () => {
