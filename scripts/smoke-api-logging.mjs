@@ -106,7 +106,7 @@ async function smoke(mode) {
       const completed = lines.filter((line) => line.msg === "request completed");
       if (completed.length !== 1) fail(`expected one "request completed" line, got ${completed.length}`);
       const [line] = completed;
-      if (line.level !== 30) fail(`expected level 30, got ${line.level}`);
+      if (line.level !== 40) fail(`expected level 40 (warn, a 404), got ${line.level}`);
       if (line.req?.method !== "GET" || line.req?.url !== REQUEST_PATH) fail(`unexpected req: ${JSON.stringify(line.req)}`);
       if (line.res?.statusCode !== 404) fail(`unexpected res: ${JSON.stringify(line.res)}`);
       if (!lines.some((entry) => entry.msg === "Server listening" && entry.port === port)) fail("no JSON \"Server listening\" line for this port");
