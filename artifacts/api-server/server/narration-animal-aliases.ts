@@ -17,6 +17,11 @@ export const animalAliases: Record<string, string[]> = {
   "African bush elephant": ["bush elephant", "elephant"],
   Orca: ["killer whale", "whale"],
   "Komodo dragon": ["komodo", "dragon"],
+  // Roster batch 1 (short forms approved by the owner on 2026-12-29).
+  "Spotted hyena": ["hyena"],
+  "Pantanal jaguar": ["jaguar"],
+  "Gray wolf": ["wolf"],
+  "American plains bison": ["bison"],
 };
 
 /** The name and every short form of an animal. */
