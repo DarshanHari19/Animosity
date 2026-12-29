@@ -8,6 +8,17 @@ vi.mock("./pose", async (original) => {
   return { ...real, samplePose: vi.fn(real.samplePose) };
 });
 
+// The fault the failing tests inject: the fetch of the animals fails. (An animal with no rig yet is not a failure: see preload.no-rig.test.tsx.)
+vi.mock("./rigs/registry", async (original) => {
+  const real = await original<typeof import("./rigs/registry")>();
+  return { ...real, loadRigs: vi.fn(real.loadRigs) };
+});
+/** The next `times` fetches of animals fail, the ones after them work. Needs the modules `cold()` just loaded. */
+async function failNext(times: number) {
+  const { loadRigs } = await import("./rigs/registry");
+  for (let n = 0; n < times; n++) vi.mocked(loadRigs).mockRejectedValueOnce(new Error("Fictional network failure"));
+}
+
 async function cold() {
   vi.resetModules();
   const preload = await import("./preload");
@@ -192,7 +203,8 @@ describe("work nobody needs", () => {
 describe("a load that fails", () => {
   it("fails every claim that shared it, with the one failure, and doesn't leave an unhandled rejection", async () => {
     const bout = await cold();
-    const claims = [1, 2, 3].map(() => bout.claimBout(["Lion", "Dodo" as Species], "sand"));
+    await failNext(1);
+    const claims = [1, 2, 3].map(() => bout.claimBout(["Lion", "Tiger"], "sand"));
     const seen = vi.fn();
     await Promise.all(claims.map((c) => c.ready.catch(seen)));
     expect(seen).toHaveBeenCalledTimes(3);
@@ -202,9 +214,10 @@ describe("a load that fails", () => {
 
   it("allows a new attempt for the next claim only, not for the ones that already failed", async () => {
     const bout = await cold();
-    const first = bout.claimBout(["Lion", "Dodo" as Species], "sand");
+    await failNext(2);
+    const first = bout.claimBout(["Lion", "Tiger"], "sand");
     await first.ready.catch(() => {});
-    const second = bout.claimBout(["Lion", "Dodo" as Species], "sand");
+    const second = bout.claimBout(["Lion", "Tiger"], "sand");
     expect(second.ready).not.toBe(first.ready);
     await second.ready.catch(() => {});
     const alive = bout.claimBout(["Lion", "Tiger"], "sand");
@@ -217,17 +230,18 @@ describe("a load that fails", () => {
 describe("claims on an attempt that failed", () => {
   it("are let go of in any order, and more than once, without harm; the next claim starts afresh and does its work", async () => {
     const bout = await cold();
-    const claims = [1, 2].map(() => bout.claimBout(["Lion", "Dodo" as Species], "sand"));
+    await failNext(2);
+    const claims = [1, 2].map(() => bout.claimBout(["Lion", "Tiger"], "sand"));
     await Promise.all(claims.map((c) => c.ready.catch(() => {})));
     claims[1]!.release(); claims[0]!.release(); claims[0]!.release(); claims[1]!.release();
     expect(vi.getTimerCount()).toBe(0);
-    const again = bout.claimBout(["Lion", "Dodo" as Species], "sand");
+    const again = bout.claimBout(["Lion", "Tiger"], "sand");
     expect(again.ready).not.toBe(claims[0]!.ready);
     await again.ready.catch(() => {});
     again.release();
 
     // A different pair is not touched by any of it: it is held, measured and let go of as usual.
-    const fine = bout.claimBout(["Lion", "Tiger"], "sand");
+    const fine = bout.claimBout(["Lion", "Orca"], "sand");
     await settle();
     expect(vi.getTimerCount()).toBe(1);
     await vi.runAllTimersAsync();

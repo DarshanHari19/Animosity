@@ -11,7 +11,7 @@
  */
 import type { RigStage } from "./rig-stage";
 import type { createPlayhead } from "./playhead";
-import { loadRigs } from "./rigs/registry";
+import { hasRig, loadRigs } from "./rigs/registry";
 import type { Species, Terrain } from "./types";
 import { job } from "./work";
 
@@ -54,8 +54,18 @@ function begin(key: string, names: readonly Species[], terrain: Terrain): Attemp
   return attempt;
 }
 
-/** Ask for a bout: call this as the VS screen goes up, and `release` it when the screen is left; whatever mounts later joins it. */
+/**
+ * Ask for a bout: call this as the VS screen goes up, and `release` it when the screen is left; whatever mounts later joins it.
+ * A bout with an animal that has no rig yet has no stage to fetch or measure: its `ready` rejects at once (it is the same "no stage"
+ * a failed load is, so every caller already handles it), and nothing is attempted, held or remembered.
+ */
 export function claimBout(names: readonly Species[], terrain: Terrain = "sand"): Claim {
+  const missing = names.find((name) => !hasRig(name));
+  if (missing !== undefined) {
+    const ready = Promise.reject<Loaded>(new Error(`There is no rig for ${missing} yet`));
+    ready.catch(() => {});
+    return { ready, release() {} };
+  }
   const key = `${[...new Set(names)].sort().join("|")}/${terrain}`;
   let attempt = attempts.get(key);
   if (!attempt) attempts.set(key, attempt = begin(key, names, terrain));
