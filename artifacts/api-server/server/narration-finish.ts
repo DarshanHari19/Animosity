@@ -2,6 +2,7 @@ import type { Animal, Beat, Environment, MatchupResult } from "./schemas";
 import { FightError } from "./errors";
 import { isEnvironmental, type EvidenceItem } from "./narration-evidence";
 import { environmentPhrase } from "./wording";
+import { favoredPhrase } from "./verdict-grade";
 
 /** Presentation of the engine verdict only. Never infer or recalculate a winner. */
 export function deterministicFinish(
@@ -29,6 +30,8 @@ export function deterministicFinish(
   const winner = result.outcome.kind === "favored" ? result.outcome.animal : null;
   const [favored, other] = winner === b.name ? [b, a] : [a, b];
   const place = environmentPhrase(environment);
+  // "narrowly favored", "favored" or "clearly favored" from the engine's own score; the winner is never inferred from it.
+  const verdict = favoredPhrase(result);
   // Rephrase the engine's comparison, never recalculate its ratio or score.
   const reason = result.factors.find(f => f.name === "Size")!.reason;
   const ratio = reason.match(/\babout ([\d.]+) to 1\.$/)?.[1];
@@ -45,7 +48,7 @@ export function deterministicFinish(
     action: "finish", animal: null, facts_used,
   } : {
     text: (() => {
-      if (!environmentFactor) return `The ${winner} is favored: ${comparison}${biteComparison}`;
+      if (!environmentFactor) return `The ${winner} is ${verdict}: ${comparison}${biteComparison}`;
       const modifiers: string[] = [];
       if (other.environments[environment] === "hampered") {
         modifiers.push(`and the ${other.name} is hampered ${place}`);
@@ -57,7 +60,7 @@ export function deterministicFinish(
       const biteFact = bite
         ? `; comparable bite force: ${a.name} ${a.bite_force_n} N vs ${b.name} ${b.bite_force_n} N`
         : "";
-      return `The ${winner} is favored: ${comparison.replace(/\.$/, "")}${biteFact}` +
+      return `The ${winner} is ${verdict}: ${comparison.replace(/\.$/, "")}${biteFact}` +
         `${modifiers.length ? `, ${modifiers.join(", ")}` : ""}.`;
     })(),
     action: "finish", animal: result.outcome.animal, facts_used,

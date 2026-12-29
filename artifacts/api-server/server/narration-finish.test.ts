@@ -25,6 +25,7 @@ test("favored fighting finish uses exact size text and only compared bite text, 
     const evidence = narrationEvidence(result, a, b);
     const size = evidence.find(e => e.factor_name === "Size")!;
     const finish = deterministicFinish(result, a, b, evidence);
+    // About +2.28 on land: between 1.20 and 2.40, so plain "favored" (the shallow-water case below is +3.08).
     assert.equal(finish.text, "The Hippopotamus is favored: it outweighs the Lion about 7.2 to 1 (1354 kg vs 188 kg).");
     assert.ok(size.text.includes("7.2 to 1"));
     assert.deepEqual(finish.facts_used, [size.text]);
@@ -62,6 +63,37 @@ test("environmental template names the actual winner, other animal and selected 
       assert.deepEqual(narrationGroundingChecks([finish], result, evidence, a, b, environment), []);
     }
   }
+});
+
+test("scored finishes say narrowly favored, favored or clearly favored, in both corner orders, with the same evidence", () => {
+  const find = (name: string) => animals.find(x => x.name === name)!;
+  const cases: [string, string, Environment, string][] = [
+    ["Orca", "African bush elephant", "deep_water",
+      "The Orca is narrowly favored: the African bush elephant outweighs it about 1.2 to 1 (6000 kg vs 4860 kg), and the African bush elephant is hampered in deep water."],
+    ["Lion", "Komodo dragon", "land", "The Lion is favored: it outweighs the Komodo dragon about 2.8 to 1 (188 kg vs 66 kg)."],
+    ["Hippopotamus", "Gorilla", "land", "The Hippopotamus is clearly favored: it outweighs the Gorilla about 8.1 to 1 (1354 kg vs 168 kg)."],
+  ];
+  for (const [x, y, place, text] of cases) {
+    for (const [a, b] of [[find(x), find(y)], [find(y), find(x)]] as const) {
+      const result = scoreMatchup(a, b, { ...context, environment: place, mode: "forced_fight" });
+      const before = JSON.stringify(result);
+      const evidence = narrationEvidence(result, a, b, place);
+      const finish = deterministicFinish(result, a, b, evidence, place);
+      assert.equal(finish.text, text, `${a.name} vs ${b.name}`);
+      assert.equal(finish.animal, x);
+      assert.equal(JSON.stringify(result), before);
+      // The wording changes; the cited facts and the checks do not.
+      assert.ok(finish.facts_used.includes(evidence.find(e => e.factor_name === "Size")!.text));
+      assert.deepEqual(narrationGroundingChecks([finish], result, evidence, a, b, place), []);
+    }
+  }
+});
+
+test("a terrain-gated favorite keeps the plain wording, with no grade", () => {
+  const gated = scoreMatchup(shark, lion, { ...context, environment: "land", mode: "forced_fight" });
+  assert.equal(gated.deciding_factor, "environmental_advantage");
+  const gate = deterministicFinish(gated, shark, lion, narrationEvidence(gated, shark, lion, "land"), "land");
+  assert.equal(gate.text, "The Lion is favored: the Great white shark can't function on land.");
 });
 
 test("even template is exact, null-actor and still independently checked against engine outcome", () => {
@@ -122,7 +154,7 @@ test("scored-environment verdict cites the factor and names the hampered animal,
       assert.ok(finish.facts_used.includes(evidence.find(e => e.factor_name === "Environment")!.text));
       assert.deepEqual(narrationGroundingChecks([finish], result, evidence, a!, b!, environment), []);
       if (second === lion) assert.equal(finish.text,
-        "The Hippopotamus is favored: it outweighs the Lion about 7.2 to 1 (1354 kg vs 188 kg), and the Lion is hampered in shallow water.");
+        "The Hippopotamus is clearly favored: it outweighs the Lion about 7.2 to 1 (1354 kg vs 188 kg), and the Lion is hampered in shallow water.");
     }
   }
 });

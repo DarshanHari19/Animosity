@@ -5,7 +5,8 @@ import { animals } from "./animals";
 import { fightResponseSchemaFor } from "./schemas";
 import { FightError } from "./errors";
 import { createNarrationDailyCap } from "./limits";
-import { EVAL_BYPASS_HEADER, narrationCacheKey, type NarrationCache } from "./narration-cache";
+import { createHash } from "node:crypto";
+import { EVAL_BYPASS_HEADER, FINISH_FORMAT_REVISION, narrationCacheKey, type NarrationCache } from "./narration-cache";
 import type { Beat } from "./schemas";
 import { fixtureBeats, fixtureResult, startFightServer } from "./test-helpers";
 
@@ -106,6 +107,34 @@ test("cache keys separate ordered animals, environment, mode and build ID", () =
     key(a.name, b.name, "shallow_water"), key(a.name, b.name, "deep_water"),
     key(a.name, b.name, "land", "forced_fight"), key(a.name, b.name, "land", "realistic", "two"),
   ]).size, 7);
+});
+
+test("the finish-format revision is part of the key, so a reused build ID cannot serve an older finish suffix", async t => {
+  // The key as it was before graded verdicts: no revision. An entry stored under it must never be read.
+  const legacyKey = (build: string) =>
+    createHash("sha256").update(JSON.stringify([a.name, b.name, "land", "forced_fight", build])).digest("hex");
+  assert.ok(Number.isInteger(FINISH_FORMAT_REVISION) && FINISH_FORMAT_REVISION >= 2);
+  const current = narrationCacheKey(a.name, b.name, "land", "forced_fight", "test-build");
+  assert.notEqual(current, legacyKey("test-build"));
+  assert.notEqual(current, narrationCacheKey(a.name, b.name, "land", "forced_fight", "test-build", FINISH_FORMAT_REVISION - 1));
+  assert.equal(current, narrationCacheKey(a.name, b.name, "land", "forced_fight", "test-build", FINISH_FORMAT_REVISION));
+
+  const { cache, rows, stats } = memoryCache();
+  const legacy = fixtureBeats(a, a.name);
+  legacy[legacy.length - 1] = { ...legacy.at(-1)!, text: `${legacy.at(-1)!.text} (legacy "is favored" suffix)` };
+  rows.set(legacyKey("test-build"), legacy); // valid shape, right winner: only the key stops it being served
+  let calls = 0;
+  const server = await startFightServer(t, score, async () => { calls++; return fixtureBeats(a, a.name); },
+    undefined, undefined, { cache, buildId: "test-build" });
+  const body = await (await server.post(input)).json().then(body => fightResponseSchemaFor(animals[0]!, animals[1]!).parse(body));
+  assert.equal(body.narration_source, "model", "a legacy entry misses");
+  assert.ok(!body.beats.some(beat => beat.text.includes("legacy")));
+  assert.equal(calls, 1);
+  assert.equal(stats.reads, 1);
+  assert.equal(stats.writes, 1);
+  assert.ok(rows.has(legacyKey("test-build")), "nothing is deleted or migrated");
+  assert.ok(rows.has(current), "the fresh narration is stored under the new key");
+  assert.equal((await (await server.post(input)).json().then(body => fightResponseSchemaFor(animals[0]!, animals[1]!).parse(body))).narration_source, "cache");
 });
 
 test("development eval header bypasses cache reads and writes without replacing the saved narration", async t => {

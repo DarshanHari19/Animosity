@@ -1,5 +1,6 @@
 import type { Animal, MatchupResult } from "@workspace/api-client-react";
 import { environmentPhrase, humanWording } from "../../../api-server/server/wording";
+import { favoredPhrase } from "../../../api-server/server/verdict-grade";
 import { findFactor, MODE_COPY, outcomeTitle, TERRAINS, type Selection } from "./arena";
 
 /**
@@ -45,7 +46,7 @@ export function engineSentence(result: MatchupResult, red: PosterAnimal, blue: P
         return `${outcome.animal} is favored because the other animal can't function ${where}; Arena counts this environmental disadvantage.`;
       }
       const size = findFactor(result, "Size");
-      return `${outcome.animal} is favored on the scored factors.${size ? ` ${humanWording(size.reason)}` : ""}`;
+      return `${outcome.animal} is ${favoredPhrase(result)} on the scored factors.${size ? ` ${humanWording(size.reason)}` : ""}`;
     }
   }
 }
@@ -54,7 +55,7 @@ const versus = (red: PosterAnimal, blue: PosterAnimal) => `${red.name} vs ${blue
 const context = (sel: Selection) => `${TERRAINS[sel.environment].name} · ${MODE_COPY[sel.mode].rules}`;
 
 export function boutPosterCopy(red: PosterAnimal, blue: PosterAnimal, sel: Selection, result: MatchupResult): PosterCopy {
-  const headline = outcomeTitle(result.outcome);
+  const headline = outcomeTitle(result);
   const detail = engineSentence(result, red, blue, sel);
   const ctx = context(sel);
   return {

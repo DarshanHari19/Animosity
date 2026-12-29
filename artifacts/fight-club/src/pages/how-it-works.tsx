@@ -62,6 +62,19 @@ export default function HowItWorks() {
           <p>Two rules can override the score entirely. An environmental "cannot" means one animal simply cannot fight on that floor (a land animal in deep water, for example), so the outcome is decided by that, not by mass. In the "In the wild" mode, the engine can also decide that one or both animals would back off instead of fighting, and then no fight is staged.</p>
         </section>
 
+        <section className="hiw-section" aria-labelledby="h-grades" data-testid="section-grades">
+          <h2 id="h-grades">What "narrowly" and "clearly" mean</h2>
+          <p>A favored verdict also says how far apart the scored parts put the two animals. It reads the size of the final combined score, unrounded and ignoring the sign, so it is the same whichever animal is in which corner:</p>
+          <ul>
+            <li><strong>Narrowly favored:</strong> a score of 0.5 to under 1.2.</li>
+            <li><strong>Favored:</strong> 1.2 to under 2.4.</li>
+            <li><strong>Clearly favored:</strong> 2.4 or more.</li>
+          </ul>
+          <p>If body mass were the only thing scored, 0.5 is about 1.54 times as heavy, 1.2 is about 2.83 times as heavy, and 2.4 is 8 times as heavy (three doublings). Other scored parts move the score too, so the bands describe the score, not a weight gap.</p>
+          <p>These words describe the score. They are not a win probability and not a prediction of how often one animal would win. A score under 0.5 is still called too close to call.</p>
+          <p>Plain "favored" also covers an Arena win decided by terrain: exactly one animal can&apos;t function on the floor, so the environment decides and there is no score to grade. That verdict stays plain "favored" and says why. In the "In the wild" mode the same case is no contest, and if neither animal can function the result is indeterminate.</p>
+        </section>
+
         <section className="hiw-section" aria-labelledby="h-example" data-testid="section-example">
           <h2 id="h-example">Worked example: Hippo vs Lion on land</h2>
           <div className="panel table-scroll" style={{ padding: 4 }}>
@@ -75,7 +88,7 @@ export default function HowItWorks() {
             </table>
           </div>
           <div className="formula" data-testid="text-example-formula">0.8 × log2(1354 / 188)</div>
-          <p>The hippo is a little under three doublings heavier than the lion, which puts the mass score well past +0.5. Both are fully at home on land, so the floor adds nothing either way. The hippo's bite has no reliable source, so bite is not compared at all. Result: <strong data-testid="text-example-result">Hippo favored</strong>.</p>
+          <p>The hippo is a little under three doublings heavier than the lion, which puts the mass score well past +0.5. Both are fully at home on land, so the floor adds nothing either way. The hippo's bite has no reliable source, so bite is not compared at all. The score comes to about +2.28, in the "favored" band. Result: <strong data-testid="text-example-result">Hippo favored</strong>.</p>
         </section>
 
         <section className="hiw-section" aria-labelledby="h-not" data-testid="section-not-scored">

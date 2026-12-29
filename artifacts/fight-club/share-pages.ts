@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import type { Plugin } from "vite";
 import type { Animal } from "@workspace/api-client-react";
 import { scoreMatchup } from "../api-server/server/engine";
+import { VERDICT_WORDING_REVISION } from "../api-server/server/verdict-grade";
 import { DAILY_BOUTS } from "./src/content/daily";
 import type { Env, Mode } from "./src/lib/arena";
 import { boutPosterCopy, dailyPosterCopy, type PosterAnimal, type PosterCopy } from "./src/lib/poster-copy";
@@ -42,7 +43,11 @@ ${urlTags}<link rel="icon" type="image/svg+xml" href="${base}favicon.svg">
  * og-image.png. The page means Arena unless `selection.mode` is "realistic" (the -wild pages).
  */
 export function renderSharePage(selection: ShareSelection, base: string, origin?: string, copy?: PosterCopy): string {
-  const poster = copy ? `${base}share/${sharePosterName(selection.a, selection.b, selection.environment, selection.mode)}` : `${base}og-image.png`;
+  // A bout poster's text changes with the verdict wording but its file name does not, and posters are cached
+  // (an hour here, longer by social sites), so the tags carry the wording revision. Page URLs stay stable.
+  const poster = copy
+    ? `${base}share/${sharePosterName(selection.a, selection.b, selection.environment, selection.mode)}?v=${VERDICT_WORDING_REVISION}`
+    : `${base}og-image.png`;
   const pageName = sharePageName(selection.a, selection.b, selection.environment, selection.mode);
   const title = fightTitle(selection);
   const destination = `${base}?${new URLSearchParams({
@@ -70,7 +75,7 @@ export function renderDailyPage(n: number, bout: { a: string; b: string; environ
   return `${pageHead(base, {
     title,
     description: copy.description,
-    image: absoluteUrl(origin, `${base}share/${dailyPosterName(n)}`),
+    image: absoluteUrl(origin, `${base}share/${dailyPosterName(n)}?v=${VERDICT_WORDING_REVISION}`),
     alt: copy.alt,
     pageUrl: origin ? absoluteUrl(origin, `${base}share/${dailySharePageName(n)}`) : undefined,
   })}<body><h1>${escapeHtml(title)}</h1><p><a href="${escapeHtml(destination)}">Make your call</a></p><script>${script}</script></body></html>`;

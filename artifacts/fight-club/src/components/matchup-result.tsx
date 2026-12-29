@@ -1,8 +1,11 @@
 import type { FightResponse, MatchupResult } from "@workspace/api-client-react";
+import { favoredPhrase } from "../../../api-server/server/verdict-grade";
 
-function outcomeLabel(outcome: MatchupResult["outcome"]): string {
+function outcomeLabel(result: MatchupResult): string {
+  const { outcome } = result;
   switch (outcome.kind) {
-    case "favored": return `${outcome.animal} favored`;
+    // "narrowly favored" / "favored" / "clearly favored" for a scored favorite; a terrain-gated one stays plain.
+    case "favored": return `${outcome.animal} ${favoredPhrase(result)}`;
     case "even": return "Too close to call";
     case "indeterminate": return "Indeterminate";
     case "no_contest": return "No contest";
@@ -19,7 +22,7 @@ export function MatchupResultCard({ result, explanation, narrationStatus, narrat
 }) {
   return (
     <div className="border p-3 space-y-1" data-testid="card-result">
-      <p data-testid="text-outcome"><strong>{outcomeLabel(result.outcome)}</strong></p>
+      <p data-testid="text-outcome"><strong>{outcomeLabel(result)}</strong></p>
       {result.outcome.kind === "even" && <p data-testid="text-even-scope">
         Scored factors (body mass, comparable bite force, environment) don't separate these two.
       </p>}
