@@ -750,3 +750,16 @@ test("the new short forms do not flag ordinary action text, and only count for a
     assert.equal(hit([name, "Lion"], `The Lion will beat the ${alias}.`), true, `${alias} in its own matchup`);
   }
 });
+
+test("a documented false positive of the new short forms: a modal beat that means 'drive back' is rejected, as a beat and as a climax", () => {
+  // Same accepted class as "should beat the shark to the surface" (METHODOLOGY, known limits): the check does not read what the sentence means,
+  // only that a modal beat/defeat is followed by an animal's name or short form. This pins the current behavior; no pattern was changed.
+  for (const [name, alias] of batchAliases) {
+    const names = [name, "Lion"];
+    const text = `The Lion will beat the ${alias} back with its paws.`;
+    assert.equal(reservedVerdictChecks([beat(text)], "x", "favored", names).length > 0, true, `beat: ${text}`);
+    assert.equal(reservedVerdictChecks([], text, "favored", names).length > 0, true, `climax: ${text}`);
+    // Only the animal as the object counts: the same words about a thing pass.
+    assert.equal(reservedVerdictChecks([beat("The Lion will beat the dust back with its paws.")], "x", "favored", names).length, 0);
+  }
+});
