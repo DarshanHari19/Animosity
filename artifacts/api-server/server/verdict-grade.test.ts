@@ -61,6 +61,8 @@ test("the real engine is graded the same in both corner orders, at the boundarie
 
 test("every pair, floor and mode: scored favorites follow the thresholds and nothing else is graded", () => {
   const counts = { narrow: 0, standard: 0, clear: 0, ungradedFavored: 0, other: 0 };
+  const original = { narrow: 0, standard: 0, clear: 0 }; // pairs of the original twelve animals only
+  const originals = new Set(animals.slice(0, 12));
   for (const a of animals) for (const b of animals) {
     for (const environment of ["land", "shallow_water", "deep_water"] as const) {
       for (const mode of ["forced_fight", "realistic"] as const) {
@@ -76,10 +78,14 @@ test("every pair, floor and mode: scored favorites follow the thresholds and not
         assert.ok(size >= 0.5, where);
         assert.equal(grade, size >= 2.4 ? "clear" : size >= 1.2 ? "standard" : "narrow", `${where}: ${size}`);
         counts[grade!]++;
+        if (originals.has(a) && originals.has(b)) original[grade!]++;
       }
     }
   }
   // The owner-approved proposal measured the roster (both corner orders, three floors, both modes):
   // 88 narrow, 166 favored, 164 clear scored favorites out of 418. A roster change must revisit this on purpose.
-  assert.deepEqual([counts.narrow, counts.standard, counts.clear], [88, 166, 164]);
+  // The original twelve animals still give exactly those numbers, so the approved measurement is unchanged.
+  assert.deepEqual([original.narrow, original.standard, original.clear], [88, 166, 164]);
+  // Roster batch 1 (hyena, jaguar, wolf, bison; 16 animals): 168 narrow, 310 favored, 404 clear out of 882.
+  assert.deepEqual([counts.narrow, counts.standard, counts.clear], [168, 310, 404]);
 });

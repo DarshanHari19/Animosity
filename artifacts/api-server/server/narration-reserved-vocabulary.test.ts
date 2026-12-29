@@ -314,6 +314,9 @@ test("every current animal: its name and its aliases are an object of a modal be
     ["Rhinoceros", ["rhinoceros", "rhino"]], ["Tiger", ["tiger"]], ["Polar bear", ["polar bear", "bear"]],
     ["African bush elephant", ["african bush elephant", "bush elephant", "elephant"]], ["Orca", ["orca", "killer whale", "whale"]],
     ["Komodo dragon", ["komodo dragon", "komodo", "dragon"]],
+    // Roster batch 1: the full name and the short form narration uses (owner approved the short forms on 2026-12-29).
+    ["Spotted hyena", ["spotted hyena", "hyena"]], ["Pantanal jaguar", ["pantanal jaguar", "jaguar"]],
+    ["Gray wolf", ["gray wolf", "wolf"]], ["American plains bison", ["american plains bison", "bison"]],
   ];
   assert.deepEqual(pairs.map(([name]) => name).sort(), animals.map(a => a.name).sort(), "every roster animal is covered");
   for (const [name, spellings] of pairs) {
@@ -683,4 +686,127 @@ test("the narrator prompt says the server announces the verdict and the narratio
   assert.match(r.systemPrompt, /describe the action only, and the climax still follows the outcome choreography below/);
   // The old wording told the model never to "imply who wins", which the climax (it shows the winner finishing) contradicts.
   assert.doesNotMatch(r.systemPrompt, /never say or imply who wins/);
+});
+
+// ---- Roster batch 1: short forms for the four new animals ("the wolf", "the bison") ----
+// Owner approved on 2026-12-29: hyena, jaguar, wolf and bison join the alias map, so "will beat the wolf" is a result claim like "will beat the hippo".
+
+const batchAliases = [["Spotted hyena", "hyena"], ["Pantanal jaguar", "jaguar"], ["Gray wolf", "wolf"], ["American plains bison", "bison"]] as const;
+/** Each new animal against the Lion on land in a forced fight (a favored result either way). */
+const batchScene = (name: string): Scene => {
+  const a = find(name);
+  const result = scoreMatchup(a, lion, { ...arena, environment: "land" });
+  return { result, a, b: lion, environment: "land", favored: result.outcome.kind === "favored" ? result.outcome.animal : null };
+};
+
+test("a short form of a new animal as the object of a modal beat/defeat is rejected, as a beat and as the climax (end to end)", async () => {
+  for (const [name, alias] of batchAliases) {
+    const scene = batchScene(name);
+    assert.notEqual(scene.favored, null, name);
+    for (const text of [
+      `The Lion will beat the ${alias}.`, `the lion will beat the ${alias}`, `The Lion should defeat the ${alias}!`,
+      `The ${alias[0]!.toUpperCase()}${alias.slice(1)} will have beaten the Lion.`, `The Lion is likely to beat the ${alias}.`,
+    ]) {
+      const inClimax = await narrate(scene.result, scene.a, scene.b, scene.environment, [{ climax: text }]);
+      assert.ok(rejected(inClimax), `climax (${name}): ${text}`);
+      assert.match(inClimax.retryMessages[0]!, RESERVED, `climax (${name}): ${text}`);
+      const inBeat = await narrate(scene.result, scene.a, scene.b, scene.environment, [{ climax: validClimax(scene), beat: text }]);
+      assert.ok(rejected(inBeat), `beat (${name}): ${text}`);
+      assert.match(inBeat.retryMessages[0]!, RESERVED, `beat (${name}): ${text}`);
+    }
+  }
+});
+
+test("the new short forms treat plurals, derived words and possessives exactly as the existing short forms do", () => {
+  const hit = (names: string[], text: string) => reservedVerdictChecks([beat(text)], "x", "favored", names).length > 0;
+  const forms = (alias: string) => [
+    `The Lion will beat the ${alias}.`, `The Lion will beat the ${alias}s.`, `The Lion will beat the ${alias}es.`, `The Lion will beat the ${alias}ed.`,
+    `The Lion will beat the ${alias}'s flank aside.`, `The Lion will beat the ${alias}’s flank aside.`, `The Lion will beat the ${alias}' flank aside.`,
+    `The Lion will beat the ${alias}-like growl aside.`, `The Lion will beat the ${alias}, then circle.`, `The Lion will beat ${alias.toUpperCase()}.`,
+  ];
+  // The same ten sentence shapes, for an old short form and each new one: every shape must give the same answer.
+  const old = forms("hippo").map(text => hit(["Hippopotamus", "Lion"], text));
+  assert.deepEqual(old.slice(0, 2), [true, false], "the convention: the word must end at a word break");
+  for (const [name, alias] of batchAliases) {
+    assert.deepEqual(forms(alias).map(text => hit([name, "Lion"], text)), old, `${name} / ${alias}`);
+  }
+  // Irregular forms the existing short forms never matched either: "wolves", "wolfhound", "wolfing".
+  for (const text of ["The Lion will beat the wolves.", "The Lion will beat the wolfhound.", "The Lion will beat the hyenas.", "The Lion will beat the jaguars."]) {
+    assert.equal(hit(["Gray wolf", "Lion"], text) || hit(["Spotted hyena", "Lion"], text) || hit(["Pantanal jaguar", "Lion"], text), false, text);
+  }
+});
+
+test("the new short forms do not flag ordinary action text, and only count for a matchup that names the animal", () => {
+  const hit = (names: string[], text: string) => reservedVerdictChecks([beat(text)], "The Lion drives the wolf off.", "favored", names).length > 0;
+  for (const [name, alias] of batchAliases) {
+    for (const text of [
+      `The ${alias} should beat a retreat toward the treeline.`, `The ${alias} will beat the snow from its coat.`,
+      `The Lion will beat the ${alias}'s flank aside.`, `The Lion will beat the water with its paws while the ${alias} circles.`,
+      `The ${alias} will beat the dust off its flank.`, `The Lion wolfed down the scraps beside the ${alias}.`, "The Lion will wolf down the scraps.",
+      `The ${alias} comes out on top of the ridge.`, `The ${alias} probably faces prevailing winds.`,
+    ]) assert.equal(hit([name, "Lion"], text), false, text);
+    // Not this matchup's animal: a short form counts only when its animal is one of the two.
+    assert.equal(hit(["Tiger", "Lion"], `The Lion will beat the ${alias}.`), false, `${alias} in a Tiger/Lion matchup`);
+    assert.equal(hit([name, "Lion"], `The Lion will beat the ${alias}.`), true, `${alias} in its own matchup`);
+  }
+});
+
+test("a documented false positive of the new short forms: a modal beat that means 'drive back' is rejected, as a beat and as a climax", () => {
+  // Same accepted class as "should beat the shark to the surface" (METHODOLOGY, known limits): the check does not read what the sentence means,
+  // only that a modal beat/defeat is followed by an animal's name or short form. This pins the current behavior; no pattern was changed.
+  for (const [name, alias] of batchAliases) {
+    const names = [name, "Lion"];
+    const text = `The Lion will beat the ${alias} back with its paws.`;
+    assert.equal(reservedVerdictChecks([beat(text)], "x", "favored", names).length > 0, true, `beat: ${text}`);
+    assert.equal(reservedVerdictChecks([], text, "favored", names).length > 0, true, `climax: ${text}`);
+    // Only the animal as the object counts: the same words about a thing pass.
+    assert.equal(reservedVerdictChecks([beat("The Lion will beat the dust back with its paws.")], "x", "favored", names).length, 0);
+  }
+});
+
+// ---- Roster batch 1: partial names "grey wolf", "american bison", "plains bison" (owner approved 2026-12-29) ----
+// "timber wolf" and "buffalo" stay out on purpose (documented known limits in METHODOLOGY).
+
+const partialNames = [["Gray wolf", "grey wolf"], ["American plains bison", "american bison"], ["American plains bison", "plains bison"]] as const;
+
+test("a partial name of a new animal as the object of a modal beat/defeat is rejected, as a beat and as a climax (end to end)", async () => {
+  for (const [name, alias] of partialNames) {
+    const scene = batchScene(name);
+    assert.notEqual(scene.favored, null, name);
+    const cap = alias.replace(/\b\w/g, c => c.toUpperCase());
+    for (const text of [
+      `The Lion will beat the ${alias}.`, `the lion will beat the ${alias}`, `The Lion should defeat the ${alias}!`,
+      `The ${cap} will have beaten the Lion.`, `The Lion is likely to beat the ${alias}.`, `The Lion will beat the ${cap}.`,
+    ]) {
+      const inClimax = await narrate(scene.result, scene.a, scene.b, scene.environment, [{ climax: text }]);
+      assert.ok(rejected(inClimax), `climax (${name}): ${text}`);
+      assert.match(inClimax.retryMessages[0]!, RESERVED, `climax (${name}): ${text}`);
+      const inBeat = await narrate(scene.result, scene.a, scene.b, scene.environment, [{ climax: validClimax(scene), beat: text }]);
+      assert.ok(rejected(inBeat), `beat (${name}): ${text}`);
+      assert.match(inBeat.retryMessages[0]!, RESERVED, `beat (${name}): ${text}`);
+    }
+  }
+});
+
+test("the partial names handle plurals, possessives and ordinary action text like the other short forms; timber wolf and buffalo are still not recognized", () => {
+  const hit = (names: string[], text: string) => reservedVerdictChecks([beat(text)], "x", "favored", names).length > 0;
+  const shapes = [
+    (a: string) => `The Lion will beat the ${a}s.`, (a: string) => `The Lion will beat the ${a}'s flank aside.`,
+    (a: string) => `The Lion will beat the ${a}’s flank aside.`, (a: string) => `The Lion will beat the ${a}' flank aside.`,
+    (a: string) => `The Lion will beat the ${a}, then circle.`,
+  ];
+  for (const [name, alias] of partialNames) {
+    const names = [name, "Lion"];
+    // Same answer as the existing short form "hippo" for the same sentence shape.
+    for (const shape of shapes) assert.equal(hit(names, shape(alias)), hit(["Hippopotamus", "Lion"], shape("hippo")), shape(alias));
+    for (const text of [
+      `The ${alias} herd crosses the flats.`, `The Lion circles the ${alias}.`, `The ${alias} lowers its head and the Lion backs away.`,
+      `The Lion watches the ${alias}'s tail.`, `The ${alias} will brace for the charge.`, `The Lion will beat the dust from its mane while the ${alias} waits.`,
+    ]) assert.equal(hit(names, text), false, text);
+    // An alias counts only in its own matchup.
+    assert.equal(hit(["Tiger", "Lion"], `The Lion will beat the ${alias}.`), false, alias);
+  }
+  for (const text of ["The Lion will beat the timber wolf.", "The Lion will beat the buffalo.", "The Lion will beat the Timber Wolf."]) {
+    assert.equal(hit(["Gray wolf", "American plains bison", "Lion"], text), false, text);
+  }
 });

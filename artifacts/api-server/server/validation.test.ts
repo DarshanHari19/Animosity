@@ -11,14 +11,15 @@ const b = animals[1]!;
 const validInput = { animalA: a.name, animalB: b.name, environment: "land" };
 
 test("traits include all twelve approved animals and their supplied values", () => {
-  assert.equal(animals.length, 12);
-  assert.equal(new Set(animals.map((item) => item.name)).size, 12);
-  assert.deepEqual(animals.map((animal) => animal.name), [
+  const twelve = animals.slice(0, 12); // the original roster; batch additions are checked in roster-batch-1.test.ts
+  assert.equal(twelve.length, 12);
+  assert.equal(new Set(twelve.map((item) => item.name)).size, 12);
+  assert.deepEqual(twelve.map((animal) => animal.name), [
     "Lion", "Grizzly bear", "Saltwater crocodile", "Gorilla",
     "Hippopotamus", "Great white shark", "Rhinoceros",
     "Tiger", "Polar bear", "African bush elephant", "Orca", "Komodo dragon",
   ]);
-  assert.deepEqual(animals[0], {
+  assert.deepEqual(twelve[0], {
     name: "Lion", profile: "adult_male", mass_kg: 188, length_m: 2.5,
     top_speed_kmh: 80, primary_weapon: "bite", bite_force_n: 1315, bite_point: "canine",
     armor: "none", temperament: "aggressive", fighting_style: "ambush",
@@ -37,15 +38,15 @@ test("traits include all twelve approved animals and their supplied values", () 
       },
     },
   });
-  assert.equal(animals[6]?.bite_force_n, null);
-  assert.equal(animals.every((animal) => animal.profile === "adult_male"), true);
-  assert.equal(animals.every((animal) => animal.field_sources !== undefined), true);
-  assert.deepEqual(animals.map(animal => animal.bite_point),
+  assert.equal(twelve[6]?.bite_force_n, null);
+  assert.equal(twelve.every((animal) => animal.profile === "adult_male"), true);
+  assert.equal(twelve.every((animal) => animal.field_sources !== undefined), true);
+  assert.deepEqual(twelve.map(animal => animal.bite_point),
     ["canine", "canine", "molariform", "molar", null, null, null, "canine", "canine", null, null, "front_teeth"]);
-  assert.deepEqual(animals.map(animal => animal.field_sources.mass_kg!.tier), [1, 1, 2, 1, 1, 2, 1, 3, 1, 2, 3, 1]);
-  assert.deepEqual(animals.map(animal => animal.field_sources.bite_force_n!.tier), [2, 2, 1, 2, null, null, null, 2, 2, null, null, 1]);
-  assert.match(animals[5]!.field_sources.mass_kg!.citation, /calculated from/);
-  assert.deepEqual(animals.map((animal) => Object.values(animal.environments)), [
+  assert.deepEqual(twelve.map(animal => animal.field_sources.mass_kg!.tier), [1, 1, 2, 1, 1, 2, 1, 3, 1, 2, 3, 1]);
+  assert.deepEqual(twelve.map(animal => animal.field_sources.bite_force_n!.tier), [2, 2, 1, 2, null, null, null, 2, 2, null, null, 1]);
+  assert.match(twelve[5]!.field_sources.mass_kg!.citation, /calculated from/);
+  assert.deepEqual(twelve.map((animal) => Object.values(animal.environments)), [
     ["full", "hampered", "cannot"], ["full", "full", "hampered"], ["hampered", "full", "full"],
     ["full", "hampered", "cannot"], ["full", "full", "hampered"], ["cannot", "cannot", "full"],
     ["full", "hampered", "cannot"],
@@ -53,7 +54,7 @@ test("traits include all twelve approved animals and their supplied values", () 
     ["cannot", "cannot", "full"], ["full", "hampered", "hampered"],
   ]);
   assert.deepEqual(
-    animals.map(({ mass_kg, length_m, top_speed_kmh, bite_force_n }) =>
+    twelve.map(({ mass_kg, length_m, top_speed_kmh, bite_force_n }) =>
       [mass_kg, length_m, top_speed_kmh, bite_force_n]),
     [
       [188, 2.5, 80, 1315], [192, 2.0, 56, 1410], [408, 4.3, 29, 16414],
