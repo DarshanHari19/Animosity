@@ -20,8 +20,8 @@ export const animalAliases: Record<string, string[]> = {
   // Roster batch 1 (short forms approved by the owner on 2026-12-29).
   "Spotted hyena": ["hyena"],
   "Pantanal jaguar": ["jaguar"],
-  "Gray wolf": ["wolf"],
-  "American plains bison": ["bison"],
+  "Gray wolf": ["wolf", "grey wolf"],
+  "American plains bison": ["bison", "american bison", "plains bison"],
 };
 
 /** The name and every short form of an animal. */
