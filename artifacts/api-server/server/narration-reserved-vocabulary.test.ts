@@ -314,6 +314,9 @@ test("every current animal: its name and its aliases are an object of a modal be
     ["Rhinoceros", ["rhinoceros", "rhino"]], ["Tiger", ["tiger"]], ["Polar bear", ["polar bear", "bear"]],
     ["African bush elephant", ["african bush elephant", "bush elephant", "elephant"]], ["Orca", ["orca", "killer whale", "whale"]],
     ["Komodo dragon", ["komodo dragon", "komodo", "dragon"]],
+    // Roster batch 1: full names only. The alias map (narration-animal-aliases.ts) has no short forms for these yet.
+    ["Spotted hyena", ["spotted hyena"]], ["Pantanal jaguar", ["pantanal jaguar"]],
+    ["Gray wolf", ["gray wolf"]], ["American plains bison", ["american plains bison"]],
   ];
   assert.deepEqual(pairs.map(([name]) => name).sort(), animals.map(a => a.name).sort(), "every roster animal is covered");
   for (const [name, spellings] of pairs) {
