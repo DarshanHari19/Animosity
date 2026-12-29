@@ -76,6 +76,7 @@ export default function Home() {
   const [stage, setStage] = useState<Stage>("picker");
   const [fight, setFight] = useState<FightState | null>(null);
   const requestId = useRef(0);
+  const mounted = useRef(false);
   const fightRef = useRef(fight);
   fightRef.current = fight;
   const stageRef = useRef(stage);
@@ -114,11 +115,11 @@ export default function Home() {
     } as const;
     (fixtureRef.current && devFixture ? devFixture().then((m) => m.fixtureFight(data)) : mutateRef.current({ data })).then(
       (response) => {
-        if (id !== requestId.current) return;
+        if (id !== requestId.current || !mounted.current) return;
         setFight((f) => (f && f.id === id ? { ...f, status: "done", response } : f));
       },
       (err: unknown) => {
-        if (id !== requestId.current) return;
+        if (id !== requestId.current || !mounted.current) return;
         setFight((f) => (f && f.id === id ? { ...f, status: "error", error: errorMessage(err) } : f));
       },
     );
@@ -150,8 +151,13 @@ export default function Home() {
     return true;
   }, [start, go]);
 
-  // Late responses after unmount are ignored.
-  useEffect(() => () => { requestId.current += 1; }, []);
+  // Late responses after unmount are ignored. This is a flag, not a bump of requestId, so that StrictMode's mount, cleanup, mount
+  // (which keeps refs, state and the autoChecked guard below, and so never starts the opening bout twice) doesn't turn the one
+  // request already sent for a shared link or a daily into a stale one.
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
 
   // Validate URL selections once animals load; a complete shared link starts the bout.
   const autoChecked = useRef(false);
