@@ -5,6 +5,7 @@ import traits from "../../../../api-server/server/traits.json";
 import { FighterGrid } from "./fighter-grid";
 import { DRAWS_PER_FRAME, forgetStills } from "./still-load";
 import * as kit from "./rig/rigs/registry";
+import { hasRig } from "./rig/rigs/registry";
 
 const actual = vi.hoisted(() => ({ loadRigs: null as null | ((names: readonly string[]) => Promise<void>) }));
 vi.mock("./rig/rigs/registry", async (original) => {
@@ -13,7 +14,14 @@ vi.mock("./rig/rigs/registry", async (original) => {
   return { ...real, loadRigs: vi.fn(real.loadRigs) };
 });
 
-const roster = traits as unknown as Animal[];
+/** Every animal of the roster, rigged or not: a roster batch can land before its rigs do. */
+const all = traits as unknown as Animal[];
+/** The ones with a rig: what the draw-order checks are about. */
+const roster = all.filter((x) => hasRig(x.name));
+/** What each tile of the whole roster shows before and after the rigs have come: a rig-less animal is the named placeholder from the start. */
+const first = all.map((x) => (hasRig(x.name) ? "loading" : "fallback"));
+const last = all.map((x) => (hasRig(x.name) ? "rig" : "fallback"));
+const upTo = (n: number) => Array.from({ length: n }, (_, i) => i);
 const art = () => [...document.querySelectorAll<HTMLElement>(".tile-art")];
 const states = () => art().map((el) => el.querySelector("[data-still]")?.getAttribute("data-still"));
 const asked = () => vi.mocked(kit.loadRigs).mock.calls.flatMap(([names]) => [...names]);
@@ -24,29 +32,29 @@ beforeEach(() => {
 });
 
 describe("FighterGrid stills", () => {
-  it("holds every tile's picture with a same-size placeholder, then draws all twelve rigs", async () => {
-    render(<FighterGrid list={roster} a="" b="" onPick={() => {}} />);
-    expect(art()).toHaveLength(12);
-    expect(states()).toEqual(Array(12).fill("loading"));
+  it("holds every tile's picture with a same-size placeholder, then draws every rig", async () => {
+    render(<FighterGrid list={all} a="" b="" onPick={() => {}} />);
+    expect(art()).toHaveLength(all.length);
+    expect(states()).toEqual(first);
     const frames = () => art().map((el) => el.querySelector("svg")!.getAttribute("viewBox")!.split(" ").slice(2).join("x"));
     expect(new Set(frames())).toEqual(new Set(["240x140"]));
-    await waitFor(() => expect(states()).toEqual(Array(12).fill("rig")), { timeout: 15000 });
+    await waitFor(() => expect(states()).toEqual(last), { timeout: 15000 });
     expect(new Set(frames())).toEqual(new Set(["240x140"]));
   });
 
-  it("draws the twelve rigs a few at a time, from the first tile on, never all in one frame", async () => {
+  it("draws the rigs a few at a time, from the first tile on, never all in one frame", async () => {
     vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame"] });
     try {
       render(<FighterGrid list={roster} a="" b="" onPick={() => {}} />);
       // Let every download land (the drawing's own imports follow the first), then count what each frame draws.
       for (let i = 0; i < 3; i++) await act(async () => { await vi.dynamicImportSettled(); });
-      expect(states()).toEqual(Array(12).fill("loading"));
+      expect(states()).toEqual(Array(roster.length).fill("loading"));
       const counts: number[] = [];
       for (let i = 0; i < 4; i++) {
         await act(async () => { await vi.advanceTimersByTimeAsync(16); });
         counts.push(states().filter((x) => x === "rig").length);
       }
-      expect(counts).toEqual(Array.from({ length: 4 }, (_, i) => Math.min(DRAWS_PER_FRAME * (i + 1), 12)));
+      expect(counts).toEqual(Array.from({ length: 4 }, (_, i) => Math.min(DRAWS_PER_FRAME * (i + 1), roster.length)));
       // In tile order: the first of them are the first on the page.
       expect(states().slice(0, DRAWS_PER_FRAME)).toEqual(Array(DRAWS_PER_FRAME).fill("rig"));
     } finally { vi.useRealTimers(); }
@@ -80,7 +88,7 @@ describe("FighterGrid stills", () => {
       await frame();
       expect(drawn()).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
       await frame();
-      expect(drawn()).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+      expect(drawn()).toEqual(upTo(roster.length));
     });
 
     it("does not hold the tiles that are ready back for one that is not, and draws it in its turn when it comes", async () => {
@@ -97,13 +105,13 @@ describe("FighterGrid stills", () => {
       await frame();
       expect(drawn(), "the first tile, now ready, goes before the rest").toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
       await frame();
-      expect(drawn()).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+      expect(drawn()).toEqual(upTo(roster.length));
     });
   });
 
   it("asks for each animal it shows exactly once, and nothing else", async () => {
-    render(<FighterGrid list={roster} a="" b="" onPick={() => {}} />);
-    await waitFor(() => expect(states()).toEqual(Array(12).fill("rig")), { timeout: 15000 });
+    render(<FighterGrid list={all} a="" b="" onPick={() => {}} />);
+    await waitFor(() => expect(states()).toEqual(last), { timeout: 15000 });
     expect([...asked()].sort()).toEqual(roster.map((x) => x.name).sort());
   });
 
@@ -115,12 +123,12 @@ describe("FighterGrid stills", () => {
 
   it("keeps every tile a named button that picks, whatever state its picture is in", async () => {
     const onPick = vi.fn();
-    render(<FighterGrid list={roster} a="Lion" b="" onPick={onPick} />);
+    render(<FighterGrid list={all} a="Lion" b="" onPick={onPick} />);
     const group = screen.getByRole("group", { name: "Fighters" });
-    expect(within(group).getAllByRole("button")).toHaveLength(12);
+    expect(within(group).getAllByRole("button")).toHaveLength(all.length);
     fireEvent.click(within(group).getByRole("button", { name: "Orca" }));
     expect(onPick).toHaveBeenCalledWith("Orca");
-    await waitFor(() => expect(states()).toEqual(Array(12).fill("rig")), { timeout: 15000 });
+    await waitFor(() => expect(states()).toEqual(last), { timeout: 15000 });
     expect(within(group).getByTestId("tile-lion")).toHaveAttribute("aria-pressed", "true");
     for (const el of art()) expect(el).toHaveAttribute("aria-hidden", "true");
     fireEvent.click(within(group).getByRole("button", { name: "Orca" }));
@@ -130,8 +138,8 @@ describe("FighterGrid stills", () => {
   it("is never blank or broken when the rigs cannot be loaded: every tile shows its named placeholder and still picks", async () => {
     vi.mocked(kit.loadRigs).mockRejectedValue(new Error("offline"));
     const onPick = vi.fn();
-    render(<FighterGrid list={roster} a="" b="" onPick={onPick} />);
-    await waitFor(() => expect(states()).toEqual(Array(12).fill("fallback")), { timeout: 8000 });
+    render(<FighterGrid list={all} a="" b="" onPick={onPick} />);
+    await waitFor(() => expect(states()).toEqual(Array(all.length).fill("fallback")), { timeout: 8000 });
     for (const el of art()) {
       expect(el.querySelector("svg")!.getAttribute("viewBox")).toBe("0 0 240 140");
       expect(el.querySelector("svg")!.hasAttribute("data-body"), "the old drawing is gone").toBe(false);
@@ -142,8 +150,8 @@ describe("FighterGrid stills", () => {
   });
 
   it("shows the named placeholder, at once, for an animal that has no rig yet", () => {
-    const hyena: Animal = { ...roster[0]!, name: "Spotted hyena" };
-    render(<FighterGrid list={[hyena]} a="" b="" onPick={() => {}} />);
+    const okapi: Animal = { ...roster[0]!, name: "Fictional okapi" };
+    render(<FighterGrid list={[okapi]} a="" b="" onPick={() => {}} />);
     expect(states()).toEqual(["fallback"]);
     expect(kit.loadRigs).not.toHaveBeenCalled();
   });

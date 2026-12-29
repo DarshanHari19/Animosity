@@ -14,7 +14,7 @@ let kitLoad: Promise<Kit> | null = null;
 const loaded = new Set<Species>();
 const loading = new Map<Species, Promise<void>>();
 
-/** How long a figure waits for its drawing and animal before it shows the old drawing instead. */
+/** How long a figure waits for its drawing and animal before it shows the named placeholder instead. */
 export const STILL_PATIENCE_MS = 7000;
 
 /** The kit, once it has arrived. */

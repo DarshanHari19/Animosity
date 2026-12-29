@@ -26,7 +26,7 @@ vi.mock("./rig/still-kit", async (original) => {
 
 const lion = { name: "Lion", primary_weapon: "bite" as const };
 const tiger = { name: "Tiger", primary_weapon: "claws" as const };
-const hyena = { name: "Spotted hyena", primary_weapon: "bite" as const };
+const okapi = { name: "Fictional okapi", primary_weapon: "bite" as const };
 
 const state = (c: HTMLElement) => c.querySelector("[data-still]")?.getAttribute("data-still");
 const asked = () => vi.mocked(kit.loadRigs).mock.calls.flatMap(([names]) => [...names]);
@@ -147,18 +147,18 @@ describe("StillFigure", () => {
   });
 
   it("shows the named placeholder at once for an animal that has no rig yet, and loads nothing", () => {
-    const { container } = render(<StillFigure animal={hyena} />);
+    const { container } = render(<StillFigure animal={okapi} />);
     expect(state(container)).toBe("fallback");
-    const placeholder = screen.getByRole("img", { name: "Spotted hyena" });
+    const placeholder = screen.getByRole("img", { name: "Fictional okapi" });
     expect(placeholder.getAttribute("viewBox")).toBe("0 0 240 140");
     expect(placeholder.hasAttribute("data-body")).toBe(false);
     expect(kit.loadRigs).not.toHaveBeenCalled();
   });
 
   it("does the same for each animal of the next roster batch, and for a name that is an object's own key", () => {
-    const { container } = render(<>{["Pantanal jaguar", "Gray wolf", "American plains bison", "constructor", "__proto__"].map((name) => <StillFigure key={name} animal={{ name, primary_weapon: "bite" }} />)}</>);
+    const { container } = render(<>{["Fictional quokka", "Fictional tapir", "Fictional lemur", "constructor", "__proto__"].map((name) => <StillFigure key={name} animal={{ name, primary_weapon: "bite" }} />)}</>);
     expect([...container.querySelectorAll("[data-still]")].map((el) => el.getAttribute("data-still"))).toEqual(Array(5).fill("fallback"));
-    for (const name of ["Pantanal jaguar", "Gray wolf", "American plains bison", "constructor", "__proto__"]) expect(screen.getByRole("img", { name })).toBeInTheDocument();
+    for (const name of ["Fictional quokka", "Fictional tapir", "Fictional lemur", "constructor", "__proto__"]) expect(screen.getByRole("img", { name })).toBeInTheDocument();
     expect(kit.loadRigs).not.toHaveBeenCalled();
   });
 

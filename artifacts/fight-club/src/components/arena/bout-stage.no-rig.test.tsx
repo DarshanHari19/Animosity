@@ -2,7 +2,7 @@
 // in the stage's place, at once, the clock runs from the first moment, the captions follow it, and the verdict is given once. Nothing
 // crashes, nothing waits for a stage that can't come, and nothing is fetched for the animal that has no rig.
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import type { ComponentProps } from "react";
+import { StrictMode, type ComponentProps } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Beat } from "@workspace/api-client-react";
 import { BoutStage } from "./bout-stage";
@@ -26,16 +26,16 @@ vi.mock("./rig/rigs/registry", async (original) => {
 
 const [first, second] = animals as [typeof animals[number], typeof animals[number]];
 const lion = { ...first, mass_kg: 188 };
-const hyena = { ...second, name: "Spotted hyena", mass_kg: 60 };
-const sel: Selection = { a: "Lion", b: "Spotted hyena", environment: "land", mode: "forced_fight" };
+const okapi = { ...second, name: "Fictional okapi", mass_kg: 60 };
+const sel: Selection = { a: "Lion", b: "Fictional okapi", environment: "land", mode: "forced_fight" };
 const beat = (action: Beat["action"], animal: string | null): Beat => ({ action, animal, text: `t ${action}`, facts_used: [] });
-const beats = [beat("approach", "Lion"), beat("bite", "Spotted hyena"), beat("charge", "Lion"), beat("finish", "Lion")];
+const beats = [beat("approach", "Lion"), beat("bite", "Fictional okapi"), beat("charge", "Lion"), beat("finish", "Lion")];
 const response = { ...responseFixture(), beats };
 const TOTAL = totalMs(beats.length);
 
 let clock: ReturnType<typeof crank>;
 const props = (more: Partial<ComponentProps<typeof BoutStage>> = {}): ComponentProps<typeof BoutStage> => ({
-  sel, red: lion, blue: hyena, response, error: null, onRetry: () => {}, reducedMotion: false, onVerdict: () => {}, onChange: () => {}, ...more,
+  sel, red: lion, blue: okapi, response, error: null, onRetry: () => {}, reducedMotion: false, onVerdict: () => {}, onChange: () => {}, ...more,
 });
 const advance = (ms: number) => act(() => clock.advance(ms));
 const arena = () => screen.getByTestId("arena-stage");
@@ -51,7 +51,7 @@ describe("a bout with an animal that has no rig yet", () => {
     render(<BoutStage {...props()} />);
     await waitFor(() => expect(arena()).toHaveAttribute("data-clock", "running"));
     expect(screen.getByTestId("stage-fallback")).toBeInTheDocument();
-    expect(screen.getByRole("img", { name: /Lion and Spotted hyena/ })).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: /Lion and Fictional okapi/ })).toBeInTheDocument();
     expect(screen.queryByTestId("stage-loading")).toBeNull();
     expect(screen.queryByTestId("rig-stage")).toBeNull();
     expect(console.error).not.toHaveBeenCalled();
@@ -80,13 +80,37 @@ describe("a bout with an animal that has no rig yet", () => {
     expect(screen.getByTestId("stage-loading")).toBeInTheDocument();
     view.rerender(<BoutStage {...props()} />);
     await waitFor(() => expect(arena()).toHaveAttribute("data-clock", "running"));
-    expect(vi.mocked(registry.loadRigs).mock.calls.flatMap(([names]) => [...names])).not.toContain("Spotted hyena");
+    expect(vi.mocked(registry.loadRigs).mock.calls.flatMap(([names]) => [...names])).not.toContain("Fictional okapi");
     expect(console.error).not.toHaveBeenCalled();
   });
 
   it("is the same when the animal with no rig is in the red corner", async () => {
-    render(<BoutStage {...props({ red: hyena, blue: lion, sel: { ...sel, a: "Spotted hyena", b: "Lion" } })} />);
+    render(<BoutStage {...props({ red: okapi, blue: lion, sel: { ...sel, a: "Fictional okapi", b: "Lion" } })} />);
     await waitFor(() => expect(arena()).toHaveAttribute("data-clock", "running"));
     expect(screen.getByTestId("stage-fallback")).toBeInTheDocument();
+  });
+});
+
+describe("a bout with an animal that has no rig yet, under StrictMode", () => {
+  // StrictMode runs every effect, cleans it up and runs it again. The notice that there is no stage must survive that: one `onError`, so the clock
+  // starts once and is still running after the replay (the cleanup of the arena pauses it), and the verdict comes.
+  it("with the response there at mount: the clock runs, and the verdict is given once", async () => {
+    const onVerdict = vi.fn();
+    render(<StrictMode><BoutStage {...props({ onVerdict })} /></StrictMode>);
+    await waitFor(() => expect(arena()).toHaveAttribute("data-clock", "running"));
+    advance(1000);
+    expect(screen.getByTestId("text-beat")).toHaveTextContent("t approach");
+    advance(TOTAL);
+    expect(onVerdict).toHaveBeenCalledTimes(1);
+    expect(console.error).not.toHaveBeenCalled();
+  });
+
+  it("with the response arriving after mount", async () => {
+    const onVerdict = vi.fn();
+    const view = render(<StrictMode><BoutStage {...props({ response: null, onVerdict })} /></StrictMode>);
+    view.rerender(<StrictMode><BoutStage {...props({ onVerdict })} /></StrictMode>);
+    await waitFor(() => expect(arena()).toHaveAttribute("data-clock", "running"));
+    advance(TOTAL);
+    expect(onVerdict).toHaveBeenCalledTimes(1);
   });
 });

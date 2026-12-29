@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FighterGrid } from "./fighter-grid";
 import { StillFigure } from "./still-figure";
 import { forgetStills, STILL_PATIENCE_MS } from "./still-load";
+import { hasRig } from "./rig/rigs/registry";
 import traits from "../../../../api-server/server/traits.json";
 import type { Animal } from "@workspace/api-client-react";
 
@@ -16,6 +17,7 @@ vi.mock("./rig/rigs/registry", async (original) => {
   return { ...real, loadRigs: async (names: Parameters<typeof real.loadRigs>[0]) => { await seam.hold; return real.loadRigs(names); } };
 });
 
+const roster = traits as unknown as Animal[];
 const lion = { name: "Lion", primary_weapon: "bite" as const };
 const tiger = { name: "Tiger", primary_weapon: "claws" as const };
 const state = (c: HTMLElement) => c.querySelector("[data-still]")?.getAttribute("data-still");
@@ -93,11 +95,12 @@ describe("a still whose animal never arrives", () => {
   });
 
   it("gives every figure of a page the named placeholder, and keeps every tile a button", async () => {
-    render(<FighterGrid list={traits as unknown as Animal[]} a="" b="" onPick={() => {}} />);
+    render(<FighterGrid list={roster} a="" b="" onPick={() => {}} />);
     await settle();
-    expect(states()).toEqual(Array(12).fill("loading"));
+    // An animal with no rig yet is the placeholder from the start; the others wait for their download and then give up on it.
+    expect(states()).toEqual(roster.map((x) => (hasRig(x.name) ? "loading" : "fallback")));
     await wait(STILL_PATIENCE_MS);
-    expect(states()).toEqual(Array(12).fill("fallback"));
-    expect(screen.getAllByRole("button")).toHaveLength(12);
+    expect(states()).toEqual(Array(roster.length).fill("fallback"));
+    expect(screen.getAllByRole("button")).toHaveLength(roster.length);
   });
 });

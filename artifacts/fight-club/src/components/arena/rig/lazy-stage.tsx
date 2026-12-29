@@ -105,7 +105,14 @@ export function LazyRigStage({ fallback = null, still, onError, onReady, ...prop
   useEffect(() => {
     // A stage that was kept can fail to draw the very first render of a bout, and give up before this has run: nothing is claimed or timed then.
     if (show.failed) return;
-    if (unrigged) { giveUp(show); return; }
+    if (unrigged) {
+      // The still is already on show; the owner is told in a microtask that a cleanup cancels. Under StrictMode an effect is run, cleaned up and
+      // run again: told at once, the owner would start its clock, the owner's own cleanup would pause it, and the replay (the bout is already
+      // given up) would not tell it again, so the bout would never play. Told after the replay, it is told once, and after everything is set up.
+      let cancelled = false;
+      queueMicrotask(() => { if (!cancelled) giveUp(show); });
+      return () => { cancelled = true; };
+    }
     if (!show.ready) show.timer = setTimeout(() => giveUp(show), READY_TIMEOUT_MS);
     const claim = claimBout([red, blue], terrain);
     let held = true;

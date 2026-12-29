@@ -68,6 +68,9 @@ describe("VsStage's figures", () => {
     expect(rule).toContain("align-items: flex-end");
     expect(rule).toContain("height: clamp(");
     expect(rule).not.toMatch(/overflow|margin-inline|padding-inline|calc\(100% \+/);
+    // The box is as wide as its column. Without it each box shrinks to its figure inside the centring flex parent, and the figures' percentage
+    // widths resolve against different bases: the mass ratio between the two is lost (measured in Chrome: hippopotamus and lion at 1280 drew 300 and 87 px, not 430 and 193).
+    expect(rule).toMatch(/(^|[\s{;])width: 100%/);
   });
 
   it("gives a mirror match of the Komodo dragon each its whole column, as it always had with both rigs drawn", async () => {
@@ -114,29 +117,29 @@ describe("VsStage stills when a rig cannot be had", () => {
 });
 
 describe("VsStage stills for an animal that has no rig yet", () => {
-  // A roster batch adds animals before their rigs: the spotted hyena stands in for one here (it is not in the roster of this branch).
-  const hyena: Animal = { ...find("Lion"), name: "Spotted hyena", mass_kg: 60 };
+  // A roster batch adds animals before their rigs: a fictional okapi stands in for one here.
+  const okapi: Animal = { ...find("Lion"), name: "Fictional okapi", mass_kg: 60 };
   const mountPair = (red: Animal, blue: Animal) =>
     render(<VsStage sel={sel(red.name, blue.name)} red={red} blue={blue} call={null} onCall={() => {}} onRing={() => {}} onChange={() => {}} />);
 
   it("shows the named placeholder at once, in a box sized as a typical rig and in the cube-root mass ratio, beside a rig that arrives", async () => {
-    mountPair(hyena, find("Lion"));
+    mountPair(okapi, find("Lion"));
     expect(fig("red").querySelector("[data-still]")).toHaveAttribute("data-still", "fallback");
-    expect(fig("red").querySelector("svg")).toHaveAccessibleName("Spotted hyena");
+    expect(fig("red").querySelector("svg")).toHaveAccessibleName("Fictional okapi");
     await waitFor(() => expect(document.querySelector('[data-still="rig"]')).not.toBeNull(), { timeout: 8000 });
     const size = (name: string) => stillSize({ name });
-    const scales = cubeRootScale(hyena.mass_kg, find("Lion").mass_kg);
-    const [rf, bf] = fitFigureScales(scales, [size("Spotted hyena"), size("Lion")], 1000);
+    const scales = cubeRootScale(okapi.mass_kg, find("Lion").mass_kg);
+    const [rf, bf] = fitFigureScales(scales, [size("Fictional okapi"), size("Lion")], 1000);
     expect(fig("red")).toHaveStyle({ width: `${Math.round(100 * rf)}%` });
     expect(fig("blue")).toHaveStyle({ width: `${Math.round(100 * bf)}%` });
-    expect((rf * size("Spotted hyena")) / (bf * size("Lion"))).toBeCloseTo(scales[0] / scales[1], 8);
+    expect((rf * size("Fictional okapi")) / (bf * size("Lion"))).toBeCloseTo(scales[0] / scales[1], 8);
     expect(vi.mocked(kit.loadRigs).mock.calls.flatMap(([names]) => [...names])).toEqual(["Lion"]);
     expect(screen.getByTestId("button-ring")).toBeEnabled();
   });
 
   it("holds when neither fighter has a rig", () => {
-    const wolf: Animal = { ...find("Lion"), name: "Gray wolf", mass_kg: 40 };
-    mountPair(hyena, wolf);
+    const tapir: Animal = { ...find("Lion"), name: "Fictional tapir", mass_kg: 40 };
+    mountPair(okapi, tapir);
     expect([...document.querySelectorAll("[data-still]")].map((el) => el.getAttribute("data-still"))).toEqual(["fallback", "fallback"]);
     expect(kit.loadRigs).not.toHaveBeenCalled();
     expect(screen.getByTestId("button-ring")).toBeEnabled();
