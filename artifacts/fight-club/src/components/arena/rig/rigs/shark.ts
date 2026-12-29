@@ -40,8 +40,8 @@ const rooted = (at: Record<number, Record<string, number>>): Override => (base) 
   keys: base.keys.map((k) => (at[k.t] && k.root ? { ...k, root: { ...k.root, ...at[k.t] } } : k)),
 });
 const THRASH: Override = (base) => rooted({ 760: { rot: -16 }, 1040: { rot: 13 } })(SHAKE(base));
-/** It banks out of the way: the whole body leans into the turn and comes back level. */
-const BANK = rooted({ 420: { rot: -38 }, 700: { rot: 22 } });
+/** It banks out of the way: the whole body leans into the turn and comes back level, as steeply as the other swimmers do (the orca's is 24 and 14) and no more: at 38 it left the water nose-up. */
+const BANK = rooted({ 420: { rot: -26 }, 700: { rot: 16 } });
 const RELEASE: Record<number, number> = { 760: 0.85, 890: 0.6, 1010: 0.35 };
 
 export const SHARK: Rig = {
