@@ -138,7 +138,7 @@ describe("FighterCard", () => {
     expect(vi.mocked(kit.loadRigs).mock.calls.flatMap(([names]) => [...names])).toEqual(["Lion"]);
   });
 
-  it("shows the old drawing when the rigs cannot be loaded", async () => {
+  it("shows the named placeholder when the rigs cannot be loaded", async () => {
     vi.mocked(kit.loadRigs).mockRejectedValue(new Error("offline"));
     render(<FighterCard animal={lion} />);
     await waitFor(() => expect(screen.getByTestId("card-fighter-lion").querySelector('[data-still="fallback"]')).not.toBeNull(), { timeout: 8000 });

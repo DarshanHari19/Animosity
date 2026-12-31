@@ -1,5 +1,5 @@
 // A download that never finishes is not a failure the browser reports: nothing rejects, so a figure waiting on it waits for ever.
-// Each figure gives up after a patience of its own and shows the old drawing; the load, if it ever lands, is ignored by that figure
+// Each figure gives up after a patience of its own and shows the named placeholder; the load, if it ever lands, is ignored by that figure
 // (and kept for the next one to mount). The two things a still waits for are held back separately here: the animal, then the drawing.
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -31,7 +31,7 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
 describe("a still whose animal never arrives", () => {
-  it("waits a bounded time, then shows the old drawing with its name", async () => {
+  it("waits a bounded time, then shows the named placeholder", async () => {
     expect(STILL_PATIENCE_MS).toBeGreaterThan(0);
     expect(STILL_PATIENCE_MS, "sooner than the live bout, which carries far more").toBeLessThan(8000);
     // Cold, on a phone at 4x CPU over 50 kB/s HTTP/1.1 with 2 s of latency, the last of twelve rigs arrives at about 6.4 s: that is slow, not stalled.
@@ -42,7 +42,10 @@ describe("a still whose animal never arrives", () => {
     expect(state(container)).toBe("loading");
     await wait(1);
     expect(state(container)).toBe("fallback");
-    expect(screen.getByRole("img", { name: "Lion" }).getAttribute("data-body")).toBe("cat");
+    const placeholder = screen.getByRole("img", { name: "Lion" });
+    expect(placeholder.hasAttribute("data-body"), "the old drawing is gone").toBe(false);
+    expect(placeholder.getAttribute("viewBox")).toBe("0 0 240 140");
+    expect(placeholder.querySelectorAll("polygon")).toHaveLength(0);
   });
 
   it("ignores the animal when it lands after the figure gave up, and leaves the next figure to draw it at once", async () => {
@@ -89,7 +92,7 @@ describe("a still whose animal never arrives", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it("gives every figure of a page the old drawing, and keeps every tile a button", async () => {
+  it("gives every figure of a page the named placeholder, and keeps every tile a button", async () => {
     render(<FighterGrid list={traits as unknown as Animal[]} a="" b="" onPick={() => {}} />);
     await settle();
     expect(states()).toEqual(Array(12).fill("loading"));

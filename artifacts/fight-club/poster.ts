@@ -4,7 +4,10 @@ import { createElement, type ComponentType } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import satori from "satori";
 import { initWasm, Resvg } from "@resvg/resvg-wasm";
-import { AnimalFigure } from "./src/components/arena/animal-figure";
+import { Placeholder } from "./src/components/arena/placeholder-figure";
+import { stillSpecies } from "./src/components/arena/still-fit";
+import { RigFigure, rigFigureBottom } from "./src/components/arena/rig/rig-figure";
+import { loadRigs, RIGS } from "./src/components/arena/rig/rigs/registry";
 import type { PosterAnimal, PosterCopy } from "./src/lib/poster-copy";
 import { POSTER_HEIGHT, POSTER_WIDTH, posterTree } from "./src/lib/poster-tree";
 import type { Env } from "./src/lib/arena";
@@ -15,13 +18,29 @@ import type { Env } from "./src/lib/arena";
  */
 const require = createRequire(import.meta.url);
 
-/** Anything that draws one animal in the 240 x 140 frame. Posters ship with the app's own drawing. */
+/** Anything that draws one animal in the 240 x 140 frame. Posters ship with the app's own drawing: its rig, or the named placeholder where it has none yet. */
 export type PosterFigure = ComponentType<{ animal: PosterAnimal; facing: "left" | "right" }>;
+
+/** The placeholder's shadow in the poster's own light ink: a standalone image has no page colour for `currentColor` to follow. */
+const PLACEHOLDER_INK = "#F1E6D3";
+
+/**
+ * The animal's rig standing, as the page's stills draw it, or the named placeholder when it has no rig yet. The registry must already
+ * hold the rig (`createPosterRenderer` loads the two animals of a poster before it draws): drawing without it is a mistake in the build,
+ * and fails the build, rather than put a poster without its picture in front of every share. The view is shifted so the feet stand on
+ * the same line (136 of 140, outline inside the image) whatever each frame keeps under them.
+ */
+function RigOrPlaceholder({ animal, facing }: { animal: PosterAnimal; facing: "left" | "right" }) {
+  const species = stillSpecies(animal);
+  if (species === null) return createElement(Placeholder, { name: animal.name, color: PLACEHOLDER_INK });
+  if (!RIGS[species]) throw new Error(`The rig for ${species} is not loaded: call loadRigs before drawing a poster`);
+  return createElement(RigFigure, { species, facing, viewBox: `0 ${rigFigureBottom(species) - 136} 240 140` });
+}
 
 const figureCaches = new WeakMap<PosterFigure, Map<string, string>>();
 
 /** The app's own drawing as a standalone SVG data URI (the app's CSS and sizing styles do not apply inside an image). */
-export function figureDataUri(animal: PosterAnimal, facing: "left" | "right", figure: PosterFigure = AnimalFigure): string {
+export function figureDataUri(animal: PosterAnimal, facing: "left" | "right", figure: PosterFigure = RigOrPlaceholder): string {
   let figureCache = figureCaches.get(figure);
   if (!figureCache) figureCaches.set(figure, (figureCache = new Map()));
   const key = `${animal.name}|${facing}`;
@@ -59,6 +78,8 @@ export async function createPosterRenderer({ figure }: { figure?: PosterFigure }
   const loaded = fonts();
   return {
     async png(copy, { red, blue, environment }) {
+      // The two rigs must be in the registry before either is drawn (an animal that has none yet is passed over and gets the placeholder).
+      await loadRigs([red.name, blue.name]);
       const tree = posterTree(copy, {
         red, blue, environment,
         figures: { red: figureDataUri(red, "right", figure), blue: figureDataUri(blue, "left", figure) },

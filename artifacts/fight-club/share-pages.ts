@@ -38,15 +38,27 @@ ${urlTags}<link rel="icon" type="image/svg+xml" href="${base}favicon.svg">
 }
 
 /**
+ * Revision of the poster's artwork: 0 while posters drew the old animal art, 1 now that they draw the rigs the page draws. Raise it
+ * whenever what a poster draws changes without its words changing.
+ */
+export const POSTER_ART_REVISION = 1;
+/**
+ * The version in the poster image URL of the share tags (`?v=`). A poster's file name never changes, and posters are cached (an hour here,
+ * longer by social sites), so the tags carry a version that moves when the poster does: with the verdict wording (which keys the narration
+ * cache too) and with the artwork. Page URLs, canonicals and og:url stay as they were.
+ */
+export const POSTER_REVISION = VERDICT_WORDING_REVISION + POSTER_ART_REVISION;
+
+/**
  * Static share landing pages let social crawlers read a bout title and poster without running
  * React. With `copy` the page previews its own poster (share/<page>.png); without it, the generic
  * og-image.png. The page means Arena unless `selection.mode` is "realistic" (the -wild pages).
  */
 export function renderSharePage(selection: ShareSelection, base: string, origin?: string, copy?: PosterCopy): string {
-  // A bout poster's text changes with the verdict wording but its file name does not, and posters are cached
-  // (an hour here, longer by social sites), so the tags carry the wording revision. Page URLs stay stable.
+  // A bout poster's text changes with the verdict wording and its picture with the artwork, but its file name does not, and posters are
+  // cached (an hour here, longer by social sites), so the tags carry the poster revision. Page URLs stay stable.
   const poster = copy
-    ? `${base}share/${sharePosterName(selection.a, selection.b, selection.environment, selection.mode)}?v=${VERDICT_WORDING_REVISION}`
+    ? `${base}share/${sharePosterName(selection.a, selection.b, selection.environment, selection.mode)}?v=${POSTER_REVISION}`
     : `${base}og-image.png`;
   const pageName = sharePageName(selection.a, selection.b, selection.environment, selection.mode);
   const title = fightTitle(selection);
@@ -75,7 +87,7 @@ export function renderDailyPage(n: number, bout: { a: string; b: string; environ
   return `${pageHead(base, {
     title,
     description: copy.description,
-    image: absoluteUrl(origin, `${base}share/${dailyPosterName(n)}?v=${VERDICT_WORDING_REVISION}`),
+    image: absoluteUrl(origin, `${base}share/${dailyPosterName(n)}?v=${POSTER_REVISION}`),
     alt: copy.alt,
     pageUrl: origin ? absoluteUrl(origin, `${base}share/${dailySharePageName(n)}`) : undefined,
   })}<body><h1>${escapeHtml(title)}</h1><p><a href="${escapeHtml(destination)}">Make your call</a></p><script>${script}</script></body></html>`;

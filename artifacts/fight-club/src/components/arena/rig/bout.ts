@@ -34,7 +34,7 @@ export function buildBout({ beats, outcome, mode, environment, red, blue }: Bout
     const seed = hash([red, blue, environment, mode, i].join("|"));
     const actor = sideOf(beat.animal);
     if (beat.action !== "finish") return { action: beat.action, actor, seed };
-    // The finish follows the verdict: the same rule arena-stage.tsx uses for who goes down.
+    // The finish follows the verdict: the favourite wins it and the other breaks off.
     const won = actor !== null && outcome.kind === "favored" && outcome.animal === beat.animal;
     if (!won) return { action: "breakoff", actor: null, seed };
     return { action: mode === "forced_fight" ? "finish" : "drive_off", actor, seed };

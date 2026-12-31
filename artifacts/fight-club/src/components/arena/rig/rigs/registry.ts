@@ -24,6 +24,13 @@ const LOADERS: Record<Species, () => Promise<Rig>> = {
 /** Read by everything that draws or moves an animal; only loaded ones are in it. */
 export const RIGS = {} as Record<Species, Rig>;
 
-export async function loadRigs(names: readonly Species[]): Promise<void> {
-  await Promise.all(names.map(async (name) => { RIGS[name] ??= await LOADERS[name](); }));
+/**
+ * Whether an animal has a rig yet, by name. A roster batch adds animals before their rigs are authored; those have none, and every
+ * page that draws an animal shows a named placeholder for them (a still) or the names alone (the bout) instead of a drawing.
+ */
+export const hasRig = (name: string): name is Species => Object.hasOwn(LOADERS, name);
+
+/** Fetch the rigs of these animals. An animal that has none yet is passed over, not an error: it simply stays out of `RIGS`; ask `hasRig` first. */
+export async function loadRigs(names: readonly string[]): Promise<void> {
+  await Promise.all(names.filter(hasRig).map(async (name) => { RIGS[name] ??= await LOADERS[name](); }));
 }
