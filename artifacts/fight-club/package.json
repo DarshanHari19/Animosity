@@ -68,7 +68,7 @@
     "react-dom": "catalog:",
     "react-hook-form": "^7.94.0",
     "react-icons": "^5.4.0",
-    "recharts": "^2.15.2",
+    "recharts": "^3.11.3",
     "satori": "^0.67.1",
     "sonner": "^2.0.7",
     "tailwind-merge": "catalog:",
