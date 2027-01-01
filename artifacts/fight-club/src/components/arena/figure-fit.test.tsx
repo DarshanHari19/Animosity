@@ -22,7 +22,7 @@ describe("rig still fit", () => {
   it("knows which animals have a rig, by name", () => {
     expect(stillSpecies({ name: "Lion" })).toBe("Lion");
     expect(stillSpecies({ name: "Komodo dragon" })).toBe("Komodo dragon");
-    expect(stillSpecies({ name: "Spotted hyena" })).toBeNull();
+    expect(stillSpecies({ name: "Fictional okapi" })).toBeNull();
     expect(stillSpecies({ name: "constructor" })).toBeNull();
     expect(stillSpecies({ name: "toString" })).toBeNull();
   });
@@ -42,7 +42,7 @@ describe("rig still fit", () => {
 
   it("never needs a reference below any drawing, the placeholder's included", () => {
     for (const species of SPECIES) expect(stillSize({ name: species })).toBeLessThanOrEqual(STILL_REFERENCE);
-    expect(stillSize({ name: "Spotted hyena" })).toBeLessThanOrEqual(STILL_REFERENCE);
+    expect(stillSize({ name: "Fictional okapi" })).toBeLessThanOrEqual(STILL_REFERENCE);
   });
 });
 
@@ -51,15 +51,15 @@ describe("an animal that has no rig yet", () => {
   const sizes = SPECIES.map((name) => stillSize({ name }));
 
   it("is sized as a typical rig is, so its placeholder is neither lost beside the others nor outgrows them", () => {
-    const size = stillSize(rigless("Spotted hyena"));
+    const size = stillSize(rigless("Fictional okapi"));
     expect(size).toBeCloseTo(Math.sqrt(PLACEHOLDER_EXTENT[0] * PLACEHOLDER_EXTENT[1]), 8);
     expect(size).toBeGreaterThan(Math.min(...sizes));
     expect(size).toBeLessThan(Math.max(...sizes));
-    expect(stillSize(rigless("Spotted hyena"))).toBe(stillSize(rigless("American plains bison")));
+    expect(stillSize(rigless("Fictional okapi"))).toBe(stillSize(rigless("Fictional lemur")));
   });
 
   it("keeps the cube-root mass ratio against every rig, whichever side it is on, and against another", () => {
-    const batch: [string, number][] = [["Spotted hyena", 60], ["Pantanal jaguar", 100], ["Gray wolf", 40], ["American plains bison", 900]];
+    const batch: [string, number][] = [["Fictional okapi", 60], ["Fictional quokka", 100], ["Fictional tapir", 40], ["Fictional lemur", 900]];
     for (const [name, mass] of batch) for (const other of [...SPECIES, ...batch.map(([n]) => n)]) {
       const otherMass = MASS[other] ?? batch.find(([n]) => n === other)![1];
       const scales = cubeRootScale(mass, otherMass);
@@ -72,6 +72,6 @@ describe("an animal that has no rig yet", () => {
 
   it("is not a rig, and is told apart from one by the registry's own list", () => {
     expect(Object.keys(STILL_EXTENT).sort()).toEqual([...SPECIES].sort());
-    for (const name of ["Spotted hyena", "Pantanal jaguar", "Gray wolf", "American plains bison"]) expect(stillSpecies({ name })).toBeNull();
+    for (const name of ["Fictional okapi", "Fictional quokka", "Fictional tapir", "Fictional lemur"]) expect(stillSpecies({ name })).toBeNull();
   });
 });

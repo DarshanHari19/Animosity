@@ -24,7 +24,7 @@ const sel = (a: string, b: string, environment: "land" | "shallow_water" | "deep
   ({ a, b, environment, mode: "forced_fight" }) as const;
 
 const decode = (uri: string) => Buffer.from(decodeURIComponent(uri).split(",")[1]!, "base64").toString("utf8");
-const hyena = { ...find("Lion"), name: "Spotted hyena", mass_kg: 60 }; // an animal that has no rig yet (the next roster batch's)
+const okapi = { ...find("Lion"), name: "Fictional okapi", mass_kg: 60 }; // an animal that has no rig yet (a fictional one: a real roster animal gets a rig later)
 
 describe("figure drawings", () => {
   beforeAll(async () => { await loadRigs(["Lion", "Hippopotamus"]); });
@@ -52,8 +52,8 @@ describe("figure drawings", () => {
   });
 
   it("draws the named placeholder for an animal that has no rig yet, in the poster's own ink", () => {
-    const svg = decode(figureDataUri(hyena, "right"));
-    expect(svg).toContain('aria-label="Spotted hyena"');
+    const svg = decode(figureDataUri(okapi, "right"));
+    expect(svg).toContain('aria-label="Fictional okapi"');
     expect(svg).toContain('viewBox="0 0 240 140"');
     expect(svg).not.toContain("<polygon");
     expect(svg).not.toContain("currentColor");
@@ -87,11 +87,11 @@ describe("poster renderer", () => {
     await renderer.png(copy, { red: find("Orca"), blue: find("Tiger"), environment: "deep_water" });
     expect(Object.keys(RIGS)).toEqual(expect.arrayContaining(["Orca", "Tiger"]));
     const loaded = Object.keys(RIGS).length;
-    const odd = boutPosterCopy(hyena, find("Lion"), sel("Spotted hyena", "Lion"), result);
-    const png = await renderer.png(odd, { red: hyena, blue: find("Lion"), environment: "land" });
+    const odd = boutPosterCopy(okapi, find("Lion"), sel("Fictional okapi", "Lion"), result);
+    const png = await renderer.png(odd, { red: okapi, blue: find("Lion"), environment: "land" });
     expect([...png.slice(0, 8)]).toEqual([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
     expect(Object.keys(RIGS)).toHaveLength(loaded);
-    expect(Object.keys(RIGS)).not.toContain("Spotted hyena");
+    expect(Object.keys(RIGS)).not.toContain("Fictional okapi");
   });
 
   it("renders different matchups, floors and the daily poster to different images", async () => {

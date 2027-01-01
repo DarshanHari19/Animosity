@@ -1,7 +1,7 @@
 // When the stage can't be had: every way it can go wrong (a load that rejects or never ends, a stage that never says it is ready, one
 // that throws while drawing) ends in the same place, once: the stand-in shows and `onError` is called, so the bout plays on without it.
 import { act, cleanup, render, screen } from "@testing-library/react";
-import { useEffect, useLayoutEffect, type ComponentProps } from "react";
+import { StrictMode, useEffect, useLayoutEffect, type ComponentProps } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { soloBout } from "./bout";
 import { LazyRigStage, READY_TIMEOUT_MS } from "./lazy-stage";
@@ -314,13 +314,14 @@ describe("the time allowed", () => {
 
 describe("an animal with no rig yet", () => {
   // A roster batch adds animals before their rigs are authored: the stage can't be had for them, and there is nothing to wait for.
-  const hyena = { name: "Spotted hyena" as never, mass_kg: 60 };
+  const okapi = { name: "Fictional okapi" as never, mass_kg: 60 };
 
   it("shows the still at once, tells the owner once, and claims and times nothing", async () => {
     const onError = vi.fn(), onReady = vi.fn();
-    render(<LazyRigStage {...props({ red: hyena, onError, onReady })} />);
+    render(<LazyRigStage {...props({ red: okapi, onError, onReady })} />);
     expect(screen.getByTestId("still")).toBeInTheDocument();
     expect(screen.queryByTestId("fallback")).toBeNull();
+    await act(async () => { await Promise.resolve(); });
     expect(onError).toHaveBeenCalledTimes(1);
     expect(seam.claims).toHaveLength(0);
     expect(vi.getTimerCount()).toBe(0);
@@ -330,18 +331,20 @@ describe("an animal with no rig yet", () => {
     expect(console.error).not.toHaveBeenCalled();
   });
 
-  it("does the same when it is the blue corner that has none", () => {
+  it("does the same when it is the blue corner that has none", async () => {
     const onError = vi.fn();
-    render(<LazyRigStage {...props({ blue: hyena, onError })} />);
+    render(<LazyRigStage {...props({ blue: okapi, onError })} />);
     expect(screen.getByTestId("still")).toBeInTheDocument();
+    await act(async () => { await Promise.resolve(); });
     expect(onError).toHaveBeenCalledTimes(1);
     expect(seam.claims).toHaveLength(0);
   });
 
   it("gives a bout after it, between animals that have rigs, a stage of its own", async () => {
     const onError = vi.fn();
-    const { rerender } = render(<LazyRigStage {...props({ red: hyena, onError })} />);
+    const { rerender } = render(<LazyRigStage {...props({ red: okapi, onError })} />);
     expect(screen.getByTestId("still")).toBeInTheDocument();
+    await act(async () => { await Promise.resolve(); });
     rerender(<LazyRigStage {...props({ onError })} />);
     expect(screen.getByTestId("fallback")).toBeInTheDocument();
     expect(claim().names).toEqual(["Lion", "Tiger"]);
@@ -350,10 +353,31 @@ describe("an animal with no rig yet", () => {
     expect(onError).toHaveBeenCalledTimes(1);
   });
 
-  it("tells the owner again for another bout of animals that have none", () => {
+  it("tells the owner again for another bout of animals that have none", async () => {
     const onError = vi.fn();
-    const { rerender } = render(<LazyRigStage {...props({ red: hyena, onError })} />);
-    rerender(<LazyRigStage {...props({ red: hyena, bout: another, onError })} />);
+    const { rerender } = render(<LazyRigStage {...props({ red: okapi, onError })} />);
+    await act(async () => { await Promise.resolve(); });
+    rerender(<LazyRigStage {...props({ red: okapi, bout: another, onError })} />);
+    await act(async () => { await Promise.resolve(); });
     expect(onError).toHaveBeenCalledTimes(2);
+  });
+
+  it("under StrictMode (every effect run, cleaned up and run again) still tells the owner exactly once, and after the replay", async () => {
+    const onError = vi.fn();
+    render(<StrictMode><LazyRigStage {...props({ red: okapi, onError })} /></StrictMode>);
+    await act(async () => { await Promise.resolve(); });
+    expect(screen.getByTestId("still")).toBeInTheDocument();
+    expect(onError).toHaveBeenCalledTimes(1);
+    expect(seam.claims).toHaveLength(0);
+    await act(async () => { await vi.advanceTimersByTimeAsync(READY_TIMEOUT_MS * 2); });
+    expect(onError).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not tell the owner of a bout that was left before the notice went out", async () => {
+    const onError = vi.fn();
+    const view = render(<LazyRigStage {...props({ red: okapi, onError })} />);
+    view.unmount();
+    await act(async () => { await Promise.resolve(); });
+    expect(onError).not.toHaveBeenCalled();
   });
 });

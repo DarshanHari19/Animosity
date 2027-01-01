@@ -5,9 +5,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import satori from "satori";
 import { initWasm, Resvg } from "@resvg/resvg-wasm";
 import { Placeholder } from "./src/components/arena/placeholder-figure";
-import { stillSpecies } from "./src/components/arena/still-fit";
+import { STILL_EXTENT } from "./src/components/arena/still-fit";
 import { RigFigure, rigFigureBottom } from "./src/components/arena/rig/rig-figure";
-import { loadRigs, RIGS } from "./src/components/arena/rig/rigs/registry";
+import { hasRig, loadRigs, RIGS } from "./src/components/arena/rig/rigs/registry";
 import type { PosterAnimal, PosterCopy } from "./src/lib/poster-copy";
 import { POSTER_HEIGHT, POSTER_WIDTH, posterTree } from "./src/lib/poster-tree";
 import type { Env } from "./src/lib/arena";
@@ -31,8 +31,10 @@ const PLACEHOLDER_INK = "#F1E6D3";
  * the same line (136 of 140, outline inside the image) whatever each frame keeps under them.
  */
 function RigOrPlaceholder({ animal, facing }: { animal: PosterAnimal; facing: "left" | "right" }) {
-  const species = stillSpecies(animal);
-  if (species === null) return createElement(Placeholder, { name: animal.name, color: PLACEHOLDER_INK });
+  // The registry says who has a rig. An animal it knows is drawn from its rig or the build fails: never a placeholder by accident.
+  if (!hasRig(animal.name)) return createElement(Placeholder, { name: animal.name, color: PLACEHOLDER_INK });
+  const species = animal.name;
+  if (!Object.hasOwn(STILL_EXTENT, species)) throw new Error(`${species} has a rig but no row in STILL_EXTENT (still-fit.ts): add its painted size before it is drawn on a poster`);
   if (!RIGS[species]) throw new Error(`The rig for ${species} is not loaded: call loadRigs before drawing a poster`);
   return createElement(RigFigure, { species, facing, viewBox: `0 ${rigFigureBottom(species) - 136} 240 140` });
 }

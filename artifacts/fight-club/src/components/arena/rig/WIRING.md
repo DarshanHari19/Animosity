@@ -246,7 +246,7 @@ Pages draw an animal's picture with `StillFigure` (`arena/still-figure.tsx`), ne
   tree out, resvg-wasm paints it), not by a server, so no response header, CSP or cache rule is involved: the PNGs are static assets under
   `share/`, served as before. `createPosterRenderer().png()` loads the two animals' rigs (`loadRigs`) before it draws; `figureDataUri` draws
   the rig through `RigFigure` standing neutral, the view shifted so the feet stand on one line (136 of 140, the outline inside the image),
-  mirrored for the blue corner. It throws if a rig that should be there is not loaded: a build must fail, not ship a poster without its picture.
+  mirrored for the blue corner. Whether an animal gets a rig or the placeholder is decided by `hasRig` alone; it throws if a registered animal has no `STILL_EXTENT` row or its rig is not loaded: a build must fail, not ship a poster without its picture (`poster.mismatch.test.tsx`).
   Figures are sized as the VS screen sizes them (`stillSize`, `STILL_REFERENCE`: the same numbers `rigFigureExtent` measures, which
   `figure-fit.test.tsx` holds to the rigs themselves), so `poster-tree.ts` stays plain data that needs no registry.
 - **The poster URL is `?v=3`.** `POSTER_REVISION` in `share-pages.ts` is the verdict wording revision plus `POSTER_ART_REVISION` (1: the rigs),
@@ -254,7 +254,7 @@ Pages draw an animal's picture with `StillFigure` (`arena/still-figure.tsx`), ne
 - **An animal with no rig is a case, not an error.** `hasRig(name)` (registry) says whether there is one, and `loadRigs` passes over a name
   that has none instead of throwing. Then: `StillFigure` shows the named placeholder at once and loads nothing; `claimBout` with such an
   animal rejects its `ready` at once, with nothing fetched, held or remembered; `LazyRigStage` shows its `still` from the first render and
-  calls `onError` once for the bout (no claim, no 8 s wait), so `BoutStage` shows its names-and-banner still and starts the clock the way a
+  calls `onError` once for the bout from a microtask that its effect's cleanup cancels (so StrictMode's mount, cleanup, mount still gives exactly one `onError` and one verdict; no claim, no 8 s wait), so `BoutStage` shows its names-and-banner still and starts the clock the way a
   failed load does; posters draw the placeholder, in the poster's own ink. The page's own text names the animal wherever it is shown.
 - **The placeholder** (`placeholder-figure.tsx`) is the loading placeholder kept: the same 240 x 140 box with the animal's name as its
   accessible name and a faint ground shadow, nothing that could be mistaken for the animal. It stands in for a load that failed, a stall past
@@ -262,10 +262,16 @@ Pages draw an animal's picture with `StillFigure` (`arena/still-figure.tsx`), ne
   the names and the banner (`StageStill`); it was never the old drawing.
 - **What went.** `ArenaStage` and `AnimalFigure` (and the CSS only they used: the old floors, `.fighter*`, the `fx-*` effects, the hit marks),
   `FIGURE_SPAN`, `fallbackScale`, `standInReach`, `columnReduction`, the stand-in scaling in `StillFigure` (`matchRig`, `onStandIn`), the
-  `.vs-figbox` clip (the box keeps its height and its bottom-aligned figure), `scripts/measure-figures.mjs`, and the lab's "current vs new" view.
+  `.vs-figbox` clip, padding and negative margins (the box keeps its height, its bottom-aligned figure and `width: 100%`: without the width each
+  box shrinks to its figure inside the centring flex parent and the two `stillSize` percentages resolve against different bases, which loses
+  the mass ratio; `vs-stage.test.tsx` holds the rule), `scripts/measure-figures.mjs`, and the lab's "current vs new" view.
   `Phase` moved to `clock.ts`, which is where the clock's phases are defined.
-- **Adding an animal takes four things** (a `rigs/` file, `registry.ts`, `rigs/index.ts`, and a `STILL_EXTENT` row in `still-fit.ts`): until the
-  last is there the stills show its placeholder, and `figure-fit.test.tsx` fails if the rows and the registry disagree.
+- **Adding an animal takes five things:** a `rigs/` file; the registry (`LOADERS` in `rigs/registry.ts`, and `rigs/index.ts`); the `Species`
+  union in `rig/types.ts`; and a row in the extent table (`STILL_EXTENT` in `still-fit.ts`, which is not the registry: it sizes the stills and
+  posters). Until the rig is registered every still, the live stage and the poster show the placeholder. A registered animal with no extent row
+  (or a poster whose rig did not load) is a bug, not a placeholder: `poster.ts` throws, so the build fails. `roster-has-rigs.test.tsx` is the
+  roster gate: it fails, naming the animals, while any animal in `traits.json` lacks a rig or an extent row, so a roster batch can't ship
+  before its rigs; a permanent test for the rig-less case uses a fictional animal, never a roster name.
 
 ## Preparation
 
@@ -316,7 +322,8 @@ commit before it:
 
 ## Contact rules a new rig has to meet
 
-- A new animal is one file in `rigs/`, a loader line in `rigs/registry.ts`, a line in `rigs/index.ts` and a `STILL_EXTENT` row in `still-fit.ts`.
+- A new animal is one file in `rigs/`, a loader line in `rigs/registry.ts`, a line in `rigs/index.ts`, the name in the `Species` union in
+  `rig/types.ts`, and a `STILL_EXTENT` row (the extent table, not the registry) in `still-fit.ts`.
   Its own moves go in its `signature`.
 - Every grapple `strike` anchor is required and needs a limb in `chains`. A two-handed clinch lists two.
 - Every other attack lists exactly one `strike` anchor.
@@ -502,7 +509,7 @@ loudly, and a rig that declares too much hides a fault. Declare the least that i
 
 **Before wiring a new animal**
 
-- Register it (`rigs/registry.ts`, `rigs/index.ts`); the pairing tests then run it against every animal on
+- Register it (`rigs/registry.ts`, `rigs/index.ts`, the `Species` union in `rig/types.ts`, and the `STILL_EXTENT` row in `still-fit.ts`); the pairing tests then run it against every animal on
   every floor, at both sizes. Give it a `body` type; `hold-look.test.tsx` then judges its hold against every other rig.
   Run `pnpm test` and, narrowed to the new animal (`RIG_PAIRS="New animal"`), `pnpm test:rig-sweep` and `pnpm test:rig-dense`; the
   jobs on GitHub run all of it. Then look at `holds-*`, `locks-*`, `charge-*` and `dodge-*` sheets for it.

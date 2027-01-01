@@ -10,6 +10,7 @@ import { StillFigure } from "./still-figure";
 import { forgetStills } from "./still-load";
 import { VsStage } from "./vs-stage";
 import * as drawing from "./rig/still-kit";
+import { hasRig } from "./rig/rigs/registry";
 
 const actual = vi.hoisted(() => ({ RigFigure: null as unknown as typeof import("./rig/still-kit").RigFigure, rigFigureBottom: null as unknown as typeof import("./rig/still-kit").rigFigureBottom }));
 vi.mock("./rig/still-kit", async (original) => {
@@ -76,14 +77,16 @@ describe("a figure that throws while it is drawn", () => {
 });
 
 describe("the pages around a figure that throws", () => {
-  it("keep the picker's twelve buttons, picking, and the other eleven rigs", async () => {
+  it("keep the picker's buttons, picking, and the other rigs", async () => {
     breakDrawing(["Lion"]);
     const onPick = vi.fn();
     render(<FighterGrid list={roster} a="" b="" onPick={onPick} />);
     const group = screen.getByRole("group", { name: "Fighters" });
-    await waitFor(() => expect(document.querySelectorAll('[data-still="rig"]')).toHaveLength(11), { timeout: 15000 });
-    expect(document.querySelectorAll('[data-still="fallback"]')).toHaveLength(1);
-    expect(within(group).getAllByRole("button")).toHaveLength(12);
+    // Every rigged animal but Lion is drawn; Lion, and any animal with no rig yet, is the placeholder.
+    const rigged = roster.filter((x) => hasRig(x.name)).length;
+    await waitFor(() => expect(document.querySelectorAll('[data-still="rig"]')).toHaveLength(rigged - 1), { timeout: 15000 });
+    expect(document.querySelectorAll('[data-still="fallback"]')).toHaveLength(roster.length - rigged + 1);
+    expect(within(group).getAllByRole("button")).toHaveLength(roster.length);
     fireEvent.click(within(group).getByRole("button", { name: "Lion" }));
     expect(onPick).toHaveBeenCalledWith("Lion");
   });

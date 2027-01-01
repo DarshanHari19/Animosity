@@ -71,11 +71,11 @@ describe("poster tree", () => {
   });
 
   it("sizes an animal that has no rig yet as a typical rig, in the cube-root mass ratio, and never fails", () => {
-    const hyena = { ...find("Lion"), name: "Spotted hyena", mass_kg: 60 };
-    const tree = posterTree(boutPosterCopy(hyena, find("Lion"), { ...sel, a: "Spotted hyena", b: "Lion" }, result), { red: hyena, blue: find("Lion"), figures, environment: "land" });
+    const okapi = { ...find("Lion"), name: "Fictional okapi", mass_kg: 60 };
+    const tree = posterTree(boutPosterCopy(okapi, find("Lion"), { ...sel, a: "Fictional okapi", b: "Lion" }, result), { red: okapi, blue: find("Lion"), figures, environment: "land" });
     const [r, b] = images(tree).map((n) => Number(n.props.width));
-    const [rs, bs] = cubeRootScale(hyena.mass_kg, find("Lion").mass_kg);
-    const [rf, bf] = fitFigureScales([rs, bs], [stillSize(hyena), stillSize(find("Lion"))], STILL_REFERENCE);
+    const [rs, bs] = cubeRootScale(okapi.mass_kg, find("Lion").mass_kg);
+    const [rf, bf] = fitFigureScales([rs, bs], [stillSize(okapi), stillSize(find("Lion"))], STILL_REFERENCE);
     expect(r! / b!).toBeCloseTo(rf / bf, 1);
     expect(Math.max(r!, b!)).toBeLessThanOrEqual(420);
   });

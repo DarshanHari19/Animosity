@@ -104,7 +104,7 @@ export function cubeRootScale(massA: number, massB: number): [number, number] {
 
 /**
  * Turns cube-root scales into width fractions (0..1] of the figure box for drawings whose painted
- * sizes differ. `sizes` are the drawings' own linear sizes (see `figureSize`). Each scale is
+ * sizes differ. `sizes` are the drawings' own painted sizes (`stillSize`'s extents in still-fit.ts, which `rigFigureExtent` measures). Each scale is
  * multiplied by (reference size / this drawing's size), so scale x drawn size, the visible size,
  * keeps the cube-root mass ratio; then the pair is divided by its largest value so the bigger
  * figure never exceeds the box. That last step keeps the ratio between the two figures.

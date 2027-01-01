@@ -142,7 +142,7 @@ export default function RigLab() {
     <main className="rl-page">
       <header className="rl-head">
         <h1>Rig lab</h1>
-        <p>Prototype, not wired into the live bout. <a href="?view=sheet">Pose sheets</a></p>
+        <p>Where the rigs are tried and looked at; the live bout, the stills and the posters draw the same rigs. <a href="?view=sheet">Pose sheets</a></p>
       </header>
       <div className="rl-picks">
         {picker<Species>("red", "red corner", red, SPECIES, setRed)}
