@@ -2,7 +2,8 @@
  * The playhead contract: one time in ms for a whole bout, with the live bout's beat and phase timing
  * (bout-stage.tsx). Everything on screen is derived from this reading, so nothing can drift.
  */
-import type { Phase } from "../arena-stage";
+/** The four moments a beat plays as, and the hold that follows the last beat. */
+export type Phase = "approach" | "contact" | "recoil" | "settle" | "hold";
 
 export const PHASE_MS = 750;
 export const BEAT_MS = 4 * PHASE_MS;

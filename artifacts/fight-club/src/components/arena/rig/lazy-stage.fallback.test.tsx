@@ -311,3 +311,49 @@ describe("the time allowed", () => {
     expect(READY_TIMEOUT_MS).toBeLessThanOrEqual(10_000);
   });
 });
+
+describe("an animal with no rig yet", () => {
+  // A roster batch adds animals before their rigs are authored: the stage can't be had for them, and there is nothing to wait for.
+  const hyena = { name: "Spotted hyena" as never, mass_kg: 60 };
+
+  it("shows the still at once, tells the owner once, and claims and times nothing", async () => {
+    const onError = vi.fn(), onReady = vi.fn();
+    render(<LazyRigStage {...props({ red: hyena, onError, onReady })} />);
+    expect(screen.getByTestId("still")).toBeInTheDocument();
+    expect(screen.queryByTestId("fallback")).toBeNull();
+    expect(onError).toHaveBeenCalledTimes(1);
+    expect(seam.claims).toHaveLength(0);
+    expect(vi.getTimerCount()).toBe(0);
+    await act(async () => { await vi.advanceTimersByTimeAsync(READY_TIMEOUT_MS * 2); });
+    expect(onError).toHaveBeenCalledTimes(1);
+    expect(onReady).not.toHaveBeenCalled();
+    expect(console.error).not.toHaveBeenCalled();
+  });
+
+  it("does the same when it is the blue corner that has none", () => {
+    const onError = vi.fn();
+    render(<LazyRigStage {...props({ blue: hyena, onError })} />);
+    expect(screen.getByTestId("still")).toBeInTheDocument();
+    expect(onError).toHaveBeenCalledTimes(1);
+    expect(seam.claims).toHaveLength(0);
+  });
+
+  it("gives a bout after it, between animals that have rigs, a stage of its own", async () => {
+    const onError = vi.fn();
+    const { rerender } = render(<LazyRigStage {...props({ red: hyena, onError })} />);
+    expect(screen.getByTestId("still")).toBeInTheDocument();
+    rerender(<LazyRigStage {...props({ onError })} />);
+    expect(screen.getByTestId("fallback")).toBeInTheDocument();
+    expect(claim().names).toEqual(["Lion", "Tiger"]);
+    await arrive();
+    expect(screen.getByTestId("fake-stage")).toBeInTheDocument();
+    expect(onError).toHaveBeenCalledTimes(1);
+  });
+
+  it("tells the owner again for another bout of animals that have none", () => {
+    const onError = vi.fn();
+    const { rerender } = render(<LazyRigStage {...props({ red: hyena, onError })} />);
+    rerender(<LazyRigStage {...props({ red: hyena, bout: another, onError })} />);
+    expect(onError).toHaveBeenCalledTimes(2);
+  });
+});

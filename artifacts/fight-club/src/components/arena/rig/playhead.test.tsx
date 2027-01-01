@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { PHASES } from "../arena-stage";
 import { BEAT_MS as LIVE_BEAT_MS, HOLD_MS as LIVE_HOLD_MS, PHASE_MS as LIVE_PHASE_MS } from "../bout-stage";
 import { BEAT_MS, CLOCK_PHASES, HOLD_MS, PHASE_MS, readClock, totalMs } from "./clock";
 import { crank } from "./crank";
@@ -17,7 +16,7 @@ function make(beats = 3) {
 describe("clock", () => {
   it("uses the live bout's beat, phase and hold timing", () => {
     expect([PHASE_MS, BEAT_MS, HOLD_MS]).toEqual([LIVE_PHASE_MS, LIVE_BEAT_MS, LIVE_HOLD_MS]);
-    expect(CLOCK_PHASES).toEqual(PHASES);
+    expect(CLOCK_PHASES).toEqual(["approach", "contact", "recoil", "settle"]);
     expect(totalMs(3)).toBe(3 * LIVE_BEAT_MS + LIVE_HOLD_MS);
     expect(totalMs(0)).toBe(0);
   });

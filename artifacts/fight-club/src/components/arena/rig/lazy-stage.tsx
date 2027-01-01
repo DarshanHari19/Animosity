@@ -9,6 +9,7 @@
 import { Component, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import type { RigStage } from "./rig-stage";
 import { claimBout } from "./preload";
+import { hasRig } from "./rigs/registry";
 import type { Species } from "./types";
 
 export { claimBout, loadBout } from "./preload";
@@ -60,6 +61,8 @@ export function LazyRigStage({ fallback = null, still, onError, onReady, ...prop
   const terrain = bout.terrain;
   // What a load is for: the two animals on a floor. A stage that was fetched for another key is not this one's.
   const key = `${red}|${blue}/${terrain}`;
+  // An animal with no rig yet has no stage to wait for: the still shows from the first render, and the owner is told, once for each bout.
+  const unrigged = !hasRig(red) || !hasRig(blue);
   const [fetched, setFetched] = useState<{ Stage: typeof RigStage; key: string } | null>(null);
   const [gaveUp, setGaveUp] = useState<Show | null>(null);
   const latest = useRef({ onError, onReady });
@@ -102,6 +105,7 @@ export function LazyRigStage({ fallback = null, still, onError, onReady, ...prop
   useEffect(() => {
     // A stage that was kept can fail to draw the very first render of a bout, and give up before this has run: nothing is claimed or timed then.
     if (show.failed) return;
+    if (unrigged) { giveUp(show); return; }
     if (!show.ready) show.timer = setTimeout(() => giveUp(show), READY_TIMEOUT_MS);
     const claim = claimBout([red, blue], terrain);
     let held = true;
@@ -114,9 +118,9 @@ export function LazyRigStage({ fallback = null, still, onError, onReady, ...prop
       clearTimeout(show.timer);
       show.letGo?.();
     };
-  }, [show, red, blue, terrain, key, giveUp]);
+  }, [show, red, blue, terrain, key, giveUp, unrigged]);
 
-  if (gaveUp === show) return still ?? <p data-testid="rig-static">{red} against {blue}</p>;
+  if (unrigged || gaveUp === show) return still ?? <p data-testid="rig-static">{red} against {blue}</p>;
   if (fetched?.key !== key) return fallback;
   return <Boundary resetKey={show} onCrash={() => giveUp(show)}><fetched.Stage {...props} onReady={show.onReady} /></Boundary>;
 }

@@ -1,5 +1,5 @@
 // A picture that cannot be drawn is a picture that is not there, not a page that is not there: when the drawing throws (a rig's own
-// code, or measuring where its feet stand), that figure shows the old drawing and everything around it carries on.
+// code, or measuring where its feet stand), that figure shows the named placeholder and everything around it carries on.
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Animal } from "@workspace/api-client-react";
@@ -45,12 +45,13 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 describe("a figure that throws while it is drawn", () => {
-  it("shows the old drawing, named, and leaves its neighbour as a rig", async () => {
+  it("shows the named placeholder and leaves its neighbour as a rig", async () => {
     breakDrawing(["Lion"]);
     render(<><StillFigure animal={lion} /><StillFigure animal={tiger} /></>);
     await waitFor(() => expect(stateOf("Tiger")).toBe("rig"), { timeout: 8000 });
     expect(stateOf("Lion")).toBe("fallback");
-    expect(screen.getByRole("img", { name: "Lion" }).getAttribute("data-body")).toBe("cat");
+    expect(screen.getByRole("img", { name: "Lion" }).hasAttribute("data-body")).toBe(false);
+    expect(screen.getByRole("img", { name: "Lion" }).querySelectorAll("polygon")).toHaveLength(0);
     expect(screen.getByRole("img", { name: "Lion" }).getAttribute("viewBox")).toBe("0 0 240 140");
   });
 

@@ -124,48 +124,42 @@ describe("StillFigure", () => {
     expect(screen.getByRole("img", { name: "Tiger" })).toBeInTheDocument();
   });
 
-  it("falls back to the old drawing when the animals cannot be loaded, keeping its name and size", async () => {
+  it("falls back to the named placeholder when the animals cannot be loaded, in the same box and with the same name", async () => {
     vi.mocked(kit.loadRigs).mockRejectedValueOnce(new Error("offline"));
     const { container } = render(<StillFigure animal={lion} />);
+    const waiting = screen.getByRole("img", { name: "Lion" });
     await waitFor(() => expect(state(container)).toBe("fallback"), { timeout: 8000 });
-    const old = screen.getByRole("img", { name: "Lion" });
-    expect(old.getAttribute("data-body")).toBe("cat");
-    expect(old.getAttribute("viewBox")).toBe("0 0 240 140");
+    const placeholder = screen.getByRole("img", { name: "Lion" });
+    expect(placeholder.getAttribute("viewBox")).toBe("0 0 240 140");
+    expect(placeholder.getAttribute("style")).toBe(waiting.getAttribute("style"));
+    expect(placeholder.hasAttribute("data-body"), "the old drawing is gone").toBe(false);
+    expect(placeholder.querySelectorAll("polygon")).toHaveLength(0);
   });
 
-  it("falls back, facing the right way, and tries again on the next mount", async () => {
+  it("falls back, and tries again on the next mount", async () => {
     vi.mocked(kit.loadRigs).mockRejectedValueOnce(new Error("offline"));
     const first = render(<StillFigure animal={lion} facing="left" />);
     await waitFor(() => expect(state(first.container)).toBe("fallback"), { timeout: 8000 });
-    expect(first.container.querySelector("svg > g")?.getAttribute("transform")).toBe("translate(240 0) scale(-1 1)");
     first.unmount();
     const { container } = render(<StillFigure animal={lion} />);
     expect(state(container)).toBe("loading");
     await waitFor(() => expect(state(container)).toBe("rig"), { timeout: 8000 });
   });
 
-  it("falls back at once for an animal that has no rig yet, and loads nothing", () => {
+  it("shows the named placeholder at once for an animal that has no rig yet, and loads nothing", () => {
     const { container } = render(<StillFigure animal={hyena} />);
     expect(state(container)).toBe("fallback");
-    expect(screen.getByRole("img", { name: "Spotted hyena" })).toBeInTheDocument();
+    const placeholder = screen.getByRole("img", { name: "Spotted hyena" });
+    expect(placeholder.getAttribute("viewBox")).toBe("0 0 240 140");
+    expect(placeholder.hasAttribute("data-body")).toBe(false);
     expect(kit.loadRigs).not.toHaveBeenCalled();
   });
 
-  it("tells the page when the old drawing stands in for a rig it was asked to match, and when it does not", async () => {
-    const seen: boolean[] = [];
-    vi.mocked(kit.loadRigs).mockRejectedValueOnce(new Error("offline"));
-    const { unmount } = render(<StillFigure animal={lion} matchRig onStandIn={(v) => seen.push(v)} />);
-    expect(seen.at(-1) ?? false).toBe(false);
-    await waitFor(() => expect(seen.at(-1)).toBe(true), { timeout: 8000 });
-    unmount();
-    expect(seen.at(-1), "gone, it stands in no more").toBe(false);
-    seen.length = 0;
-    const ok = render(<StillFigure animal={tiger} matchRig onStandIn={(v) => seen.push(v)} />);
-    await waitFor(() => expect(state(ok.container)).toBe("rig"), { timeout: 8000 });
-    expect(seen.every((v) => !v)).toBe(true);
-    const hyenaSeen: boolean[] = [];
-    render(<StillFigure animal={hyena} matchRig onStandIn={(v) => hyenaSeen.push(v)} />);
-    expect(hyenaSeen.every((v) => !v), "an animal that has no rig is not standing in for one").toBe(true);
+  it("does the same for each animal of the next roster batch, and for a name that is an object's own key", () => {
+    const { container } = render(<>{["Pantanal jaguar", "Gray wolf", "American plains bison", "constructor", "__proto__"].map((name) => <StillFigure key={name} animal={{ name, primary_weapon: "bite" }} />)}</>);
+    expect([...container.querySelectorAll("[data-still]")].map((el) => el.getAttribute("data-still"))).toEqual(Array(5).fill("fallback"));
+    for (const name of ["Pantanal jaguar", "Gray wolf", "American plains bison", "constructor", "__proto__"]) expect(screen.getByRole("img", { name })).toBeInTheDocument();
+    expect(kit.loadRigs).not.toHaveBeenCalled();
   });
 
   it("frames the three states alike", async () => {

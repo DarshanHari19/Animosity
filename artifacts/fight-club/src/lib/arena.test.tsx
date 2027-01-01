@@ -1,7 +1,5 @@
-import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { applyTilePick, callLabel, scoreCall, SUGGESTED_MATCHUP, cubeRootScale, edgeSide, readFact, readSelectionFromUrl, selectionSearch, signed, signedFactor, skipsBout } from "./arena";
-import { AnimalFigure, bodyTypeFor } from "@/components/arena/animal-figure";
 import { responseFixture } from "@/test/fixtures";
 
 describe("arena helpers", () => {
@@ -54,18 +52,6 @@ describe("arena helpers", () => {
     expect(skipsBout(responseFixture({ kind: "no_contest" }))).toBe(true);
     expect(skipsBout(responseFixture())).toBe(false);
     expect(skipsBout({ ...responseFixture(), beats: [], narration_status: "unavailable" })).toBe(false);
-  });
-
-  it("draws six original body types, with a horn only for the rhinoceros", () => {
-    const names = ["Lion", "Grizzly bear", "Gorilla", "Hippopotamus", "Rhinoceros", "Saltwater crocodile", "Great white shark"];
-    expect(names.map((name) => bodyTypeFor({ name, primary_weapon: "bite" }).type))
-      .toEqual(["cat", "bear", "ape", "heavy", "heavy", "reptile", "shark"]);
-    const { container, unmount } = render(<AnimalFigure animal={{ name: "Rhinoceros", primary_weapon: "horns" }} />);
-    expect(container.querySelector('[data-part="horn"]')).not.toBeNull();
-    expect(screen.getByRole("img", { name: "Rhinoceros" })).toBeInTheDocument();
-    unmount();
-    const hippo = render(<AnimalFigure animal={{ name: "Hippopotamus", primary_weapon: "bite" }} />);
-    expect(hippo.container.querySelector('[data-part="horn"]')).toBeNull();
   });
 });
 

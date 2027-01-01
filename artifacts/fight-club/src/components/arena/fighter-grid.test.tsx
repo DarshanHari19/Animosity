@@ -127,25 +127,21 @@ describe("FighterGrid stills", () => {
     expect(onPick).toHaveBeenCalledTimes(2);
   });
 
-  it("is never blank or broken when the rigs cannot be loaded: every tile shows the old drawing and still picks", async () => {
+  it("is never blank or broken when the rigs cannot be loaded: every tile shows its named placeholder and still picks", async () => {
     vi.mocked(kit.loadRigs).mockRejectedValue(new Error("offline"));
     const onPick = vi.fn();
     render(<FighterGrid list={roster} a="" b="" onPick={onPick} />);
     await waitFor(() => expect(states()).toEqual(Array(12).fill("fallback")), { timeout: 8000 });
-    for (const el of art()) expect(el.querySelector("svg")!.getAttribute("viewBox")).toBe("0 0 240 140");
-    expect(art().map((el) => el.querySelector("svg")!.getAttribute("data-body"))).not.toContain(null);
+    for (const el of art()) {
+      expect(el.querySelector("svg")!.getAttribute("viewBox")).toBe("0 0 240 140");
+      expect(el.querySelector("svg")!.hasAttribute("data-body"), "the old drawing is gone").toBe(false);
+      expect(el.querySelector("svg")!.getAttribute("aria-label")).toBeTruthy();
+    }
     fireEvent.click(screen.getByTestId("tile-lion"));
     expect(onPick).toHaveBeenCalledWith("Lion");
   });
 
-  it("shows the old drawing as it always was in a tile, not resized to the rig: it would hang over the edge of a tile that is only as wide as the box", async () => {
-    vi.mocked(kit.loadRigs).mockRejectedValue(new Error("offline"));
-    render(<FighterGrid list={roster} a="" b="" onPick={() => {}} />);
-    await waitFor(() => expect(states()).toEqual(Array(12).fill("fallback")), { timeout: 8000 });
-    for (const el of art()) expect(el.querySelector<HTMLElement>("[data-still] > span")!.style.transform, el.textContent ?? "").toBe("");
-  });
-
-  it("uses the old drawing, at once, for an animal that has no rig yet", () => {
+  it("shows the named placeholder, at once, for an animal that has no rig yet", () => {
     const hyena: Animal = { ...roster[0]!, name: "Spotted hyena" };
     render(<FighterGrid list={[hyena]} a="" b="" onPick={() => {}} />);
     expect(states()).toEqual(["fallback"]);

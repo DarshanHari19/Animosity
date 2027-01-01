@@ -65,7 +65,7 @@ describe("DailyCard", () => {
     expect(card.textContent).not.toMatch(/favou?red|wins?\b|beats|knock|ko\b|verdict/i);
   });
 
-  it("falls back to the old drawings, in the same boxes, when the rigs cannot be loaded", async () => {
+  it("falls back to the named placeholders, in the same boxes, when the rigs cannot be loaded", async () => {
     vi.mocked(kit.loadRigs).mockRejectedValue(new Error("offline"));
     render(<DailyCard list={todaysList()} onOpen={() => {}} />);
     await waitFor(() => expect(document.querySelectorAll('[data-still="fallback"]')).toHaveLength(2), { timeout: 8000 });
