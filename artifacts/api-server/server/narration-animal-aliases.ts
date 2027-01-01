@@ -27,22 +27,22 @@ const escapeSpelling = (spelling: string) => spelling.replace(/[.*+?^${}()|[\]\\
 const normalise = (text: string) => text.replace(/\s+/g, " ").toLowerCase();
 
 /**
- * Rewrites every mention of `name` in `clause`, by its full name or by any short form on the list, to its full name, so that a pattern
- * built from the full name ("Hippopotamus wins") recognises "The hippo wins." exactly as it recognises "The Hippopotamus wins.". Nothing
- * else in the clause changes. Read from the alias list on each call, so a short form added to the list is covered.
+ * Rewrites every mention of `name` by one of its short forms on the list ("the hippo") to its full name, so that a pattern built from
+ * the full name ("Hippopotamus wins") recognises "The hippo wins." exactly as it recognises "The Hippopotamus wins.". Nothing else in
+ * the clause changes. The list is read on each call, so a short form added to it is covered.
  *
- * `rival` is the other animal of the matchup. Both animals' spellings are searched together, longest first, so "the polar bear" is the
- * Polar bear, never the "bear" inside it that the Grizzly bear also answers to. A spelling both animals answer to ("bear") is the
- * animal only when `sharedIsName` is true (an even outcome, where either could be the one named). Otherwise it is left as written,
- * because it may be the other animal, the one the outcome names, and a correct winner must not be rejected for it.
+ * Full names are never rewritten or normalised: the pattern that follows matches them exactly as it always has (so "Grizzly  bear"
+ * with two spaces is still not "Grizzly bear"). They only take part in the search, to shield what is inside them. `rival` is the
+ * other animal of the matchup. Both animals' spellings are searched together, longest first, so "the polar bear" is read as the
+ * Polar bear's full name and left alone, never mistaken for the "bear" inside it. A short form both animals answer to ("bear") is
+ * `name`'s as well as the rival's, and is rewritten: a claim whose subject is only that word is rejected whichever of the two
+ * animals the outcome names (owner decision, 2026-12-29; METHODOLOGY.md). A short form only `rival` answers to is left as written.
  */
-export function withFullName(clause: string, name: string, rival: string, sharedIsName: boolean): string {
-  const own = new Set(namesAndAliases(name).map(normalise));
-  const others = new Set(rival === name ? [] : namesAndAliases(rival).map(normalise));
-  const spellings = [...new Set([...own, ...others])].sort((left, right) => right.length - left.length);
+export function withFullName(clause: string, name: string, rival: string): string {
+  const fullNames = new Set([name, rival].map(normalise));
+  const shortForms = new Set((animalAliases[name] ?? []).map(normalise).filter(form => !fullNames.has(form)));
+  const spellings = [...new Set([...namesAndAliases(name), ...(rival === name ? [] : namesAndAliases(rival))].map(normalise))]
+    .sort((left, right) => right.length - left.length);
   const pattern = new RegExp(`(?<!\\w)(?:${spellings.map(escapeSpelling).join("|")})(?!\\w)`, "gi");
-  return clause.replace(pattern, (found) => {
-    const spelling = normalise(found);
-    return own.has(spelling) && (sharedIsName || !others.has(spelling)) ? name : found;
-  });
+  return clause.replace(pattern, (found) => shortForms.has(normalise(found)) ? name : found);
 }

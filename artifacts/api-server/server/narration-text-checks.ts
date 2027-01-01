@@ -18,10 +18,10 @@ const percentage = /[%％]|\b(?:percent(?:age|ages|s|ile|iles)?|per[\s-]+cent|pc
 const positiveClaim = /\b(?:wins?|won|winner|victor|victorious|victory|prevails?|prevailed|defeats?|defeated|favored)\b/i;
 const negated = /\b(?:no|not|never|neither|without)\b/i;
 
-/** `rival` is the other animal; `sharedIsName` says whether a short form both animals answer to counts as `name` (see `withFullName`). */
-function namesWinner(source: string, name: string, rival: string, sharedIsName: boolean): boolean {
+/** `rival` is the other animal of the matchup; a short form of `name` counts as `name` (see `withFullName`). */
+function namesWinner(source: string, name: string, rival: string): boolean {
   if (negated.test(source)) return false;
-  const clause = withFullName(source, name, rival, sharedIsName);
+  const clause = withFullName(source, name, rival);
   const animal = `\\b${escapeRegex(name)}\\b`;
   return new RegExp(`${animal}(?:\\s+(?:clearly|decisively|ultimately))?\\s+` +
     `(?:(?:is|was|becomes|became|emerges|emerged|remains|stands)(?:\\s+(?:as|the|clear|sole))*\\s+)?` +
@@ -47,14 +47,14 @@ export function narrationTextChecks(
     const clauses = beat.text.split(/[.!?;,]/);
     if (result.outcome.kind === "even") {
       const winnerClaim = clauses.some((clause) => !negated.test(clause) &&
-        (positiveClaim.test(clause) || [a.name, b.name].some(name => namesWinner(clause, name, name === a.name ? b.name : a.name, true))));
+        (positiveClaim.test(clause) || [a.name, b.name].some(name => namesWinner(clause, name, name === a.name ? b.name : a.name))));
       if (winnerClaim) {
         messages.push("An even matchup may not name a winner.");
       }
     } else if (result.outcome.kind === "favored") {
       const favored = result.outcome.animal;
       if ([a.name, b.name].filter((name) => name !== favored)
-        .some((name) => clauses.some((clause) => namesWinner(clause, name, favored, false)))) {
+        .some((name) => clauses.some((clause) => namesWinner(clause, name, favored)))) {
         messages.push("A beat names the other animal as winning.");
       }
     }
