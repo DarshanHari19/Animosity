@@ -1,6 +1,7 @@
 import type { Animal, Beat, MatchupResult } from "./schemas";
 import type { FailureCheck } from "./narration-diagnostics";
 import { withoutPostureHalf } from "./narration-number-wording";
+import { withFullName } from "./narration-animal-aliases";
 
 const forbiddenNumbers = /\b(?:zero|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million|billion|trillion|half|quarter)\b/i;
 const forbiddenWording = /\b(?:sources?|sourced|unsourced|tiers?|unverified|unavailable|unknown|excluded|unscored)\b|\bmissing\s+(?:data|traits?|values?|measurements?|sources?|evidence|factors?)\b|\b(?:not|cannot|could not|can't|couldn't)\s+(?:be\s+)?(?:compared|scored|counted|included)\b/i;
@@ -17,8 +18,10 @@ const percentage = /[%％]|\b(?:percent(?:age|ages|s|ile|iles)?|per[\s-]+cent|pc
 const positiveClaim = /\b(?:wins?|won|winner|victor|victorious|victory|prevails?|prevailed|defeats?|defeated|favored)\b/i;
 const negated = /\b(?:no|not|never|neither|without)\b/i;
 
-function namesWinner(clause: string, name: string): boolean {
-  if (negated.test(clause)) return false;
+/** `rival` is the other animal of the matchup; a short form of `name` counts as `name` (see `withFullName`). */
+function namesWinner(source: string, name: string, rival: string): boolean {
+  if (negated.test(source)) return false;
+  const clause = withFullName(source, name, rival);
   const animal = `\\b${escapeRegex(name)}\\b`;
   return new RegExp(`${animal}(?:\\s+(?:clearly|decisively|ultimately))?\\s+` +
     `(?:(?:is|was|becomes|became|emerges|emerged|remains|stands)(?:\\s+(?:as|the|clear|sole))*\\s+)?` +
@@ -44,14 +47,14 @@ export function narrationTextChecks(
     const clauses = beat.text.split(/[.!?;,]/);
     if (result.outcome.kind === "even") {
       const winnerClaim = clauses.some((clause) => !negated.test(clause) &&
-        (positiveClaim.test(clause) || [a.name, b.name].some(name => namesWinner(clause, name))));
+        (positiveClaim.test(clause) || [a.name, b.name].some(name => namesWinner(clause, name, name === a.name ? b.name : a.name))));
       if (winnerClaim) {
         messages.push("An even matchup may not name a winner.");
       }
     } else if (result.outcome.kind === "favored") {
       const favored = result.outcome.animal;
       if ([a.name, b.name].filter((name) => name !== favored)
-        .some((name) => clauses.some((clause) => namesWinner(clause, name)))) {
+        .some((name) => clauses.some((clause) => namesWinner(clause, name, favored)))) {
         messages.push("A beat names the other animal as winning.");
       }
     }
