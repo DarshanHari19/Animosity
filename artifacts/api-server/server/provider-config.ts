@@ -86,8 +86,13 @@ export function startupConfigWarnings(env: Env): string[] {
   if (model !== undefined && !MODEL_PATTERN.test(model)) {
     warnings.push(`NARRATION_MODEL is not a valid model ID; using the default ${DEFAULT_NARRATION_MODEL}.`);
   }
-  for (const name of ["ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_CUSTOM_HEADERS"]) {
-    if (read(env, name)) warnings.push(`${name} is set; the Anthropic SDK reads it and adds request headers. Unset it unless intended.`);
+  // ANTHROPIC_AUTH_TOKEN is never read: the client is given the API key explicitly. The SDK does read
+  // ANTHROPIC_CUSTOM_HEADERS, but the narrator sends exactly five headers (accept, content-type, user-agent,
+  // anthropic-version, x-api-key), each with a value of its own (see anthropic-provider.ts), so the variable changes
+  // nothing that is sent. One thing it can still do: a malformed value (an empty Authorization, a bad header name)
+  // makes the SDK throw before a request, which fails that narration attempt and spends its reservation.
+  if (read(env, "ANTHROPIC_CUSTOM_HEADERS")) {
+    warnings.push("ANTHROPIC_CUSTOM_HEADERS is set; the Anthropic SDK reads it, but its headers are ignored (requests carry a fixed set of five headers with fixed values), and a malformed value makes narration attempts fail. Unset it.");
   }
   return warnings;
 }

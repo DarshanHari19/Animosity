@@ -301,7 +301,7 @@ test("route: a validation failure after real provider attempts still spends the 
   assert.equal(api.calls, 2);
 });
 
-test("provider usage log drops non-numeric tokens, clamps long strings, and survives a throwing logger", async () => {
+test("provider usage log drops non-numeric tokens, logs the configured model and a fixed stop reason, and survives a throwing logger", async () => {
   const tool = narrationTool(a, b, [{ id: "E1", text: "Test-only evidence.", kind: "scored" }], favored);
   const reply = () => Response.json({
     model: "m".repeat(500), stop_reason: "s".repeat(500), usage: { input_tokens: "12", output_tokens: { x: 1 } },
@@ -314,8 +314,8 @@ test("provider usage log drops non-numeric tokens, clamps long strings, and surv
   });
   await make((entry) => logs.push(entry))([{ role: "user", content: "x" }]);
   assert.deepEqual(logs[0], {
-    event: "narration_provider_usage", model: "m".repeat(100), input_tokens: null, output_tokens: null,
-    stop_reason: "s".repeat(100),
+    event: "narration_provider_usage", model: "claude-haiku-5-5", input_tokens: null, output_tokens: null,
+    stop_reason: "other",
   });
   const response = await make(() => { throw new Error("log sink down"); })([{ role: "user", content: "x" }]);
   assert.equal(response.ok, true);

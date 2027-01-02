@@ -86,13 +86,16 @@ test("config resolution: whitespace is trimmed; a key containing whitespace or '
   assert.equal(warnings[0]!.includes("sk-test"), false);
 });
 
-test("startup: URL problems and SDK-read auth variables are warned about by name; summary has host and model only", () => {
+test("startup: URL problems and SDK-read header variables are warned about by name; summary has host and model only", () => {
   const warnings = startupConfigWarnings({
     ANTHROPIC_API_KEY: "k", OPENROUTER_API_KEY: "k", ANTHROPIC_BASE_URL: "http://remote.example",
     OPENROUTER_BASE_URL: "https://u:p@or.example", ANTHROPIC_AUTH_TOKEN: "tok-secret", ANTHROPIC_CUSTOM_HEADERS: "X: secret",
   });
   assert.deepEqual(warnings.map((w) => w.split(" ")[0]),
-    ["ANTHROPIC_BASE_URL", "OPENROUTER_BASE_URL", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_CUSTOM_HEADERS"]);
+    ["ANTHROPIC_BASE_URL", "OPENROUTER_BASE_URL", "ANTHROPIC_CUSTOM_HEADERS"]);
+  // An explicit apiKey means the SDK never reads ANTHROPIC_AUTH_TOKEN, so there is nothing to warn about.
+  assert.equal(warnings.some((w) => w.includes("ANTHROPIC_AUTH_TOKEN")), false);
+  assert.match(warnings.find((w) => w.startsWith("ANTHROPIC_CUSTOM_HEADERS"))!, /headers are ignored/);
   assert.equal(warnings.some((w) => /secret|remote\.example|or\.example/.test(w)), false);
   assert.deepEqual(narrationStartupSummary({ ANTHROPIC_API_KEY: "k" }),
     { narration_host: "https://api.anthropic.com", narration_model: "claude-haiku-5-5" });
@@ -125,6 +128,23 @@ test("narrateMatchup: env key, default model and default official URL reach the 
     assert.equal(new URL(call.url).pathname, "/v1/messages");
     assert.equal(call.auth, "test-only-dummy");
   }
+});
+
+test("narrateMatchup: the key goes only in x-api-key (SDK 1.x would send Authorization: Bearer), and a 500 is not retried by the SDK", async () => {
+  const seen: Array<{ headers: Headers }> = [];
+  const original = globalThis.fetch;
+  globalThis.fetch = (async (_url: unknown, init?: RequestInit) => {
+    seen.push({ headers: new Headers(init?.headers) });
+    return new Response("{}", { status: 500 });
+  }) as typeof fetch;
+  try {
+    await withEnv({ ANTHROPIC_API_KEY: "test-only-dummy" }, async () => {
+      await assert.rejects(narrateMatchup(result, a, b), errorCode("LLM_PROVIDER_FAILURE"));
+    });
+  } finally { globalThis.fetch = original; }
+  assert.equal(seen.length, 1, "a 500 is not retried by the SDK");
+  assert.equal(seen[0]!.headers.get("x-api-key"), "test-only-dummy");
+  assert.equal(seen[0]!.headers.get("authorization"), null);
 });
 
 test("narrateMatchup: ANTHROPIC_BASE_URL allows https and loopback http only, origin only, and fails before any cap slot", async () => {

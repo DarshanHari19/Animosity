@@ -9,7 +9,7 @@ belongs in this file, the repo, a transcript or a log.
 | :- | :- | :- |
 | Local `.env` (repo root, gitignored) | `DATABASE_URL`, `DATABASE_URL_UNPOOLED`, `ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY`, `EVAL_TOKEN` | Keep it `chmod 600`. Check it with `pnpm env:check`. The Neon CLI also writes `NEON_BRANCH`, `NEON_BRANCH_ID` and `NEON_FUNCTION_HOST_SUFFIX` here; those are not secrets and the app doesn't read them. |
 | Local shell or `.env` only | `MIGRATION_DATABASE_URL` | Owner-role URL for `pnpm db:migrate`. Never set it on Railway. See [database-roles.md](database-roles.md). |
-| Nowhere (normally unset) | `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_CUSTOM_HEADERS` | The Anthropic SDK reads them and adds request headers. The server logs a startup warning when either is set, and `pnpm test` strips both. Unset them unless intended. |
+| Nowhere (normally unset) | `ANTHROPIC_CUSTOM_HEADERS`, `ANTHROPIC_AUTH_TOKEN` | The Anthropic SDK reads `ANTHROPIC_CUSTOM_HEADERS`, but the narrator sends exactly five request headers (`accept`, `content-type`, `user-agent`, `anthropic-version`, `x-api-key`), each with a value of its own (the pinned API version, its own key), so the variable changes nothing that is sent. A malformed value (an empty `Authorization`, a bad header name) still makes the SDK throw before a request: that narration attempt fails and spends its reservation. The server logs a startup warning when it is set. The narrator passes its API key explicitly, so the SDK never reads `ANTHROPIC_AUTH_TOKEN`. `pnpm test` strips both. Unset them. |
 | Railway, environments `production` and `staging` | Service variables: the app's database URL, model keys and `EVAL_TOKEN`, plus non-secret settings | One set per environment. |
 | Neon console | Role passwords, per branch (`production`, `staging`) | A child branch copies its parent's role passwords until you reset them. |
 | Anthropic Console | API keys (narration) | Use one key per environment. |
@@ -17,6 +17,8 @@ belongs in this file, the repo, a transcript or a log.
 | Replit secrets | Old v1 deployment's keys and database URL | v1 is still live at animosityarena.replit.app. The owner shuts it down and deletes the secrets. |
 | Dev Mac CLI credentials | `gh` (GitHub), `~/.config/neonctl` (Neon), `~/.railway` (Railway) | Logged-in sessions with account access. |
 | GitHub Actions secrets | None | CI uses a disposable Postgres service with throwaway credentials. |
+
+**What narration failure reports contain.** The Anthropic response is not logged. When a narration attempt fails, the log warning, the diagnostic journal (`generated-artifacts/narration-diagnostics/attempts.jsonl`), the eval diagnostic callback and the corrective retry request carry only fixed checks, plus one exception: if the response has exactly one call to the forced narration tool with an object input, that input is the model's own output, and the strings in it appear in those four places through the validation messages (an unknown key, a bad enum value, `fact_ids` and `fact_used` strings) and the offending text, because the retry shows the model its own mistake. If the response has no such call, or its envelope is malformed, nothing of it is passed on (`raw_model_text` is `null`). The rest of a response (`model`, `stop_reason`, ids, thinking and text blocks) never is, and the usage log takes only the configured model, a fixed set of stop reasons and integer counts.
 
 ## Rotation routine
 
