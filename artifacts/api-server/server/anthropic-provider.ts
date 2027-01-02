@@ -49,16 +49,20 @@ export function createAnthropicProvider(config: {
 }) {
   const logUsage = config.logUsage ?? ((entry) => console.info(JSON.stringify(entry)));
   const client = new Anthropic({
-    // SDK 1.x sends `apiKey` as `Authorization: Bearer <key>`; 0.x sent `X-Api-Key`. The API key
-    // still goes in the header it was always sent in (and only there), so requests stay what
-    // they were (this also covers an ANTHROPIC_BASE_URL proxy that reads X-Api-Key). `apiKey`
-    // stays set so the SDK never falls back to its credential chain (profiles, config files).
     apiKey: config.apiKey, baseURL: config.baseURL,
-    defaultHeaders: { "x-api-key": config.apiKey, authorization: null },
+    // `apiKey` stays set so the SDK never falls back to its credential chain (profiles, config files,
+    // ANTHROPIC_AUTH_TOKEN and the other variables it reads). The header it is sent in is set per request, below.
     timeout: 30_000,
     // Only the narrator's single corrective retry is allowed.
     maxRetries: 0,
     fetchOptions: { redirect: "error" },
+    // The SDK's own logger writes response bodies (at debug) and request ids (at info) to the console,
+    // where the log allowlist (lib/err-serializer.ts) does not see them; ANTHROPIC_LOG would turn it on.
+    logLevel: "off",
+    // No spans and no trace headers, whatever ANTHROPIC_OPEN_TELEMETRY* or a registered tracer say.
+    openTelemetry: false,
+    // Otherwise read from ANTHROPIC_WEBHOOK_SIGNING_KEY. Narration receives no webhooks.
+    webhookKey: null,
     ...(config.fetch ? { fetch: config.fetch } : {}),
   });
   return async (messages: readonly NarrationMessage[]): Promise<Response> => {
@@ -73,6 +77,12 @@ export function createAnthropicProvider(config: {
         system: messages.filter(({ role }) => role === "system").map(({ content }) => content).join("\n"),
         messages: messages.filter(({ role }) => role === "user")
           .map(({ content }) => ({ role: "user" as const, content })),
+      }, {
+        // SDK 1.x sends `apiKey` as `Authorization: Bearer <key>`; 0.x sent `X-Api-Key`. The key goes
+        // in the header it was always sent in, and only there. These are per-request options, which
+        // the SDK applies last: a header from ANTHROPIC_CUSTOM_HEADERS (merged into the client's
+        // defaults, in any casing and any number of duplicates) cannot replace the key or add a second credential.
+        headers: { "x-api-key": config.apiKey, authorization: null },
       });
     } catch (error) {
       if (error instanceof SyntaxError) {

@@ -86,8 +86,10 @@ export function startupConfigWarnings(env: Env): string[] {
   if (model !== undefined && !MODEL_PATTERN.test(model)) {
     warnings.push(`NARRATION_MODEL is not a valid model ID; using the default ${DEFAULT_NARRATION_MODEL}.`);
   }
-  for (const name of ["ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_CUSTOM_HEADERS"]) {
-    if (read(env, name)) warnings.push(`${name} is set; the Anthropic SDK reads it and adds request headers. Unset it unless intended.`);
+  // ANTHROPIC_AUTH_TOKEN is never read: the client is given the API key explicitly. The SDK does read
+  // ANTHROPIC_CUSTOM_HEADERS and adds those headers to every request, but they cannot replace the API key header.
+  if (read(env, "ANTHROPIC_CUSTOM_HEADERS")) {
+    warnings.push("ANTHROPIC_CUSTOM_HEADERS is set; the Anthropic SDK reads it and adds request headers (they cannot replace the API key header). Unset it unless intended.");
   }
   return warnings;
 }

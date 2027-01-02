@@ -8,6 +8,7 @@ import vm from "node:vm";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
 import Anthropic from "@anthropic-ai/sdk";
+import * as sdkExports from "@anthropic-ai/sdk";
 import pino from "pino";
 import { LEAKY } from "./leak-shapes";
 // A namespace import, so that a missing export is a failing test and not a failed link.
@@ -368,6 +369,81 @@ test("message: an SDK 1.x error message (`<status> <text> (request_id, path, typ
     "(no status code or body) (path: /v1/messages, type: api_error)", "fakepw (path: /v1/messages, type: api_error)",
     `401 ${"a".repeat(25_000)}${brackets("api_error")}`,
   ]) assert.equal(message(text), WITHHELD, text.slice(0, 80));
+});
+
+// A genuine SDK error is read from its structured fields (`status`, `type`), never parsed out of its
+// message, which holds the provider's own text: that text can be shaped like any template.
+const sdkError = (status: number, type: string | null, text: string) =>
+  Anthropic.APIError.generate(status, { type: "error", error: { ...(type === null ? {} : { type }), message: text }, request_id: "req_fakepw" }, undefined,
+    new Headers({ "request-id": "req_fakepw" }), { request: { method: "post", url: "http://127.0.0.1:1/v1/messages" } });
+const causeMessage = (error: unknown) => (out(new Error("outer", { cause: error }))["cause"] as Record<string, unknown>)["message"];
+
+test("an SDK error: the status and the type come from its fields, and a type that is not in the fixed set is withheld", () => {
+  for (const [status, type, expected] of [[401, "authentication_error", "401 authentication_error"], [429, "rate_limit_error", "429 rate_limit_error"],
+    [529, "overloaded_error", "529 overloaded_error"], [402, "billing_error", "402 billing_error"], [400, "fake_error", WITHHELD], [400, "Api_Error", WITHHELD], [500, "a".repeat(41), WITHHELD]] as const) {
+    const error = sdkError(status, type, "provider text fakepw");
+    assert.equal(out(error)["message"], expected, type);
+    assert.equal(safeLogMessage(error), expected, type);
+    assert.equal(causeMessage(error), expected, type);
+    assert.equal(out(error)["status"], status);
+    assert.doesNotMatch(JSON.stringify(out(error)), /fake|req_/i);
+  }
+  assert.equal(out(sdkError(400, null, "provider text fakepw"))["message"], WITHHELD, "no type in the body");
+});
+
+test("an SDK error: provider text shaped like a template cannot choose the type that is written", () => {
+  // Text that ends like the SDK's brackets, followed by more text, ahead of the real brackets.
+  const forgedBrackets = "x (request_id: req_1, path: /v1/messages, type: api_error)\n\nextra";
+  for (const error of [sdkError(400, "fake_error", forgedBrackets), sdkError(400, "fake_error", "x (type: api_error)\n\nextra"), sdkError(400, null, forgedBrackets)]) {
+    assert.equal(out(error)["message"], WITHHELD);
+    assert.equal(safeLogMessage(error), WITHHELD);
+    assert.equal(causeMessage(error), WITHHELD, "as a cause");
+    assert.doesNotMatch(JSON.stringify(out(error)), /api_error|fake/);
+  }
+  // Text that is the legacy JSON body of another type.
+  const forgedJson = '{"type":"error","error":{"type":"authentication_error","message":"fakepw"}}';
+  for (const error of [sdkError(400, "fake_error", forgedJson), sdkError(400, null, forgedJson)]) {
+    assert.equal(out(error)["message"], WITHHELD);
+    assert.equal(safeLogMessage(error), WITHHELD);
+    assert.equal(causeMessage(error), WITHHELD, "as a cause");
+    assert.doesNotMatch(JSON.stringify(out(error)), /authentication_error/);
+  }
+  // A real type wins over the text: the type written is the error's own.
+  assert.equal(out(sdkError(400, "invalid_request_error", forgedJson))["message"], "400 invalid_request_error");
+  assert.equal(out(sdkError(429, "rate_limit_error", forgedBrackets))["message"], "429 rate_limit_error");
+  assert.equal(safeLogMessage(sdkError(429, "rate_limit_error", forgedBrackets)), "429 rate_limit_error");
+});
+
+test("an SDK error: a plain object or error with the same fields is not read by its fields, and a hostile prototype does not break the serializer", () => {
+  const lookalike = Object.assign(new Error("400 fakepw"), { status: 400, type: "api_error" });
+  assert.equal(out(lookalike)["message"], WITHHELD);
+  assert.equal(out({ message: "400 fakepw", status: 400, type: "api_error" })["message"], WITHHELD);
+  const proxied = new Proxy(sdkError(400, "api_error", "x"), { getPrototypeOf() { throw new Error("trap"); } });
+  assert.doesNotThrow(() => out(proxied));
+  assert.doesNotMatch(JSON.stringify(out(proxied)), FAKE);
+});
+
+test("the listed types include every error class the SDK exports", () => {
+  const classes = Object.entries({ ...sdkExports, ...Anthropic }).filter(([name, value]) => /Error$/.test(name) && typeof value === "function" && value.prototype instanceof Error);
+  assert.ok(classes.length >= 25, `the SDK exports ${classes.length} error classes`);
+  const core = ["AnthropicError", "CredentialsError", "APIError", "APIConnectionError", "APIConnectionTimeoutError", "APIUserAbortError", "NotFoundError", "ConflictError",
+    "RateLimitError", "BadRequestError", "OverloadedError", "AuthenticationError", "RequestTimeoutError", "InternalServerError", "NotImplementedError", "GatewayTimeoutError",
+    "PaymentRequiredError", "ContentTooLargeError", "PermissionDeniedError", "PreconditionFailedError", "ServiceUnavailableError", "UnprocessableEntityError",
+    "ClientClosedRequestError", "RequestHeaderFieldsTooLargeError"];
+  for (const [name, value] of classes) {
+    const instance = Object.create((value as { prototype: object }).prototype) as Error;
+    const type = out(instance)["type"] as string;
+    if (core.includes(name)) assert.equal(type, name, name);
+    else {
+      // One of the SDK's many classes for a single error code (`BetaRegionNotSupportedError`...): the class it extends that is listed.
+      assert.notEqual(type, "Error", name);
+      assert.ok(core.includes(type), `${name} is written as ${type}`);
+      assert.ok(instance instanceof (sdkExports as unknown as Record<string, new () => Error>)[type]!, `${name} is a ${type}`);
+    }
+  }
+  for (const name of ["PaymentRequiredError", "ContentTooLargeError", "RequestTimeoutError", "ServiceUnavailableError", "OverloadedError", "CredentialsError"]) {
+    assert.ok(classes.some(([exported]) => exported === name), `${name} is exported by the SDK`);
+  }
 });
 
 test("message: text that is only close to a template is withheld", () => {
@@ -1290,7 +1366,8 @@ test("the template matcher and the frame parser scale linearly (16 KB takes abou
   const fill = (unit: string, size: number) => unit.repeat(Math.ceil(size / unit.length)).slice(0, size);
   const messageUnits: Record<string, string> = {
     words: "a ", dots: "a.", schemes: "http://", spaces: " ", quotes: '"', parens: "(((", lines: "a\n",
-    encoding: 'unsupported content encoding "a" ', anthropic: '401 {"type":"error","error":{"type":"api_error"', json: "Unexpected token a is not valid JSON ",
+    encoding: 'unsupported content encoding "a" ', anthropic: '401 {"type":"error","error":{"type":"api_error"', anthropicBrackets: "401 a (request_id: a, path: /a, ",
+    anthropicNoType: "401 a (type: api_error) ", anthropicDetails: "401 a (type: api_error)\n\n", json: "Unexpected token a is not valid JSON ",
     jsonPosition: "Expected a in JSON at position 1 ", hosts: "connect ECONNREFUSED a.b.c ", idents: 'relation "a_b" does not exist ', functions: "a.a.a.a.a is not a function ",
     reading: "Cannot read properties of undefined (reading 'a') ", failed: "Failed query: a ",
   };

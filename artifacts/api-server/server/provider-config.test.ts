@@ -86,13 +86,16 @@ test("config resolution: whitespace is trimmed; a key containing whitespace or '
   assert.equal(warnings[0]!.includes("sk-test"), false);
 });
 
-test("startup: URL problems and SDK-read auth variables are warned about by name; summary has host and model only", () => {
+test("startup: URL problems and SDK-read header variables are warned about by name; summary has host and model only", () => {
   const warnings = startupConfigWarnings({
     ANTHROPIC_API_KEY: "k", OPENROUTER_API_KEY: "k", ANTHROPIC_BASE_URL: "http://remote.example",
     OPENROUTER_BASE_URL: "https://u:p@or.example", ANTHROPIC_AUTH_TOKEN: "tok-secret", ANTHROPIC_CUSTOM_HEADERS: "X: secret",
   });
   assert.deepEqual(warnings.map((w) => w.split(" ")[0]),
-    ["ANTHROPIC_BASE_URL", "OPENROUTER_BASE_URL", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_CUSTOM_HEADERS"]);
+    ["ANTHROPIC_BASE_URL", "OPENROUTER_BASE_URL", "ANTHROPIC_CUSTOM_HEADERS"]);
+  // An explicit apiKey means the SDK never reads ANTHROPIC_AUTH_TOKEN, so there is nothing to warn about.
+  assert.equal(warnings.some((w) => w.includes("ANTHROPIC_AUTH_TOKEN")), false);
+  assert.match(warnings.find((w) => w.startsWith("ANTHROPIC_CUSTOM_HEADERS"))!, /cannot replace the API key header/);
   assert.equal(warnings.some((w) => /secret|remote\.example|or\.example/.test(w)), false);
   assert.deepEqual(narrationStartupSummary({ ANTHROPIC_API_KEY: "k" }),
     { narration_host: "https://api.anthropic.com", narration_model: "claude-haiku-5-5" });

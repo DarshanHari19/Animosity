@@ -9,7 +9,7 @@ belongs in this file, the repo, a transcript or a log.
 | :- | :- | :- |
 | Local `.env` (repo root, gitignored) | `DATABASE_URL`, `DATABASE_URL_UNPOOLED`, `ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY`, `EVAL_TOKEN` | Keep it `chmod 600`. Check it with `pnpm env:check`. The Neon CLI also writes `NEON_BRANCH`, `NEON_BRANCH_ID` and `NEON_FUNCTION_HOST_SUFFIX` here; those are not secrets and the app doesn't read them. |
 | Local shell or `.env` only | `MIGRATION_DATABASE_URL` | Owner-role URL for `pnpm db:migrate`. Never set it on Railway. See [database-roles.md](database-roles.md). |
-| Nowhere (normally unset) | `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_CUSTOM_HEADERS` | The Anthropic SDK reads them and adds request headers. The server logs a startup warning when either is set, and `pnpm test` strips both. Unset them unless intended. |
+| Nowhere (normally unset) | `ANTHROPIC_CUSTOM_HEADERS`, `ANTHROPIC_AUTH_TOKEN` | The Anthropic SDK reads `ANTHROPIC_CUSTOM_HEADERS` and adds those headers to every request (they cannot replace the API key header); the server logs a startup warning when it is set. The narrator passes its API key explicitly, so the SDK never reads `ANTHROPIC_AUTH_TOKEN`. `pnpm test` strips both. Unset them unless intended. |
 | Railway, environments `production` and `staging` | Service variables: the app's database URL, model keys and `EVAL_TOKEN`, plus non-secret settings | One set per environment. |
 | Neon console | Role passwords, per branch (`production`, `staging`) | A child branch copies its parent's role passwords until you reset them. |
 | Anthropic Console | API keys (narration) | Use one key per environment. |

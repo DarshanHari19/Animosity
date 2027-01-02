@@ -101,3 +101,97 @@ test("Anthropic network failures retain sanitized errors without SDK retries", a
     error.message === "Narration provider request failed or timed out.");
   assert.equal(subject.calls.length, 1);
 });
+
+// ---------------------------------------------------------------------------------------------
+// The SDK reads many ANTHROPIC_* variables and has its own logging and tracing. The provider must
+// not let any of them put a credential or provider text where the log allowlist does not see it.
+// All synthetic values; no network.
+// ---------------------------------------------------------------------------------------------
+
+async function withProcessEnv<T>(values: Record<string, string>, run: () => Promise<T>): Promise<T> {
+  const saved = Object.fromEntries(Object.keys(values).map((key) => [key, process.env[key]]));
+  Object.assign(process.env, values);
+  try { return await run(); }
+  finally {
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key]; else process.env[key] = value;
+    }
+  }
+}
+
+const okBody = () => Response.json({ content: [{ type: "tool_use", name: tool.name, input: { beats: [] } }] });
+
+test("the SDK's own logging is off: ANTHROPIC_LOG=debug writes nothing to the console, even for a failed response", async () => {
+  const written: string[] = [];
+  const names = ["debug", "info", "warn", "error", "log"] as const;
+  const originals = names.map((name) => console[name]);
+  for (const name of names) console[name] = (...args: unknown[]) => { written.push(`${name}: ${args.map(String).join(" ")}`); };
+  try {
+    await withProcessEnv({ ANTHROPIC_LOG: "debug" }, async () => {
+      const failing = mock([new Response(JSON.stringify({
+        type: "error", error: { type: "invalid_request_error", message: "echoed credential fakepw-secret-1234" },
+        request_id: "req_fakepw",
+      }), { status: 400, headers: { "content-type": "application/json", "request-id": "req_fakepw" } })]);
+      await assert.rejects(failing.provider(messages), errorCode("LLM_PROVIDER_FAILURE"));
+      const failingNetwork = mock([new Error("fakepw-secret-5678")]);
+      await assert.rejects(failingNetwork.provider(messages), errorCode("LLM_PROVIDER_FAILURE"));
+      const succeeding = mock([okBody()]);
+      await succeeding.provider(messages);
+    });
+  } finally {
+    names.forEach((name, index) => { console[name] = originals[index]!; });
+  }
+  assert.deepEqual(written.filter((line) => /fakepw|req_|x-api-key|authorization/i.test(line)), []);
+  assert.deepEqual(written.filter((line) => /anthropic|\[log_/i.test(line)), [], "nothing from the SDK's logger");
+});
+
+test("the key is the only credential header, whatever ANTHROPIC_CUSTOM_HEADERS and ANTHROPIC_AUTH_TOKEN say", async () => {
+  const custom = [
+    "authorization: Bearer fakepw-custom-a", "Authorization: Bearer fakepw-custom-b",
+    "x-api-key: fakepw-custom-c", "X-Api-Key: fakepw-custom-d", "X-API-KEY: fakepw-custom-e", "AUTHORIZATION: Bearer fakepw-custom-f",
+  ].join("\n");
+  await withProcessEnv({ ANTHROPIC_CUSTOM_HEADERS: custom, ANTHROPIC_AUTH_TOKEN: "fakepw-token" }, async () => {
+    const subject = mock([okBody()]);
+    await subject.provider(messages);
+    const headers = new Headers(subject.calls[0]!.init!.headers);
+    assert.equal(headers.get("x-api-key"), "test-only-dummy");
+    assert.equal(headers.get("authorization"), null);
+    const seen = [...headers.entries()].filter(([name]) => /^(x-api-key|authorization|proxy-authorization|cookie)$/i.test(name));
+    assert.deepEqual(seen, [["x-api-key", "test-only-dummy"]]);
+    assert.doesNotMatch(JSON.stringify([...headers.entries()]), /fakepw/);
+  });
+});
+
+test("the request pins the API version and the no-redirect option, and sends no trace headers", async () => {
+  const subject = mock([okBody()]);
+  await subject.provider(messages);
+  const init = subject.calls[0]!.init!;
+  const headers = new Headers(init.headers);
+  assert.equal(headers.get("anthropic-version"), "2026-10-21");
+  assert.equal(headers.get("x-api-key"), "test-only-dummy");
+  assert.equal(init.redirect, "error");
+  assert.equal(headers.get("traceparent"), null);
+});
+
+test("OpenTelemetry is off: no span is started, even with a tracer registered globally", async () => {
+  const registry = Symbol.for("opentelemetry.js.api.1");
+  const holder = globalThis as unknown as Record<symbol, unknown>;
+  const saved = holder[registry];
+  let started = 0;
+  const span = { setAttribute() { return span; }, setAttributes() { return span; }, setStatus() { return span; }, recordException() {}, addEvent() { return span; },
+    end() {}, isRecording: () => false, updateName() { return span; }, spanContext: () => ({ traceId: "0".repeat(32), spanId: "0".repeat(16), traceFlags: 1 }) };
+  holder[registry] = {
+    version: "1.10.0",
+    trace: { getTracer: () => ({ startSpan: () => { started++; return span; }, startActiveSpan: () => { started++; } }) },
+  };
+  try {
+    await withProcessEnv({ ANTHROPIC_OPEN_TELEMETRY: "true", ANTHROPIC_OPEN_TELEMETRY_TRACES_CONTENT_MODE: "content" }, async () => {
+      const subject = mock([okBody()]);
+      await subject.provider(messages);
+      await assert.rejects(mock([new Response("{}", { status: 500 })]).provider(messages), errorCode("LLM_PROVIDER_FAILURE"));
+    });
+  } finally {
+    if (saved === undefined) delete holder[registry]; else holder[registry] = saved;
+  }
+  assert.equal(started, 0);
+});

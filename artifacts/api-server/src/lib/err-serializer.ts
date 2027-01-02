@@ -31,7 +31,11 @@
 // or the input itself when the input is one of our own constant messages, or one of a few shapes made
 // only of values from fixed sets (a syscall, a code like ECONNREFUSED, an IPv4 address and a port).
 // A name, an identifier, a host, a user or a property name that a template matched is never written.
-// Text that matches no template is "[message withheld]": there is no list of bad words or characters
+// A genuine Anthropic SDK error (`instanceof APIError`) is the exception: its message holds the provider's own
+// text, so it is not matched at all for a type. The status (an integer of 100-599) and the `type` field (from a
+// fixed set) are read from the error and written as `<status> <type>`; any other type is withheld. Its class name
+// is the nearest listed class up its chain (the SDK has a class for each error code, all extending the class of their
+// status). Text that matches no template is "[message withheld]": there is no list of bad words or characters
 // to get around. Text of more than 300 characters is withheld, except that the fixed-text templates
 // are also tried on text up to 20,000 characters.
 //
@@ -68,6 +72,7 @@
 import { existsSync, realpathSync, statSync } from "node:fs";
 import { builtinModules } from "node:module";
 import { dirname, join } from "node:path";
+import { AnthropicError, APIError } from "@anthropic-ai/sdk";
 
 const MAX_TEMPLATE_TEXT = 300;
 const MAX_FIXED_TEXT = 20_000;
@@ -101,20 +106,55 @@ const LISTED_TYPES = new Set([
   // the Anthropic SDK
   "AnthropicError", "APIError", "APIConnectionError", "APIConnectionTimeoutError", "APIUserAbortError", "AuthenticationError",
   "PermissionDeniedError", "NotFoundError", "ConflictError", "UnprocessableEntityError", "RateLimitError", "InternalServerError",
+  "CredentialsError", "PaymentRequiredError", "RequestTimeoutError", "PreconditionFailedError", "ContentTooLargeError",
+  "RequestHeaderFieldsTooLargeError", "ClientClosedRequestError", "NotImplementedError", "ServiceUnavailableError", "GatewayTimeoutError",
+  "OverloadedError",
   // fetch and timers
   "AbortError", "TimeoutError",
   // ours
   "FightError", "JevRequestError",
 ]);
 
+// A name on the list, ignoring a trailing bundler suffix (the 2 in NotFoundError2), else undefined.
+function listedName(name: unknown): string | undefined {
+  if (typeof name !== "string") return undefined;
+  if (LISTED_TYPES.has(name)) return name;
+  const base = name.replace(/\d{1,3}$/, "");
+  return LISTED_TYPES.has(base) ? base : undefined;
+}
+
+// `value instanceof` one of the SDK's classes, false if a getPrototypeOf trap throws.
+function isSdkError(value: object): boolean {
+  try {
+    return value instanceof AnthropicError;
+  } catch {
+    return false;
+  }
+}
+function isSdkApiError(value: object): boolean {
+  try {
+    return value instanceof APIError;
+  } catch {
+    return false;
+  }
+}
+
 function typeOf(source: object): string {
   try {
     if (!(source instanceof Error)) return "Error";
-    const name = (Object.getPrototypeOf(source) as { constructor?: { name?: unknown } } | null)?.constructor?.name;
-    if (typeof name !== "string") return "Error";
-    if (LISTED_TYPES.has(name)) return name;
-    const base = name.replace(/\d{1,3}$/, "");
-    return LISTED_TYPES.has(base) ? base : "Error";
+    let prototype = Object.getPrototypeOf(source) as { constructor?: { name?: unknown } } | null;
+    const own = listedName(prototype?.constructor?.name);
+    if (own !== undefined) return own;
+    // The SDK has a class for each error code it knows (`BetaRegionNotSupportedError`, 60 or so, more in every
+    // release), all of them extending the class of their status: written as the nearest class up the chain that is listed.
+    if (isSdkError(source)) {
+      for (let depth = 0; depth < 8 && prototype !== null && prototype !== undefined; depth++) {
+        prototype = Object.getPrototypeOf(prototype) as typeof prototype;
+        const inherited = listedName(prototype?.constructor?.name);
+        if (inherited !== undefined) return inherited;
+      }
+    }
+    return "Error";
   } catch {
     return "Error";
   }
@@ -246,6 +286,8 @@ type Template = {
   emit: (match: RegExpExecArray) => string | undefined;
   // It writes a fixed text, so it is also tried on long text.
   fixed?: true;
+  // It writes a type that it read out of the text. Not used for an SDK error, whose own `type` field is read instead.
+  typed?: true;
 };
 
 // A template whose whole text is a fixed string: the input is written as it is.
@@ -304,6 +346,7 @@ const TEMPLATES: Template[] = [
     pattern: /^(\d{3}) \{"type":"error","error":\{"type":"([a-z_]{1,40})"/,
     emit: (match) => (ANTHROPIC_ERROR_TYPES.has(match[2]!) ? `${match[1]} ${match[2]}` : undefined),
     fixed: true,
+    typed: true,
   },
   // the Anthropic SDK 1.x: `<status> <text>` and then ` (error_code: <code>, request_id: <id>, path: <path>, type: <type>)`,
   // each part there only if present, then `\n\n<details as JSON>` only if the error has details beyond its code. The
@@ -317,6 +360,7 @@ const TEMPLATES: Template[] = [
     ),
     emit: (match) => (ANTHROPIC_ERROR_TYPES.has(match[2]!) ? `${match[1]} ${match[2]}` : undefined),
     fixed: true,
+    typed: true,
   },
   exact(/^\d{3} status code \(no body\)$/),
   // the same, for a response with no body: only the status is written
@@ -331,13 +375,14 @@ const TEMPLATES: Template[] = [
   text(/^unsupported content encoding ".*"$/, "unsupported content encoding"),
 ];
 
-function gateMessage(input: string): string {
+function gateMessage(input: string, fieldsRead = false): string {
   if (input === "") return "";
   if (input.length > MAX_FIXED_TEXT) return WITHHELD;
   const long = input.length > MAX_TEMPLATE_TEXT;
   if (!long && APP_MESSAGES.has(input)) return input;
   for (const template of TEMPLATES) {
     if (long && !template.fixed) continue;
+    if (fieldsRead && template.typed) continue;
     const match = template.pattern.exec(input);
     if (!match) continue;
     const emitted = template.emit(match);
@@ -357,6 +402,20 @@ function read(source: object, key: string): unknown {
   } catch {
     return undefined;
   }
+}
+
+// The message to write for an error whose message text is `raw`. A genuine SDK error is not parsed: its message
+// holds the provider's own text, which can end like the SDK's own brackets or start like its old JSON body, so
+// the status and the type are read from its fields, the status as an integer and the type from the fixed set, and
+// anything else is withheld. Any other error is matched against the templates.
+function messageFor(value: object, raw: string): string {
+  if (isSdkApiError(value)) {
+    const status = read(value, "status");
+    const type = read(value, "type");
+    if (inRange(status, 100, 599) && typeof type === "string" && ANTHROPIC_ERROR_TYPES.has(type)) return `${status} ${type}`;
+    return gateMessage(raw, true);
+  }
+  return gateMessage(raw);
 }
 
 function coerceMessage(message: unknown): string {
@@ -496,7 +555,7 @@ function allow(value: unknown, depth: number, walk: Walk): Record<string, unknow
   walk.seen.add(value);
   const type = typeOf(value);
   const rawMessage = coerceMessage(read(value, "message"));
-  const message = gateMessage(rawMessage);
+  const message = messageFor(value, rawMessage);
   const result: Record<string, unknown> = { type, message };
 
   const code = read(value, "code");
@@ -587,7 +646,7 @@ export const errSerializer = createErrSerializer(findAppRoot(process.cwd()));
 // throws gives "". Anything that is not an object or function gives "".
 export function safeLogMessage(value: unknown): string {
   if (!isObjectLike(value)) return "";
-  return gateMessage(coerceMessage(read(value, "message")));
+  return messageFor(value, coerceMessage(read(value, "message")));
 }
 
 // Whether the first argument of a log call is an error. Decided once, broadly, from signals that are
