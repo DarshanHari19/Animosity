@@ -288,6 +288,8 @@ type Template = {
   fixed?: true;
   // It writes a type that it read out of the text. Not used for an SDK error, whose own `type` field is read instead.
   typed?: true;
+  // It writes "no body". Not used for an SDK error that has a body (fields `error` or `apiMessage`): the text is then the provider's.
+  bodyless?: true;
 };
 
 // A template whose whole text is a fixed string: the input is written as it is.
@@ -362,12 +364,13 @@ const TEMPLATES: Template[] = [
     fixed: true,
     typed: true,
   },
-  exact(/^\d{3} status code \(no body\)$/),
+  { ...exact(/^\d{3} status code \(no body\)$/), bodyless: true },
   // the same, for a response with no body: only the status is written
   {
-    pattern: /^(\d{3}) status code \(no body\) \((?:request_id: [A-Za-z0-9_-]{1,100}, )?path: \/[^\s()]{0,300}\)$/,
+    pattern: /^(\d{3}) status code \(no body\) \((?:request_id: [A-Za-z0-9_-]{1,100}(?:, path: \/[^\s()]{0,300})?|path: \/[^\s()]{0,300})\)$/,
     emit: (match) => `${match[1]} status code (no body)`,
     fixed: true,
+    bodyless: true,
   },
   exact(/^Narration provider returned HTTP \d{3}\.$/),
   // body-parser
@@ -375,14 +378,15 @@ const TEMPLATES: Template[] = [
   text(/^unsupported content encoding ".*"$/, "unsupported content encoding"),
 ];
 
-function gateMessage(input: string, fieldsRead = false): string {
+// `sdk` is given for a genuine SDK error: see `messageFor`.
+function gateMessage(input: string, sdk?: { hasBody: boolean }): string {
   if (input === "") return "";
   if (input.length > MAX_FIXED_TEXT) return WITHHELD;
   const long = input.length > MAX_TEMPLATE_TEXT;
   if (!long && APP_MESSAGES.has(input)) return input;
   for (const template of TEMPLATES) {
     if (long && !template.fixed) continue;
-    if (fieldsRead && template.typed) continue;
+    if (sdk && (template.typed || (template.bodyless && sdk.hasBody))) continue;
     const match = template.pattern.exec(input);
     if (!match) continue;
     const emitted = template.emit(match);
@@ -413,7 +417,10 @@ function messageFor(value: object, raw: string): string {
     const status = read(value, "status");
     const type = read(value, "type");
     if (inRange(status, 100, 599) && typeof type === "string" && ANTHROPIC_ERROR_TYPES.has(type)) return `${status} ${type}`;
-    return gateMessage(raw, true);
+    // "No body" is for a response that had none: the error holds no parsed body and no message from one.
+    // (A JSON body whose own message says so, whatever its type, has one of them.)
+    const hasBody = read(value, "error") != null || read(value, "apiMessage") != null;
+    return gateMessage(raw, { hasBody });
   }
   return gateMessage(raw);
 }

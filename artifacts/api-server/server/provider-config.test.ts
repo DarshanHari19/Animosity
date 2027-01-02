@@ -95,7 +95,7 @@ test("startup: URL problems and SDK-read header variables are warned about by na
     ["ANTHROPIC_BASE_URL", "OPENROUTER_BASE_URL", "ANTHROPIC_CUSTOM_HEADERS"]);
   // An explicit apiKey means the SDK never reads ANTHROPIC_AUTH_TOKEN, so there is nothing to warn about.
   assert.equal(warnings.some((w) => w.includes("ANTHROPIC_AUTH_TOKEN")), false);
-  assert.match(warnings.find((w) => w.startsWith("ANTHROPIC_CUSTOM_HEADERS"))!, /cannot replace the API key header/);
+  assert.match(warnings.find((w) => w.startsWith("ANTHROPIC_CUSTOM_HEADERS"))!, /headers are ignored/);
   assert.equal(warnings.some((w) => /secret|remote\.example|or\.example/.test(w)), false);
   assert.deepEqual(narrationStartupSummary({ ANTHROPIC_API_KEY: "k" }),
     { narration_host: "https://api.anthropic.com", narration_model: "claude-haiku-5-5" });

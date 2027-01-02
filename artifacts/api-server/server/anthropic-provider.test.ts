@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createAnthropicProvider, type NarrationMessage } from "./anthropic-provider";
+import Anthropic from "@anthropic-ai/sdk";
+import { ANTHROPIC_API_VERSION, createAnthropicProvider, type NarrationMessage } from "./anthropic-provider";
 import { FightError } from "./errors";
 import { narrationTool } from "./narration-tool";
 import { animals } from "./animals";
@@ -194,4 +195,87 @@ test("OpenTelemetry is off: no span is started, even with a tracer registered gl
     if (saved === undefined) delete holder[registry]; else holder[registry] = saved;
   }
   assert.equal(started, 0);
+});
+
+// ---------------------------------------------------------------------------------------------
+// The outgoing header set is an allowlist. The SDK merges ANTHROPIC_CUSTOM_HEADERS into every request;
+// whatever it holds (a cookie, a proxy credential, trace headers, a different API version) must not leave.
+// ---------------------------------------------------------------------------------------------
+
+const ALLOWED_HEADER = /^(accept|content-type|user-agent|anthropic-version|x-api-key|x-stainless-(retry-count|timeout|lang|package-version|os|arch|runtime|runtime-version))$/;
+
+test("ANTHROPIC_CUSTOM_HEADERS: only an allowlist of headers reaches the transport, and the API version stays pinned", async () => {
+  const custom = [
+    "Cookie: session=fakepw-cookie", "Proxy-Authorization: Basic fakepw-proxy", "X-Auth-Token: fakepw-token", "traceparent: 00-fakepw-00-01",
+    "baggage: fakepw=1", "anthropic-version: 2099-01-01", "Anthropic-Beta: fakepw-beta", "X-Custom-Other: fakepw-other", "Authorization: Bearer fakepw-auth",
+    "x-api-key: fakepw-key", "X-Forwarded-For: 203.0.113.9", "Host: fakepw.example", "X-Stainless-Fakepw: fakepw-stainless",
+  ].join("\n");
+  await withProcessEnv({ ANTHROPIC_CUSTOM_HEADERS: custom, ANTHROPIC_AUTH_TOKEN: "fakepw-auth-token" }, async () => {
+    const subject = mock([okBody()]);
+    await subject.provider(messages);
+    const headers = new Headers(subject.calls[0]!.init!.headers);
+    const names = [...headers.keys()];
+    assert.deepEqual(names.filter((name) => !ALLOWED_HEADER.test(name)), []);
+    for (const name of ["accept", "content-type", "user-agent", "anthropic-version", "x-api-key"]) assert.ok(headers.has(name), name);
+    assert.equal(headers.get("anthropic-version"), "2026-10-21");
+    assert.equal(headers.get("x-api-key"), "test-only-dummy");
+    assert.doesNotMatch(JSON.stringify([...headers.entries()]), /fakepw|2099|203\.0\.113/);
+    // The call itself is unchanged.
+    assert.equal(subject.calls[0]!.url, "https://anthropic.test.invalid/proxy/v1/messages");
+    assert.equal(subject.calls[0]!.init!.redirect, "error");
+  });
+});
+
+test("the pinned API version is the SDK's own default, so an SDK bump that changes it fails here", async () => {
+  let version: string | null = null;
+  const client = new Anthropic({ apiKey: "test-only-dummy", baseURL: "https://anthropic.test.invalid", maxRetries: 0, logLevel: "off", openTelemetry: false,
+    fetch: async (_url, init) => { version = new Headers(init?.headers).get("anthropic-version"); return okBody(); } });
+  await client.messages.create({ model: "m", max_tokens: 1, messages: [{ role: "user", content: "x" }] });
+  assert.equal(version, ANTHROPIC_API_VERSION);
+  assert.equal(ANTHROPIC_API_VERSION, "2026-10-21");
+});
+
+// ---------------------------------------------------------------------------------------------
+// The usage log is written before the response is validated, so it takes nothing free-form from it.
+// ---------------------------------------------------------------------------------------------
+
+async function usageFrom(response: unknown): Promise<{ lines: string[]; entry: Record<string, unknown> }> {
+  const lines: string[] = [];
+  const original = console.info;
+  console.info = (...args: unknown[]) => { lines.push(args.map(String).join(" ")); };
+  try {
+    const provider = createAnthropicProvider({
+      apiKey: "test-only-dummy", baseURL: "https://anthropic.test.invalid", model: "claude-haiku-5-5", tool,
+      fetch: async () => Response.json(response),
+    });
+    await provider(messages);
+  } finally { console.info = original; }
+  const usageLines = lines.filter((line) => line.includes("narration_provider_usage"));
+  assert.equal(usageLines.length, 1);
+  return { lines, entry: JSON.parse(usageLines[0]!) as Record<string, unknown> };
+}
+const call = { type: "tool_use", name: tool.name, input: { beats: [] } };
+
+test("usage log: the model is the configured one, and a credential in the response's model or stop_reason is not logged", async () => {
+  const { lines, entry } = await usageFrom({ model: "fakepw-sk-ant-model", stop_reason: "fakepw-sk-ant-stop", usage: { input_tokens: 5, output_tokens: 6 }, content: [call] });
+  assert.equal(entry["model"], "claude-haiku-5-5");
+  assert.equal(entry["stop_reason"], "other");
+  assert.doesNotMatch(lines.join("\n"), /fakepw|sk-ant/);
+  for (const stop of ["end_turn", "max_tokens", "stop_sequence", "tool_use", "pause_turn", "refusal", "model_context_window_exceeded", "schema_enforcement_failed"]) {
+    assert.equal((await usageFrom({ stop_reason: stop, content: [call] })).entry["stop_reason"], stop, stop);
+  }
+  assert.equal((await usageFrom({ content: [call] })).entry["stop_reason"], null);
+  assert.equal((await usageFrom({ stop_reason: 5, content: [call] })).entry["stop_reason"], null);
+});
+
+test("usage log: token counts are non-negative integers, else null or left out", async () => {
+  const good = (await usageFrom({ usage: { input_tokens: 10, output_tokens: 0, cache_creation_input_tokens: 3, cache_read_input_tokens: 4 }, content: [call] })).entry;
+  assert.deepEqual([good["input_tokens"], good["output_tokens"], good["cache_creation_input_tokens"], good["cache_read_input_tokens"]], [10, 0, 3, 4]);
+  for (const bad of [1.5, -1, 1e300, "12", null, {}, Number.MAX_SAFE_INTEGER + 2]) {
+    const { entry } = await usageFrom({ usage: { input_tokens: bad, output_tokens: bad, cache_creation_input_tokens: bad, cache_read_input_tokens: bad }, content: [call] });
+    assert.equal(entry["input_tokens"], null, String(bad));
+    assert.equal(entry["output_tokens"], null, String(bad));
+    assert.equal("cache_creation_input_tokens" in entry, false, String(bad));
+    assert.equal("cache_read_input_tokens" in entry, false, String(bad));
+  }
 });

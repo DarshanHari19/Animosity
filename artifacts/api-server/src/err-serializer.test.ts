@@ -423,6 +423,30 @@ test("an SDK error: a plain object or error with the same fields is not read by 
   assert.doesNotMatch(JSON.stringify(out(proxied)), FAKE);
 });
 
+test("an SDK error: `status code (no body)` is written only for a response with no body, decided from the error's fields and not from its text", () => {
+  const request = { request: { method: "post", url: "http://127.0.0.1:1/v1/messages" } };
+  const headers = () => new Headers({ "request-id": "req_fakepw" });
+  // The provider's own text says so, in a JSON body with no type, a non-string type, or a type that is not listed.
+  for (const type of [undefined, 5, {}, ["api_error"], null, "fake_error"]) {
+    const error = Anthropic.APIError.generate(400, { type: "error", error: { type, message: "status code (no body)" } }, undefined, headers(), request);
+    assert.equal(out(error)["message"], WITHHELD, JSON.stringify(type));
+    assert.equal(safeLogMessage(error), WITHHELD, JSON.stringify(type));
+    assert.equal(causeMessage(error), WITHHELD, JSON.stringify(type));
+  }
+  assert.equal(out(Anthropic.APIError.generate(400, { message: "status code (no body)" }, undefined, headers(), request))["message"], WITHHELD, "a body with a top-level message");
+  assert.equal(out(Anthropic.APIError.generate(400, {}, undefined, headers(), request))["message"], WITHHELD, "an empty JSON object");
+  assert.equal(out(Anthropic.APIError.generate(400, undefined, "a text body fakepw", headers(), request))["message"], WITHHELD, "a text body");
+  // A response with no body at all.
+  for (const status of [400, 401, 502]) {
+    const error = Anthropic.APIError.generate(status, undefined, "", headers(), request);
+    assert.equal(out(error)["message"], `${status} status code (no body)`, String(status));
+    assert.equal(safeLogMessage(error), `${status} status code (no body)`, String(status));
+    assert.equal(causeMessage(error), `${status} status code (no body)`, String(status));
+    assert.doesNotMatch(JSON.stringify(out(error)), /fake|req_/i);
+  }
+  assert.equal(out(Anthropic.APIError.generate(401, undefined, undefined, headers()))["message"], "401 status code (no body)", "no request");
+});
+
 test("the listed types include every error class the SDK exports", () => {
   const classes = Object.entries({ ...sdkExports, ...Anthropic }).filter(([name, value]) => /Error$/.test(name) && typeof value === "function" && value.prototype instanceof Error);
   assert.ok(classes.length >= 25, `the SDK exports ${classes.length} error classes`);

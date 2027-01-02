@@ -20,7 +20,17 @@ const invalidResponse = () => new FightError(
 
 const clamp = (value: string) => value.slice(0, 100);
 
-/** Token accounting only: never prompt or output text, headers or keys. */
+// The values `stop_reason` can have (the SDK's StopReason). Anything else is written as "other".
+const STOP_REASONS = new Set([
+  "end_turn", "max_tokens", "stop_sequence", "tool_use", "pause_turn", "refusal", "model_context_window_exceeded", "schema_enforcement_failed",
+]);
+const count = (value: unknown): number | null => typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null;
+
+/**
+ * Token accounting only: never prompt or output text, headers or keys. It is written before the response is
+ * validated, so nothing free-form is taken from the response: the model is the configured one, the stop reason
+ * is from a fixed set, and the counts are integers.
+ */
 function usageEntry(message: unknown, requestedModel: string): Record<string, unknown> {
   const record = (value: unknown): Record<string, unknown> =>
     typeof value === "object" && value !== null ? value as Record<string, unknown> : {};
@@ -28,16 +38,29 @@ function usageEntry(message: unknown, requestedModel: string): Record<string, un
   const usage = record(body.usage);
   const entry: Record<string, unknown> = {
     event: "narration_provider_usage",
-    model: clamp(typeof body.model === "string" ? body.model : requestedModel),
-    input_tokens: typeof usage.input_tokens === "number" ? usage.input_tokens : null,
-    output_tokens: typeof usage.output_tokens === "number" ? usage.output_tokens : null,
-    stop_reason: typeof body.stop_reason === "string" ? clamp(body.stop_reason) : null,
+    model: clamp(requestedModel),
+    input_tokens: count(usage.input_tokens),
+    output_tokens: count(usage.output_tokens),
+    stop_reason: typeof body.stop_reason === "string" ? (STOP_REASONS.has(body.stop_reason) ? body.stop_reason : "other") : null,
   };
   for (const field of ["cache_creation_input_tokens", "cache_read_input_tokens"]) {
-    if (typeof usage[field] === "number") entry[field] = usage[field];
+    const value = count(usage[field]);
+    if (value !== null) entry[field] = value;
   }
   return entry;
 }
+
+// The headers a request may carry. The SDK merges ANTHROPIC_CUSTOM_HEADERS (and whatever else it is given) into
+// every request, so the set that leaves is rebuilt from this list and nothing else passes: no cookie, proxy
+// credential, trace header or second credential, whatever the variable holds. `anthropic-version` and `x-api-key`
+// are always ours. X-Stainless-* are the SDK's own client descriptions.
+const ALLOWED_HEADERS = new Set([
+  "accept", "content-type", "user-agent",
+  "x-stainless-retry-count", "x-stainless-timeout", "x-stainless-lang", "x-stainless-package-version",
+  "x-stainless-os", "x-stainless-arch", "x-stainless-runtime", "x-stainless-runtime-version",
+]);
+/** The API version the SDK (1.25) sends by default; a test compares it with the SDK's own, so an SDK bump that changes it is seen. */
+export const ANTHROPIC_API_VERSION = "2026-10-21";
 
 /** Only a single call to the forced tool is accepted; free text is not a fallback. */
 export function createAnthropicProvider(config: {
@@ -48,10 +71,20 @@ export function createAnthropicProvider(config: {
   logUsage?: (entry: Record<string, unknown>) => void;
 }) {
   const logUsage = config.logUsage ?? ((entry) => console.info(JSON.stringify(entry)));
+  // Every request goes through here, last: the outgoing headers are the allowlist above, the version is pinned and
+  // the key is in `x-api-key` only (SDK 1.x sends `apiKey` as `Authorization: Bearer <key>`; 0.x sent `X-Api-Key`).
+  const send = config.fetch;
+  const allowlistedFetch = (async (url: string | URL | Request, init?: RequestInit) => {
+    const headers = new Headers();
+    for (const [name, value] of new Headers(init?.headers)) if (ALLOWED_HEADERS.has(name)) headers.set(name, value);
+    headers.set("anthropic-version", ANTHROPIC_API_VERSION);
+    headers.set("x-api-key", config.apiKey);
+    return (send ?? fetch)(url, { ...init, headers });
+  }) as typeof fetch;
   const client = new Anthropic({
-    apiKey: config.apiKey, baseURL: config.baseURL,
     // `apiKey` stays set so the SDK never falls back to its credential chain (profiles, config files,
-    // ANTHROPIC_AUTH_TOKEN and the other variables it reads). The header it is sent in is set per request, below.
+    // ANTHROPIC_AUTH_TOKEN and the other variables it reads).
+    apiKey: config.apiKey, baseURL: config.baseURL,
     timeout: 30_000,
     // Only the narrator's single corrective retry is allowed.
     maxRetries: 0,
@@ -63,7 +96,7 @@ export function createAnthropicProvider(config: {
     openTelemetry: false,
     // Otherwise read from ANTHROPIC_WEBHOOK_SIGNING_KEY. Narration receives no webhooks.
     webhookKey: null,
-    ...(config.fetch ? { fetch: config.fetch } : {}),
+    fetch: allowlistedFetch,
   });
   return async (messages: readonly NarrationMessage[]): Promise<Response> => {
     let message: unknown;
@@ -77,12 +110,6 @@ export function createAnthropicProvider(config: {
         system: messages.filter(({ role }) => role === "system").map(({ content }) => content).join("\n"),
         messages: messages.filter(({ role }) => role === "user")
           .map(({ content }) => ({ role: "user" as const, content })),
-      }, {
-        // SDK 1.x sends `apiKey` as `Authorization: Bearer <key>`; 0.x sent `X-Api-Key`. The key goes
-        // in the header it was always sent in, and only there. These are per-request options, which
-        // the SDK applies last: a header from ANTHROPIC_CUSTOM_HEADERS (merged into the client's
-        // defaults, in any casing and any number of duplicates) cannot replace the key or add a second credential.
-        headers: { "x-api-key": config.apiKey, authorization: null },
       });
     } catch (error) {
       if (error instanceof SyntaxError) {

@@ -87,9 +87,9 @@ export function startupConfigWarnings(env: Env): string[] {
     warnings.push(`NARRATION_MODEL is not a valid model ID; using the default ${DEFAULT_NARRATION_MODEL}.`);
   }
   // ANTHROPIC_AUTH_TOKEN is never read: the client is given the API key explicitly. The SDK does read
-  // ANTHROPIC_CUSTOM_HEADERS and adds those headers to every request, but they cannot replace the API key header.
+  // ANTHROPIC_CUSTOM_HEADERS, but the narrator sends only a fixed set of headers (see anthropic-provider.ts), so it has no effect.
   if (read(env, "ANTHROPIC_CUSTOM_HEADERS")) {
-    warnings.push("ANTHROPIC_CUSTOM_HEADERS is set; the Anthropic SDK reads it and adds request headers (they cannot replace the API key header). Unset it unless intended.");
+    warnings.push("ANTHROPIC_CUSTOM_HEADERS is set; the Anthropic SDK reads it, but its headers are ignored (requests carry only a fixed set of headers). Unset it.");
   }
   return warnings;
 }
