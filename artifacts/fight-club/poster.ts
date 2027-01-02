@@ -65,8 +65,8 @@ const font = (file: string) => readFileSync(require.resolve(file));
 type Weight = 400 | 600 | 700;
 const fonts = (): { name: string; data: Buffer; weight: Weight; style: "normal" }[] => [
   { name: "Cinzel", data: font("@fontsource/cinzel/files/cinzel-latin-700-normal.woff"), weight: 700, style: "normal" },
-  { name: "Inter", data: font("@fontsource/inter/files/inter-latin-400-normal.woff"), weight: 400, style: "normal" },
-  { name: "Inter", data: font("@fontsource/inter/files/inter-latin-600-normal.woff"), weight: 600, style: "normal" },
+  { name: "Inter", data: font("@fontsource/inter/files/inter-latin-400-normal.woff2"), weight: 400, style: "normal" },
+  { name: "Inter", data: font("@fontsource/inter/files/inter-latin-600-normal.woff2"), weight: 600, style: "normal" },
 ];
 
 export type PosterRenderer = {
