@@ -124,8 +124,9 @@ export function createAnthropicProvider(config: {
     const parsed = MessageSchema.safeParse(message);
     if (!parsed.success) {
       // Nothing of a malformed envelope is passed on: the provider can echo a credential in any field of it, and
-      // these values reach the log, the diagnostic journal and the corrective retry prompt. Only the fixed checks
-      // are reported, with no raw text. (The zod issues hold only paths into our own schema and zod's fixed wording.)
+      // these values reach the log, the diagnostic journal, the diagnostic callback and the corrective retry prompt.
+      // Only the fixed checks are reported, with no raw text. (The zod issues hold only paths into our own schema
+      // and zod's fixed wording.)
       config.onInvalidResponse?.([{
         check: "Zod_schema",
         issues: textIssues(parsed.error.issues).map(({ path, message }) => ({ path: issuePath(path), message })),
@@ -146,6 +147,13 @@ export function createAnthropicProvider(config: {
       }], null);
       throw invalidResponse();
     }
+    // The boundary. When the response has no usable tool call (above), or its envelope is malformed, no part of it
+    // is passed on. When it has exactly one call to the forced tool with an object input, that input is the model's
+    // own output and is passed on whole: the narrator validates it, and its validation messages (an unknown key
+    // `Unrecognized key(s) in object: '…'`, a bad enum value `received '…'`, a `fact_ids` or `fact_used` string) and
+    // the offending text reach the log, the diagnostic journal, the diagnostic callback and the corrective retry,
+    // because the retry shows the model its own mistake. Everything else in the response (model, stop_reason, ids,
+    // thinking and text blocks) still stays out of all four.
     return Response.json({ choices: [{ message: { content: JSON.stringify(call.data.input) } }] });
   };
 }

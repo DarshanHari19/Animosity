@@ -18,6 +18,8 @@ belongs in this file, the repo, a transcript or a log.
 | Dev Mac CLI credentials | `gh` (GitHub), `~/.config/neonctl` (Neon), `~/.railway` (Railway) | Logged-in sessions with account access. |
 | GitHub Actions secrets | None | CI uses a disposable Postgres service with throwaway credentials. |
 
+**What narration failure reports contain.** The Anthropic response is not logged. When a narration attempt fails, the log warning, the diagnostic journal (`generated-artifacts/narration-diagnostics/attempts.jsonl`), the eval diagnostic callback and the corrective retry request carry only fixed checks, plus one exception: if the response has exactly one call to the forced narration tool with an object input, that input is the model's own output, and the strings in it appear in those four places through the validation messages (an unknown key, a bad enum value, `fact_ids` and `fact_used` strings) and the offending text, because the retry shows the model its own mistake. If the response has no such call, or its envelope is malformed, nothing of it is passed on (`raw_model_text` is `null`). The rest of a response (`model`, `stop_reason`, ids, thinking and text blocks) never is, and the usage log takes only the configured model, a fixed set of stop reasons and integer counts.
+
 ## Rotation routine
 
 Rotate quarterly, and immediately after any exposure: the Anthropic API key, the
