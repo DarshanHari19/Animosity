@@ -346,6 +346,30 @@ test("message: an Anthropic error body writes the status and the error type, fro
   assert.equal(message('4011 {"type":"error","error":{"type":"api_error"}}'), WITHHELD);
 });
 
+test("message: an SDK 1.x error message (`<status> <text> (request_id, path, type)`) writes the status and the error type only", () => {
+  const brackets = (type: string, id = "req_01AbCdEf") => ` (request_id: ${id}, path: /v1/messages, type: ${type})`;
+  for (const type of ["authentication_error", "permission_error", "not_found_error", "request_too_large", "rate_limit_error", "api_error", "overloaded_error", "invalid_request_error", "billing_error", "timeout_error"]) {
+    assert.equal(message(`401 invalid x-api-key fakepw${brackets(type)}`), `401 ${type}`, type);
+  }
+  assert.equal(message(`429 slow down fakepw${brackets("rate_limit_error", "req_01-x_Y")}`), "429 rate_limit_error");
+  assert.equal(message("400 fakepw (path: /v1/messages, type: invalid_request_error)"), "400 invalid_request_error", "no request id");
+  assert.equal(message("400 fakepw (error_code: fakepw_code, request_id: req_1, path: /v1/messages, type: invalid_request_error)"), "400 invalid_request_error", "an error code is not written");
+  assert.equal(message(`400 fakepw${brackets("invalid_request_error")}\n\n{\n  "error_code": "fakepw",\n  "field": "fakepw"\n}`), "400 invalid_request_error", "the details after the brackets are not written");
+  assert.equal(message(`400 line one fakepw\nline two fakepw${brackets("invalid_request_error")}`), "400 invalid_request_error", "a text of several lines");
+  assert.equal(message(`400 ${"fakepw ".repeat(500)}${brackets("invalid_request_error")}`), "400 invalid_request_error", "a long text is not looked at");
+  assert.equal(message(`400 {"type":"error","error":{"type":"invalid_request_error","message":"fakepw"}}${brackets("invalid_request_error")}`), "400 invalid_request_error", "a body that stands in for the text");
+  assert.equal(message(`401 status code (no body) (request_id: req_1, path: /v1/messages)`), "401 status code (no body)");
+  assert.equal(message(`401 status code (no body) (path: /v1/messages)`), "401 status code (no body)");
+  for (const type of ["fake_error", "fakepw", "authentication_error_fake", "Authentication-Error", "", "a".repeat(41)]) assert.equal(message(`400 fakepw${brackets(type)}`), WITHHELD, type);
+  for (const text of [
+    "401 fakepw", "401 fakepw (type: authentication_error)x", "401 fakepw (request_id: req 1, path: /v1/messages, type: api_error)",
+    "401 fakepw (request_id: req_1, path: /v1/messages, type: api_error) fakepw", "4011 fakepw (path: /v1/messages, type: api_error)",
+    "401 status code (no body) fakepw (path: /v1/messages)", "401 status code (no body) (request_id: req 1, path: /v1/messages)",
+    "(no status code or body) (path: /v1/messages, type: api_error)", "fakepw (path: /v1/messages, type: api_error)",
+    `401 ${"a".repeat(25_000)}${brackets("api_error")}`,
+  ]) assert.equal(message(text), WITHHELD, text.slice(0, 80));
+});
+
 test("message: text that is only close to a template is withheld", () => {
   for (const text of [
     "connect EFAKE 127.0.0.1:5432", "connect ECONNREFUSEDX 127.0.0.1", "connect econnrefused 127.0.0.1:5432", "connect ECONNREFUSED  127.0.0.1:5432x\nfakepw",

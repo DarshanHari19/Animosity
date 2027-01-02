@@ -127,6 +127,25 @@ test("narrateMatchup: env key, default model and default official URL reach the 
   }
 });
 
+test("narrateMatchup: the key goes only in x-api-key (SDK 1.x would send Authorization: Bearer), and the SDK neither retries nor sends anything else credential-like", async () => {
+  const seen: Array<{ headers: Headers }> = [];
+  const original = globalThis.fetch;
+  globalThis.fetch = (async (_url: unknown, init?: RequestInit) => {
+    seen.push({ headers: new Headers(init?.headers) });
+    return new Response("{}", { status: 500 });
+  }) as typeof fetch;
+  try {
+    await withEnv({ ANTHROPIC_API_KEY: "test-only-dummy" }, async () => {
+      await assert.rejects(narrateMatchup(result, a, b), errorCode("LLM_PROVIDER_FAILURE"));
+    });
+  } finally { globalThis.fetch = original; }
+  assert.equal(seen.length, 1, "a 500 is not retried by the SDK");
+  assert.equal(seen[0]!.headers.get("x-api-key"), "test-only-dummy");
+  assert.equal(seen[0]!.headers.get("authorization"), null);
+  assert.equal(seen[0]!.headers.get("x-stainless-retry-count"), "0");
+  assert.equal(seen[0]!.headers.get("x-stainless-timeout"), "30");
+});
+
 test("narrateMatchup: ANTHROPIC_BASE_URL allows https and loopback http only, origin only, and fails before any cap slot", async () => {
   const seen: string[] = [];
   let reservations = 0;

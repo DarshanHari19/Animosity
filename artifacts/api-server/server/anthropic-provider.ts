@@ -49,7 +49,12 @@ export function createAnthropicProvider(config: {
 }) {
   const logUsage = config.logUsage ?? ((entry) => console.info(JSON.stringify(entry)));
   const client = new Anthropic({
+    // SDK 1.x sends `apiKey` as `Authorization: Bearer <key>`; 0.x sent `X-Api-Key`. The API key
+    // still goes in the header it was always sent in (and only there), so requests stay what
+    // they were (this also covers an ANTHROPIC_BASE_URL proxy that reads X-Api-Key). `apiKey`
+    // stays set so the SDK never falls back to its credential chain (profiles, config files).
     apiKey: config.apiKey, baseURL: config.baseURL,
+    defaultHeaders: { "x-api-key": config.apiKey, authorization: null },
     timeout: 30_000,
     // Only the narrator's single corrective retry is allowed.
     maxRetries: 0,

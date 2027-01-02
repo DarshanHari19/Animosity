@@ -305,7 +305,26 @@ const TEMPLATES: Template[] = [
     emit: (match) => (ANTHROPIC_ERROR_TYPES.has(match[2]!) ? `${match[1]} ${match[2]}` : undefined),
     fixed: true,
   },
+  // the Anthropic SDK 1.x: `<status> <text>` and then ` (error_code: <code>, request_id: <id>, path: <path>, type: <type>)`,
+  // each part there only if present, then `\n\n<details as JSON>` only if the error has details beyond its code. The
+  // text is the provider's own and is never written, nor are the code, the id, the path or the details; only the
+  // status and the error type, from a fixed set. The brackets are taken at the first place they fit up to the end,
+  // so a text of the provider's that looks like them can only choose one type of the same fixed set.
+  {
+    pattern: new RegExp(
+      "^(\\d{3}) [\\s\\S]{0,20000}? \\((?:error_code: [A-Za-z0-9_.:-]{1,100}, )?(?:request_id: [A-Za-z0-9_-]{1,100}, )?" +
+        "(?:path: /[^\\s()]{0,300}, )?type: ([a-z_]{1,40})\\)(?:\\n\\n[\\s\\S]{0,20000})?$",
+    ),
+    emit: (match) => (ANTHROPIC_ERROR_TYPES.has(match[2]!) ? `${match[1]} ${match[2]}` : undefined),
+    fixed: true,
+  },
   exact(/^\d{3} status code \(no body\)$/),
+  // the same, for a response with no body: only the status is written
+  {
+    pattern: /^(\d{3}) status code \(no body\) \((?:request_id: [A-Za-z0-9_-]{1,100}, )?path: \/[^\s()]{0,300}\)$/,
+    emit: (match) => `${match[1]} status code (no body)`,
+    fixed: true,
+  },
   exact(/^Narration provider returned HTTP \d{3}\.$/),
   // body-parser
   exact(/^request entity too large$/),
