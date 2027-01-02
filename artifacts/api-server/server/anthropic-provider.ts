@@ -50,17 +50,15 @@ function usageEntry(message: unknown, requestedModel: string): Record<string, un
   return entry;
 }
 
-// The headers a request may carry. The SDK merges ANTHROPIC_CUSTOM_HEADERS (and whatever else it is given) into
-// every request, so the set that leaves is rebuilt from this list and nothing else passes: no cookie, proxy
-// credential, trace header or second credential, whatever the variable holds. `anthropic-version` and `x-api-key`
-// are always ours. X-Stainless-* are the SDK's own client descriptions.
-const ALLOWED_HEADERS = new Set([
-  "accept", "content-type", "user-agent",
-  "x-stainless-retry-count", "x-stainless-timeout", "x-stainless-lang", "x-stainless-package-version",
-  "x-stainless-os", "x-stainless-arch", "x-stainless-runtime", "x-stainless-runtime-version",
-]);
-/** The API version the SDK (1.25) sends by default; a test compares it with the SDK's own, so an SDK bump that changes it is seen. */
+// The headers a request carries. The SDK merges ANTHROPIC_CUSTOM_HEADERS (and whatever else it is given) into every
+// request, so the whole set is rebuilt from values of ours just before the request leaves, and nothing else passes:
+// no cookie, proxy credential, trace header or second credential, and no custom value for any of these five.
+// The SDK's X-Stainless-* headers (client language, OS, runtime, retry count, timeout) are telemetry, and the API
+// needs only the key, the version and the content type, so they are not sent.
+/** The API version the SDK (1.25) sends by default; a test compares it with the SDK's own, so an SDK bump that changes it is seen.
+ *  Requests with this version have not yet been made against the real API; a single smoke call is still outstanding. */
 export const ANTHROPIC_API_VERSION = "2026-10-21";
+const USER_AGENT = "animosity-narrator";
 
 /** Only a single call to the forced tool is accepted; free text is not a fallback. */
 export function createAnthropicProvider(config: {
@@ -71,14 +69,14 @@ export function createAnthropicProvider(config: {
   logUsage?: (entry: Record<string, unknown>) => void;
 }) {
   const logUsage = config.logUsage ?? ((entry) => console.info(JSON.stringify(entry)));
-  // Every request goes through here, last: the outgoing headers are the allowlist above, the version is pinned and
-  // the key is in `x-api-key` only (SDK 1.x sends `apiKey` as `Authorization: Bearer <key>`; 0.x sent `X-Api-Key`).
+  // Every request goes through here, last (SDK 1.x sends `apiKey` as `Authorization: Bearer <key>` and 0.x sent
+  // `X-Api-Key`; the key is in `x-api-key` only). Whatever headers the SDK built are ignored.
   const send = config.fetch;
-  const allowlistedFetch = (async (url: string | URL | Request, init?: RequestInit) => {
-    const headers = new Headers();
-    for (const [name, value] of new Headers(init?.headers)) if (ALLOWED_HEADERS.has(name)) headers.set(name, value);
-    headers.set("anthropic-version", ANTHROPIC_API_VERSION);
-    headers.set("x-api-key", config.apiKey);
+  const fixedHeadersFetch = (async (url: string | URL | Request, init?: RequestInit) => {
+    const headers = new Headers({
+      accept: "application/json", "content-type": "application/json", "user-agent": USER_AGENT,
+      "anthropic-version": ANTHROPIC_API_VERSION, "x-api-key": config.apiKey,
+    });
     return (send ?? fetch)(url, { ...init, headers });
   }) as typeof fetch;
   const client = new Anthropic({
@@ -96,7 +94,7 @@ export function createAnthropicProvider(config: {
     openTelemetry: false,
     // Otherwise read from ANTHROPIC_WEBHOOK_SIGNING_KEY. Narration receives no webhooks.
     webhookKey: null,
-    fetch: allowlistedFetch,
+    fetch: fixedHeadersFetch,
   });
   return async (messages: readonly NarrationMessage[]): Promise<Response> => {
     let message: unknown;
@@ -125,17 +123,13 @@ export function createAnthropicProvider(config: {
     try { logUsage(usageEntry(message, config.model)); } catch { /* no effect */ }
     const parsed = MessageSchema.safeParse(message);
     if (!parsed.success) {
-      // A malformed provider envelope may still contain usable raw text for
-      // diagnostics. Do not log headers, credentials, or SDK error objects.
-      const blocks: unknown[] = typeof message === "object" && message !== null &&
-        "content" in message && Array.isArray(message.content) ? message.content : [];
-      const text = blocks.flatMap((block) =>
-        typeof block === "object" && block !== null && "text" in block &&
-        typeof block.text === "string" ? [block.text] : []).join("");
+      // Nothing of a malformed envelope is passed on: the provider can echo a credential in any field of it, and
+      // these values reach the log, the diagnostic journal and the corrective retry prompt. Only the fixed checks
+      // are reported, with no raw text. (The zod issues hold only paths into our own schema and zod's fixed wording.)
       config.onInvalidResponse?.([{
         check: "Zod_schema",
         issues: textIssues(parsed.error.issues).map(({ path, message }) => ({ path: issuePath(path), message })),
-      }], text || null);
+      }], null);
       throw invalidResponse();
     }
     const calls = parsed.data.content.filter((block) => block.type === "tool_use");
@@ -149,7 +143,7 @@ export function createAnthropicProvider(config: {
         check: "Zod_schema",
         issues: [{ path: ["content"],
           message: "Expected exactly one call to the forced narration tool with an object input." }],
-      }], JSON.stringify(message));
+      }], null);
       throw invalidResponse();
     }
     return Response.json({ choices: [{ message: { content: JSON.stringify(call.data.input) } }] });

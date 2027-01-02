@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import Anthropic from "@anthropic-ai/sdk";
 import { ANTHROPIC_API_VERSION, createAnthropicProvider, type NarrationMessage } from "./anthropic-provider";
 import { FightError } from "./errors";
@@ -202,24 +202,27 @@ test("OpenTelemetry is off: no span is started, even with a tracer registered gl
 // whatever it holds (a cookie, a proxy credential, trace headers, a different API version) must not leave.
 // ---------------------------------------------------------------------------------------------
 
-const ALLOWED_HEADER = /^(accept|content-type|user-agent|anthropic-version|x-api-key|x-stainless-(retry-count|timeout|lang|package-version|os|arch|runtime|runtime-version))$/;
+const SENT_HEADERS = ["accept", "anthropic-version", "content-type", "user-agent", "x-api-key"];
 
-test("ANTHROPIC_CUSTOM_HEADERS: only an allowlist of headers reaches the transport, and the API version stays pinned", async () => {
+test("ANTHROPIC_CUSTOM_HEADERS: only five headers reach the transport, each with a value of ours", async () => {
   const custom = [
     "Cookie: session=fakepw-cookie", "Proxy-Authorization: Basic fakepw-proxy", "X-Auth-Token: fakepw-token", "traceparent: 00-fakepw-00-01",
     "baggage: fakepw=1", "anthropic-version: 2099-01-01", "Anthropic-Beta: fakepw-beta", "X-Custom-Other: fakepw-other", "Authorization: Bearer fakepw-auth",
     "x-api-key: fakepw-key", "X-Forwarded-For: 203.0.113.9", "Host: fakepw.example", "X-Stainless-Fakepw: fakepw-stainless",
+    "User-Agent: fakepw-agent", "Accept: fakepw/accept", "Content-Type: text/fakepw", "X-Stainless-Lang: fakepw-lang", "X-Stainless-Timeout: 99999",
+    "X-Stainless-Retry-Count: 77", "X-Stainless-Runtime: fakepw-runtime", "X-Stainless-Package-Version: 0.0.fakepw",
   ].join("\n");
   await withProcessEnv({ ANTHROPIC_CUSTOM_HEADERS: custom, ANTHROPIC_AUTH_TOKEN: "fakepw-auth-token" }, async () => {
     const subject = mock([okBody()]);
     await subject.provider(messages);
     const headers = new Headers(subject.calls[0]!.init!.headers);
-    const names = [...headers.keys()];
-    assert.deepEqual(names.filter((name) => !ALLOWED_HEADER.test(name)), []);
-    for (const name of ["accept", "content-type", "user-agent", "anthropic-version", "x-api-key"]) assert.ok(headers.has(name), name);
+    assert.deepEqual([...headers.keys()].sort(), SENT_HEADERS);
+    assert.equal(headers.get("accept"), "application/json");
+    assert.equal(headers.get("content-type"), "application/json");
+    assert.equal(headers.get("user-agent"), "animosity-narrator");
     assert.equal(headers.get("anthropic-version"), "2026-10-21");
     assert.equal(headers.get("x-api-key"), "test-only-dummy");
-    assert.doesNotMatch(JSON.stringify([...headers.entries()]), /fakepw|2099|203\.0\.113/);
+    assert.doesNotMatch(JSON.stringify([...headers.entries()]), /fakepw|2099|203\.0\.113|99999|77/);
     // The call itself is unchanged.
     assert.equal(subject.calls[0]!.url, "https://anthropic.test.invalid/proxy/v1/messages");
     assert.equal(subject.calls[0]!.init!.redirect, "error");
@@ -278,4 +281,47 @@ test("usage log: token counts are non-negative integers, else null or left out",
     assert.equal("cache_creation_input_tokens" in entry, false, String(bad));
     assert.equal("cache_read_input_tokens" in entry, false, String(bad));
   }
+});
+
+test("ANTHROPIC_CUSTOM_HEADERS that the SDK cannot accept fail the attempt as a provider failure before any request, and leak nothing (a known limit: the attempt's reservation is spent)", async () => {
+  // The SDK builds the merged headers itself and throws on these (an empty Authorization leaves it with no credential; a bad name is not a header).
+  for (const custom of ["Authorization:", "Authorization: ", "Bad Name: fakepw"]) {
+    await withProcessEnv({ ANTHROPIC_CUSTOM_HEADERS: custom }, async () => {
+      const subject = mock([okBody()]);
+      await assert.rejects(subject.provider(messages), (error: unknown) =>
+        errorCode("LLM_PROVIDER_FAILURE")(error) && error instanceof Error && error.message === "Narration provider request failed or timed out.");
+      assert.equal(subject.calls.length, 0, JSON.stringify(custom));
+    });
+  }
+  // Other odd values are dropped by the allowlist and the request goes out with the five headers.
+  for (const custom of ["X-Thing: fakepw\u0000line", "x-api-key:", "Accept:", "not a header line at all"]) {
+    await withProcessEnv({ ANTHROPIC_CUSTOM_HEADERS: custom }, async () => {
+      const subject = mock([okBody()]);
+      await subject.provider(messages);
+      assert.deepEqual([...new Headers(subject.calls[0]!.init!.headers).keys()].sort(), SENT_HEADERS, JSON.stringify(custom));
+      assert.equal(new Headers(subject.calls[0]!.init!.headers).get("x-api-key"), "test-only-dummy");
+    });
+  }
+});
+
+test("the request is aborted after 30 seconds, and the SDK does not retry it", async (t: TestContext) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const signals: AbortSignal[] = [];
+  const provider = createAnthropicProvider({
+    apiKey: "test-only-dummy", baseURL: "https://anthropic.test.invalid", model: "claude-haiku-5-5", tool,
+    fetch: (_url, init) => new Promise<Response>((_resolve, reject) => {
+      signals.push(init!.signal!);
+      init!.signal!.addEventListener("abort", () => reject(new Error("aborted")));
+    }),
+  });
+  const outcome = provider(messages).then(() => "resolved", (error: unknown) => error);
+  for (let i = 0; i < 50 && signals.length === 0; i++) await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(signals.length, 1);
+  t.mock.timers.tick(29_999);
+  assert.equal(signals[0]!.aborted, false);
+  t.mock.timers.tick(1);
+  assert.equal(signals[0]!.aborted, true);
+  const error = await outcome;
+  assert.ok(errorCode("LLM_PROVIDER_FAILURE")(error));
+  assert.equal(signals.length, 1, "no retry");
 });

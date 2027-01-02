@@ -130,7 +130,7 @@ test("narrateMatchup: env key, default model and default official URL reach the 
   }
 });
 
-test("narrateMatchup: the key goes only in x-api-key (SDK 1.x would send Authorization: Bearer), and the SDK neither retries nor sends anything else credential-like", async () => {
+test("narrateMatchup: the key goes only in x-api-key (SDK 1.x would send Authorization: Bearer), and a 500 is not retried by the SDK", async () => {
   const seen: Array<{ headers: Headers }> = [];
   const original = globalThis.fetch;
   globalThis.fetch = (async (_url: unknown, init?: RequestInit) => {
@@ -145,8 +145,6 @@ test("narrateMatchup: the key goes only in x-api-key (SDK 1.x would send Authori
   assert.equal(seen.length, 1, "a 500 is not retried by the SDK");
   assert.equal(seen[0]!.headers.get("x-api-key"), "test-only-dummy");
   assert.equal(seen[0]!.headers.get("authorization"), null);
-  assert.equal(seen[0]!.headers.get("x-stainless-retry-count"), "0");
-  assert.equal(seen[0]!.headers.get("x-stainless-timeout"), "30");
 });
 
 test("narrateMatchup: ANTHROPIC_BASE_URL allows https and loopback http only, origin only, and fails before any cap slot", async () => {
