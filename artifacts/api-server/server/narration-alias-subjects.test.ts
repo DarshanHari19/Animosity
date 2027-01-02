@@ -291,6 +291,22 @@ test("a full name is matched as before: two spaces inside it still do not match,
   }
 });
 
+// A known limitation, pinned so it cannot change unnoticed: a hyphen is not a space, so a hyphenated name is not the full name and is not
+// shielded. "polar-bear" holds the standalone word "bear" (the shared short name), which is read as a subject. Not a rule change.
+test("known limitation: a hyphenated bear name is read as the shared short name, even for the correct winner", () => {
+  for (const text of ["The polar-bear wins.", "The Polar-bear wins.", "The grizzly-bear wins."]) {
+    assert.equal(beatRejected(text, polar, polar, grizzly), true, `beat, Polar bear favored: ${text}`);
+    assert.equal(climaxRejected(text, polar, grizzly, polar), true, `climax, Polar bear favored: ${text}`);
+    assert.equal(beatRejected(text, grizzly, grizzly, polar), true, `beat, Grizzly bear favored: ${text}`);
+    assert.equal(climaxRejected(text, grizzly, polar, grizzly), true, `climax, Grizzly bear favored: ${text}`);
+  }
+  assert.equal(withFullName("The polar-bear wins.", "Grizzly bear", "Polar bear"), "The polar-Grizzly bear wins.");
+  assert.equal(withFullName("The polar-bear wins.", "Polar bear", "Grizzly bear"), "The polar-Polar bear wins.");
+  // The spelled-out full name, and a hyphenated name that holds no listed word, are unaffected.
+  assert.equal(beatRejected("The polar bear wins.", polar, polar, grizzly), false);
+  assert.equal(beatRejected("The polar-furred Lion wins.", lion, polar, lion), false);
+});
+
 // ---- The helper, asserted on its exact output ----
 
 test("withFullName rewrites every mention of a short name to the full name and nothing else", () => {
